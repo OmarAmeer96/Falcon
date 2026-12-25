@@ -1,4 +1,4 @@
-# Feature parity with Internet Download Manager (proposal)
+# Feature parity with Internet Download Manager (approved 2026-12-25)
 
 Status key: **Full** = intended to match IDM. **Partial** = works with the limit stated. **Gap** = not planned, with the reason.
 Every row will be updated to Done / Tested by hand / Not tested as milestones land.
@@ -18,6 +18,8 @@ Every row will be updated to Done / Tested by hand / Not tested as milestones la
 | Long paths, Arabic / Unicode filenames | Full | Filenames from `Content-Disposition`, `filename*`, or the URL |
 | Disk-full handling | Full | Pauses as "Disk full", resumes when space returns |
 | Duplicate file handling (rename / overwrite / ask) | Full | |
+
+| Performance targets (vs aria2, RAM, CPU, cold start) | Measured | Numbers reported each milestone; see ARCHITECTURE.md |
 
 ## M2 — App
 

@@ -1,16 +1,10 @@
-# IDM-Plus (repo name only)
+# Falcon
 
-A Windows 10/11 download manager with its own name, icon and design, built with a Rust engine and a Flutter Windows UI. The app name is not chosen yet.
+Falcon is a Windows 10/11 download manager with its own name, icon and design, built with a Rust engine and a Flutter Windows UI. "IDM-Plus" is only the repo name.
 
 - Plan: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
 - Feature parity: [docs/PARITY.md](docs/PARITY.md)
 - Where the work stands: [PROGRESS.md](PROGRESS.md)
-
-## Name ideas (waiting for a pick)
-
-1. **Burq** (برق, "lightning"): short, works in both languages; icon is a bolt that turns into a down arrow.
-2. **Tayyar** (تيّار, "current/stream"): calm and technical; icon is three flowing lines that merge into one.
-3. **Shaheen** (شاهين, "falcon"): speed with character; icon is a diving falcon shaped like an arrow.
 
 ## Stack
 
