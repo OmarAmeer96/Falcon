@@ -1,0 +1,207 @@
+# Windows build, tests, benchmarks, installer and (for tags) a pre-release.
+# Runs only for commits whose message contains [win-ci], for v* tags, or by hand,
+# to stay inside the free Actions allowance.
+name: windows
+
+on:
+  push:
+    branches: ['**']
+    tags: ['v*']
+  workflow_dispatch:
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v') || contains(github.event.head_commit.message, '[win-ci]')
+    runs-on: windows-latest
+    timeout-minutes: 75
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      CARGO_TERM_COLOR: never
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Prepare output folder
+        run: New-Item -ItemType Directory -Force ci-out/screenshots | Out-Null
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: engine -> target
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.4'
+          channel: stable
+          cache: true
+
+      - name: Rust tests (engine, FTP, Windows paths)
+        id: rust_tests
+        continue-on-error: true
+        working-directory: engine
+        run: |
+          cargo test --workspace *>&1 | Tee-Object -FilePath ../ci-out/rust-tests.txt
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Kill-and-resume test (1 GB)
+        id: kill_test
+        continue-on-error: true
+        working-directory: engine
+        env:
+          FALCON_KILL_SIZE: '1073741824'
+          FALCON_KILL_RATE: '25000000'
+        run: |
+          cargo test --release -p falcon-cli --test kill_resume -- --nocapture *>&1 | Tee-Object -FilePath ../ci-out/kill-test.txt
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Build test server
+        working-directory: engine
+        run: cargo build --release -p falcon-testserver
+
+      - name: Flutter widget tests
+        id: widget_tests
+        continue-on-error: true
+        working-directory: app
+        run: |
+          flutter pub get
+          flutter test *>&1 | Tee-Object -FilePath ../ci-out/widget-tests.txt
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Build Windows app (release)
+        working-directory: app
+        run: |
+          flutter build windows --release *>&1 | Tee-Object -FilePath ../ci-out/build.txt
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $rel = "build/windows/x64/runner/Release"
+          foreach ($d in "msvcp140.dll","vcruntime140.dll","vcruntime140_1.dll") { Copy-Item "C:/Windows/System32/$d" $rel -ErrorAction Continue }
+          Get-ChildItem $rel | Select-Object Name, Length | Format-Table | Out-String | Set-Content ../ci-out/release-files.txt
+
+      - name: Start local test server
+        run: Start-Process -FilePath engine/target/release/falcon-testserver.exe -ArgumentList '127.0.0.1:8099' -WindowStyle Hidden
+
+      - name: Integration test (real engine, screenshots)
+        id: integration
+        continue-on-error: true
+        working-directory: app
+        run: |
+          $shots = (Resolve-Path ../ci-out/screenshots).Path
+          flutter test integration_test -d windows --dart-define=FALCON_TEST_URL=http://127.0.0.1:8099 "--dart-define=FALCON_SHOT_DIR=$shots" *>&1 | Tee-Object -FilePath ../ci-out/integration-test.txt
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Startup, RAM and CPU
+        id: perf
+        continue-on-error: true
+        run: ./bench/windows_perf.ps1 -Exe app/build/windows/x64/runner/Release/falcon.exe -OutDir ci-out
+
+      - name: Desktop screenshot of the release build
+        continue-on-error: true
+        run: |
+          $env:FALCON_DATA_DIR = "$env:RUNNER_TEMP/shotdata"
+          $p = Start-Process -FilePath app/build/windows/x64/runner/Release/falcon.exe -PassThru
+          Start-Sleep -Seconds 6
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+          $g = [System.Drawing.Graphics]::FromImage($bmp)
+          $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+          $bmp.Save("ci-out/screenshots/05-desktop-release.png", [System.Drawing.Imaging.ImageFormat]::Png)
+          Stop-Process -Id $p.Id -Force
+
+      - name: Build installer
+        id: installer
+        run: |
+          $ver = "0.1.0"
+          if ("${{ github.ref }}" -match '^refs/tags/v(\d+\.\d+\.\d+)') { $ver = $Matches[1] }
+          $iscc = "C:/Program Files (x86)/Inno Setup 6/ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress | Out-Null }
+          & $iscc "/DAppVersion=$ver" installer/falcon.iss *>&1 | Tee-Object -FilePath ci-out/installer.txt
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Get-ChildItem dist | Select-Object Name, Length | Format-Table | Out-String | Add-Content ci-out/installer.txt
+
+      - name: Install, run and uninstall test
+        id: install_test
+        continue-on-error: true
+        run: |
+          $log = "ci-out/install-test.txt"
+          $setup = (Get-ChildItem dist/*.exe | Select-Object -First 1).FullName
+          Start-Process -FilePath $setup -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/CURRENTUSER' -Wait
+          $app = "$env:LOCALAPPDATA/Programs/Falcon/falcon.exe"
+          if (-not (Test-Path $app)) { "FAIL: not installed" | Tee-Object $log; exit 1 }
+          "installed: $app" | Tee-Object $log
+          $env:FALCON_BENCH_DIR = "$env:RUNNER_TEMP/installbench"; New-Item -ItemType Directory -Force $env:FALCON_BENCH_DIR | Out-Null
+          $env:FALCON_DATA_DIR = "$env:RUNNER_TEMP/installdata"
+          # run with developer tools hidden from PATH, to catch missing runtime files
+          $env:PATH = "C:/Windows/System32;C:/Windows"
+          $p = Start-Process -FilePath $app -PassThru
+          $sw = [Diagnostics.Stopwatch]::StartNew()
+          while (-not (Test-Path "$env:FALCON_BENCH_DIR/first_frame.txt") -and $sw.Elapsed.TotalSeconds -lt 30) { Start-Sleep -Milliseconds 100 }
+          if (-not (Test-Path "$env:FALCON_BENCH_DIR/first_frame.txt")) { "FAIL: installed app did not show its window" | Add-Content $log; exit 1 }
+          "installed app started and drew its first frame in $([math]::Round($sw.Elapsed.TotalMilliseconds)) ms" | Add-Content $log
+          Stop-Process -Id $p.Id -Force; Start-Sleep -Seconds 2
+          Start-Process -FilePath "$env:LOCALAPPDATA/Programs/Falcon/unins000.exe" -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES' -Wait
+          Start-Sleep -Seconds 3
+          if (Test-Path "$env:LOCALAPPDATA/Programs/Falcon") { "FAIL: program folder left after uninstall" | Add-Content $log; exit 1 }
+          "uninstalled cleanly (program folder removed)" | Add-Content $log
+
+      - name: Summary
+        if: always()
+        run: |
+          $o = @{ rust = "${{ steps.rust_tests.outcome }}"; kill = "${{ steps.kill_test.outcome }}"; widget = "${{ steps.widget_tests.outcome }}"; integration = "${{ steps.integration.outcome }}"; perf = "${{ steps.perf.outcome }}"; install = "${{ steps.install_test.outcome }}" }
+          $lines = @("# Windows CI run ${{ github.run_id }}", "", "Commit: ${{ github.sha }}  Ref: ${{ github.ref }}", "")
+          foreach ($k in $o.Keys) { $lines += "- ${k}: $($o[$k])" }
+          if (Test-Path ci-out/perf.json) { $lines += ""; $lines += '```'; $lines += Get-Content ci-out/perf.json; $lines += '```' }
+          foreach ($f in "rust-tests.txt","kill-test.txt","widget-tests.txt","integration-test.txt") {
+            if (Test-Path "ci-out/$f") { $lines += ""; $lines += "## $f"; $lines += '```'; $lines += (Get-Content "ci-out/$f" | Select-String -Pattern 'test result|passed|failed|killed|resume fetched|checksum|All tests' | ForEach-Object { $_.Line }); $lines += '```' }
+          }
+          $lines | Set-Content ci-out/SUMMARY.md
+          Get-Content ci-out/SUMMARY.md
+
+      - name: Push results to the ci-results branch
+        if: always()
+        run: |
+          git config user.name "falcon-ci"
+          git config user.email "falcon-ci@users.noreply.github.com"
+          $dest = "runs/${{ github.run_id }}"
+          git fetch origin ci-results 2>$null
+          if ($LASTEXITCODE -eq 0) { git worktree add ../ci-results origin/ci-results; Push-Location ../ci-results; git checkout -B ci-results } else { git worktree add --orphan -b ci-results ../ci-results; Push-Location ../ci-results }
+          New-Item -ItemType Directory -Force $dest | Out-Null
+          Copy-Item -Recurse -Force "$env:GITHUB_WORKSPACE/ci-out/*" $dest
+          Get-ChildItem $dest -Recurse -Include *.db,*.db-wal,*.db-shm,first_frame.txt | Remove-Item -Force -ErrorAction SilentlyContinue
+          Remove-Item -Recurse -Force latest -ErrorAction SilentlyContinue
+          Copy-Item -Recurse $dest latest
+          git add -A
+          git commit -m "CI results for ${{ github.sha }} (run ${{ github.run_id }})" | Out-Null
+          git push origin ci-results
+          Pop-Location
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: falcon-windows-${{ github.run_id }}
+          path: |
+            dist/*.exe
+            ci-out/
+          retention-days: 14
+
+      - name: Publish pre-release (tags only)
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $notes = "docs/releases/$tag.md"
+          if (-not (Test-Path $notes)) { "Falcon $tag (pre-release)" | Set-Content $notes }
+          gh release create $tag (Get-ChildItem dist/*.exe).FullName --prerelease --title "Falcon $tag" --notes-file $notes
+
+      - name: Fail if any test failed
+        if: always()
+        run: |
+          $bad = @("${{ steps.rust_tests.outcome }}","${{ steps.kill_test.outcome }}","${{ steps.widget_tests.outcome }}","${{ steps.integration.outcome }}","${{ steps.install_test.outcome }}") | Where-Object { $_ -eq 'failure' }
+          if ($bad.Count -gt 0) { Write-Error "Some tests failed"; exit 1 }

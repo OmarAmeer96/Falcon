@@ -1,0 +1,39 @@
+# Measures cold start, idle RAM and idle CPU of the built app on Windows.
+# Usage: bench/windows_perf.ps1 -Exe path\to\falcon.exe -OutDir ci-out
+param([Parameter(Mandatory)][string]$Exe, [Parameter(Mandatory)][string]$OutDir)
+$ErrorActionPreference = "Stop"
+$bench = Join-Path $OutDir "bench"
+New-Item -ItemType Directory -Force $bench | Out-Null
+$env:FALCON_BENCH_DIR = $bench
+$env:FALCON_DATA_DIR = Join-Path $bench "data"
+$marker = Join-Path $bench "first_frame.txt"
+$starts = @()
+$p = $null
+for ($i = 0; $i -lt 4; $i++) {
+  if (Test-Path $marker) { Remove-Item $marker }
+  $sw = [Diagnostics.Stopwatch]::StartNew()
+  $p = Start-Process -FilePath $Exe -PassThru
+  while (-not (Test-Path $marker) -and $sw.Elapsed.TotalSeconds -lt 60) { Start-Sleep -Milliseconds 5 }
+  $starts += [math]::Round($sw.Elapsed.TotalMilliseconds)
+  if ($i -lt 3) { Stop-Process -Id $p.Id -Force; Start-Sleep -Seconds 2 }
+}
+Start-Sleep -Seconds 10
+$proc = Get-Process -Id $p.Id
+$cpu0 = $proc.TotalProcessorTime.TotalMilliseconds
+Start-Sleep -Seconds 30
+$proc.Refresh()
+$cpu1 = $proc.TotalProcessorTime.TotalMilliseconds
+$cores = [Environment]::ProcessorCount
+$res = [ordered]@{
+  cold_start_ms_runs   = $starts
+  cold_start_ms_first  = $starts[0]
+  cold_start_ms_median = ($starts | Sort-Object)[[int][math]::Floor($starts.Count / 2)]
+  idle_working_set_mb  = [math]::Round($proc.WorkingSet64 / 1MB, 1)
+  idle_private_mb      = [math]::Round($proc.PrivateMemorySize64 / 1MB, 1)
+  idle_cpu_pct_machine = [math]::Round(($cpu1 - $cpu0) / (30000 * $cores) * 100, 2)
+  idle_cpu_pct_one_core = [math]::Round(($cpu1 - $cpu0) / 30000 * 100, 2)
+  cores                = $cores
+}
+Stop-Process -Id $p.Id -Force
+$res | ConvertTo-Json | Set-Content (Join-Path $OutDir "perf.json")
+$res | ConvertTo-Json
