@@ -31,6 +31,9 @@ Second half done:
   Results go to the `ci-results` branch (`latest/` and `runs/<id>/`), because this cloud session can't download Actions artifacts.
 - Inno Setup installer (`installer/falcon.iss`), per-user, no admin.
 - First Windows run (51859734136): everything passed. Numbers in docs/BENCHMARKS.md.
+- Release run (51863496720): everything passed again and published the pre-release, but under the tag `vX`
+  (the tag pattern matched a placeholder in the commit message; fixed for next time). Renaming it from CI was refused
+  (HTTP 403 for the workflow token), so the M1 installer is on the `vX` pre-release. PR #1 (m1-engine → main) is open.
 
 Next: M2 (the full app) after Omar's go-ahead. Regenerate bindings with `flutter_rust_bridge_codegen generate` (in `app/`) after changing `app/rust/src/api`.
 
