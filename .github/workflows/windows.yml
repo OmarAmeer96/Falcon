@@ -1,6 +1,7 @@
 # Windows build, tests, benchmarks, installer and (for tags) a pre-release.
-# Runs only for commits whose message contains [win-ci], for v* tags, or by hand,
-# to stay inside the free Actions allowance.
+# Runs only for commits whose message contains [win-ci] or [release vX.Y.Z-...], for v* tags, or by hand,
+# to stay inside the free Actions allowance. "[release v0.1.0-m1]" also publishes a GitHub pre-release
+# with that tag (the workflow creates the tag itself).
 name: windows
 
 on:
@@ -18,7 +19,7 @@ permissions:
 
 jobs:
   windows:
-    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v') || contains(github.event.head_commit.message, '[win-ci]')
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v') || contains(github.event.head_commit.message, '[win-ci]') || contains(github.event.head_commit.message, '[release v')
     runs-on: windows-latest
     timeout-minutes: 75
     defaults:
@@ -29,8 +30,19 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Prepare output folder
-        run: New-Item -ItemType Directory -Force ci-out/screenshots | Out-Null
+      - name: Prepare output folder and release tag
+        env:
+          MSG: ${{ github.event.head_commit.message }}
+        run: |
+          New-Item -ItemType Directory -Force ci-out/screenshots | Out-Null
+          $tag = ""
+          if ("${{ github.ref }}" -like "refs/tags/v*") { $tag = "${{ github.ref_name }}" }
+          elseif ($env:MSG -match '\[release (v[0-9A-Za-z.\-]+)\]') { $tag = $Matches[1] }
+          "RELEASE_TAG=$tag" | Add-Content $env:GITHUB_ENV
+          $ver = "0.1.0"
+          if ($tag -match '^v(\d+\.\d+\.\d+)') { $ver = $Matches[1] }
+          "APP_VERSION=$ver" | Add-Content $env:GITHUB_ENV
+          "release tag: '$tag', version $ver"
 
       - uses: Swatinem/rust-cache@v2
         with:
@@ -117,8 +129,7 @@ jobs:
       - name: Build installer
         id: installer
         run: |
-          $ver = "0.1.0"
-          if ("${{ github.ref }}" -match '^refs/tags/v(\d+\.\d+\.\d+)') { $ver = $Matches[1] }
+          $ver = $env:APP_VERSION
           $iscc = "C:/Program Files (x86)/Inno Setup 6/ISCC.exe"
           if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress | Out-Null }
           & $iscc "/DAppVersion=$ver" installer/falcon.iss *>&1 | Tee-Object -FilePath ci-out/installer.txt
@@ -190,15 +201,17 @@ jobs:
             ci-out/
           retention-days: 14
 
-      - name: Publish pre-release (tags only)
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Publish pre-release
+        if: env.RELEASE_TAG != '' && steps.rust_tests.outcome == 'success' && steps.kill_test.outcome == 'success' && steps.widget_tests.outcome == 'success' && steps.integration.outcome == 'success' && steps.install_test.outcome == 'success'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $tag = "${{ github.ref_name }}"
+          $tag = $env:RELEASE_TAG
           $notes = "docs/releases/$tag.md"
           if (-not (Test-Path $notes)) { "Falcon $tag (pre-release)" | Set-Content $notes }
-          gh release create $tag (Get-ChildItem dist/*.exe).FullName --prerelease --title "Falcon $tag" --notes-file $notes
+          $shots = Get-ChildItem ci-out/screenshots/*.png | ForEach-Object { $_.FullName }
+          gh release create $tag (Get-ChildItem dist/*.exe).FullName ci-out/SUMMARY.md ci-out/perf.json @shots --prerelease --target "${{ github.sha }}" --title "Falcon $tag" --notes-file $notes
+          gh release view $tag --json url,assets --jq '.url, (.assets[].name)' | Tee-Object -FilePath ci-out/release.txt
 
       - name: Fail if any test failed
         if: always()
