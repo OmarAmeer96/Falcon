@@ -53,6 +53,7 @@ Windows specifics: paths use the `\\?\` long-path form inside the engine and the
 - Files are preallocated and each segment writes at its own offset with buffered writes, so there is **no merge step** at the end; finishing is a rename.
   - Windows detail: the full size is reserved up front (so disk-full shows at the start). NTFS can stall when a write lands far past the written part of a file, so M1 benchmarks a sparse file against a background fill and keeps the faster one.
 - **Adaptive connections**: a new connection is added only if the last one raised total speed by a measurable amount (about 5% over a few seconds); otherwise Falcon stops adding, up to the user's 1–32 limit.
+- Dark mode is the default theme (Omar, 2026-12-25); light is an option in Settings.
 - When minimized to the tray, the UI stops rendering and unsubscribes from progress; the engine keeps working.
 
 | Target | How it's measured |

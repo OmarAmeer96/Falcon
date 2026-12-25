@@ -10,7 +10,7 @@ Last updated: 2026-12-25
 - Plan approved: `docs/ARCHITECTURE.md`, `docs/PARITY.md`, name ideas in `README.md` (branch `docs/plan`).
 
 ## Waiting on
-- Omar's OK on the Figma design: file "My Side Stuff", page "falcon" (2026-12-25).
+- Nothing. Omar approved the design with dark mode as the default (2026-12-25).
 
 ## Next
 1. M1 engine on branch `m1-engine` with a PR, pre-release installer.

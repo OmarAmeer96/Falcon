@@ -39,7 +39,7 @@ Every row will be updated to Done / Tested by hand / Not tested as milestones la
 | System tray, taskbar progress, Windows notifications | Full | |
 | Start with Windows | Full | |
 | Command-line interface (add URL, folder, name, silent) | Full | Own switches, not IDM's |
-| Dark / light themes, customizable toolbar and columns | Full | |
+| Dark / light themes, customizable toolbar and columns | Full | Dark is the default |
 | English + Arabic with full RTL | Full | Other languages not planned |
 | Sounds on events | Full | |
 
