@@ -1,0 +1,85 @@
+use std::io;
+
+#[derive(thiserror::Error, Debug, Clone)]
+pub enum Error {
+    #[error("network error: {0}")]
+    Network(String),
+    #[error("server answered HTTP {0}")]
+    Http(u16),
+    #[error("the download link has expired or was refused (HTTP {0})")]
+    LinkExpired(u16),
+    #[error("the file changed on the server")]
+    RemoteChanged,
+    #[error("the server stopped honouring byte ranges")]
+    RangeNotHonoured,
+    #[error("the disk is full")]
+    DiskFull,
+    #[error("file error: {0}")]
+    Io(String),
+    #[error("database error: {0}")]
+    Db(String),
+    #[error("checksum mismatch: expected {expected}, got {actual}")]
+    Checksum { expected: String, actual: String },
+    #[error("cancelled")]
+    Cancelled,
+    #[error("{0}")]
+    Invalid(String),
+    #[error("timed out waiting for data")]
+    Timeout,
+}
+
+impl Error {
+    /// Errors worth retrying on the same connection slot.
+    pub fn is_retryable(&self) -> bool {
+        matches!(self, Error::Network(_) | Error::Timeout)
+            || matches!(self, Error::Http(code) if *code >= 500 || *code == 408 || *code == 429)
+    }
+
+    pub fn from_io(e: io::Error) -> Error {
+        if is_disk_full(&e) {
+            Error::DiskFull
+        } else {
+            Error::Io(e.to_string())
+        }
+    }
+}
+
+pub fn is_disk_full(e: &io::Error) -> bool {
+    if e.kind() == io::ErrorKind::StorageFull {
+        return true;
+    }
+    match e.raw_os_error() {
+        // ENOSPC on Unix; ERROR_HANDLE_DISK_FULL (39) and ERROR_DISK_FULL (112) on Windows
+        #[cfg(unix)]
+        Some(28) => true,
+        #[cfg(windows)]
+        Some(39) | Some(112) => true,
+        _ => false,
+    }
+}
+
+impl From<io::Error> for Error {
+    fn from(e: io::Error) -> Self {
+        Error::from_io(e)
+    }
+}
+
+impl From<rusqlite::Error> for Error {
+    fn from(e: rusqlite::Error) -> Self {
+        Error::Db(e.to_string())
+    }
+}
+
+impl From<reqwest::Error> for Error {
+    fn from(e: reqwest::Error) -> Self {
+        if e.is_timeout() {
+            Error::Timeout
+        } else if let Some(s) = e.status() {
+            Error::Http(s.as_u16())
+        } else {
+            Error::Network(e.to_string())
+        }
+    }
+}
+
+pub type Result<T> = std::result::Result<T, Error>;
