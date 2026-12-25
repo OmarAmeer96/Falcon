@@ -14,3 +14,7 @@ path = "src/main.rs"
 falcon-core = { path = "../falcon-core" }
 tokio = { workspace = true }
 serde_json = { workspace = true }
+
+[dev-dependencies]
+falcon-testserver = { path = "../falcon-testserver" }
+tempfile = { workspace = true }

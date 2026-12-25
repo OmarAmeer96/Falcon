@@ -113,6 +113,8 @@ impl Seg {
 }
 
 const UNKNOWN_END: u64 = u64::MAX;
+/// Also checkpoint after this much new data, so a crash on a fast link loses little.
+const CHECKPOINT_BYTES: u64 = 16 << 20;
 
 struct Job {
     id: i64,
@@ -534,6 +536,7 @@ impl Engine {
         let mut tick = tokio::time::interval(Duration::from_millis(250));
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         let mut last_checkpoint = Instant::now();
+        let mut last_checkpoint_bytes = job.downloaded.load(Ordering::Relaxed);
         let mut samples: Vec<(Instant, u64)> = vec![(Instant::now(), job.downloaded.load(Ordering::Relaxed))];
         // adaptive state
         let mut saturated = !cfg.adaptive;
@@ -614,8 +617,10 @@ impl Engine {
                         }
                     }
 
-                    if now.duration_since(last_checkpoint) >= cfg.checkpoint_interval {
+                    // Save progress every interval, or sooner when a lot of data arrived (fast links).
+                    if now.duration_since(last_checkpoint) >= cfg.checkpoint_interval || d.saturating_sub(last_checkpoint_bytes) >= CHECKPOINT_BYTES {
                         last_checkpoint = now;
+                        last_checkpoint_bytes = d;
                         checkpoint(&inner.store, &job, &file).await?;
                     }
                 }
