@@ -1,0 +1,259 @@
+//! End-to-end engine tests against the local fault-injecting server.
+
+use falcon_core::{AddRequest, Engine, EngineConfig, HashAlgo, State};
+use falcon_testserver::{expected_sha256, TestServer};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::Ordering;
+use std::time::Duration;
+
+fn cfg(db: Option<PathBuf>) -> EngineConfig {
+    EngineConfig {
+        db_path: db,
+        retry_base: Duration::from_millis(20),
+        retry_max: Duration::from_millis(200),
+        checkpoint_interval: Duration::from_millis(200),
+        read_timeout: Duration::from_secs(5),
+        ..Default::default()
+    }
+}
+
+fn sha256_file(p: &Path) -> String {
+    falcon_core::checksum::hash_file(p, HashAlgo::Sha256).unwrap()
+}
+
+async fn download(engine: &Engine, url: String, dir: &Path) -> (i64, State) {
+    let id = engine.add(AddRequest { url, dir: dir.to_path_buf(), start: true, ..Default::default() }).await.unwrap();
+    let st = tokio::time::timeout(Duration::from_secs(120), engine.wait(id)).await.expect("timed out").unwrap();
+    (id, st)
+}
+
+async fn wait_for_bytes(engine: &Engine, id: i64, at_least: u64) {
+    for _ in 0..600 {
+        if engine.progress(id).unwrap().downloaded >= at_least {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    panic!("download didn't progress");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn adaptive_download_matches_checksum_and_uses_several_connections() {
+    let srv = TestServer::start().await.unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let engine = Engine::open(cfg(None)).await.unwrap();
+    let size = 24 << 20;
+    // per-connection cap so more connections really are faster
+    let (id, st) = download(&engine, srv.url(&format!("/file?size={size}&seed=3&rate=4000000")), dir.path()).await;
+    assert_eq!(st, State::Completed);
+    let p = engine.progress(id).unwrap();
+    assert_eq!(sha256_file(Path::new(&p.file_path)), expected_sha256(size, 3));
+    assert!(srv.stats.max_in_flight.load(Ordering::SeqCst) >= 4, "adaptive mode should have added connections");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn fixed_connections_open_all_at_once() {
+    let srv = TestServer::start().await.unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let engine = Engine::open(EngineConfig { adaptive: false, default_connections: 8, ..cfg(None) }).await.unwrap();
+    let size = 16 << 20;
+    let (id, st) = download(&engine, srv.url(&format!("/file?size={size}&seed=4&rate=3000000")), dir.path()).await;
+    assert_eq!(st, State::Completed);
+    assert_eq!(sha256_file(Path::new(&engine.progress(id).unwrap().file_path)), expected_sha256(size, 4));
+    assert!(srv.stats.max_in_flight.load(Ordering::SeqCst) >= 7);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn no_range_support_falls_back_to_one_connection() {
+    let srv = TestServer::start().await.unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let engine = Engine::open(EngineConfig { adaptive: false, ..cfg(None) }).await.unwrap();
+    let size = 5 << 20;
+    let (id, st) = download(&engine, srv.url(&format!("/file?size={size}&seed=5&ranges=0")), dir.path()).await;
+    assert_eq!(st, State::Completed);
+    // one probe plus one download request: no extra connections were opened
+    assert_eq!(srv.stats.requests.load(Ordering::SeqCst), 2);
+    assert_eq!(sha256_file(Path::new(&engine.progress(id).unwrap().file_path)), expected_sha256(size, 5));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn survives_repeated_connection_drops() {
+    let srv = TestServer::start().await.unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let engine = Engine::open(EngineConfig { adaptive: false, default_connections: 4, ..cfg(None) }).await.unwrap();
+    let size = 8 << 20;
+    // every response is cut after 700 KB
+    let (id, st) = download(&engine, srv.url(&format!("/file?size={size}&seed=6&drop_after=700000")), dir.path()).await;
+    assert_eq!(st, State::Completed, "{:?}", engine.progress(id).unwrap().error);
+    assert_eq!(sha256_file(Path::new(&engine.progress(id).unwrap().file_path)), expected_sha256(size, 6));
+    assert!(srv.stats.requests.load(Ordering::SeqCst) > 12);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn pause_reopen_and_resume_without_restarting() {
+    let srv = TestServer::start().await.unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("state.db");
+    let size = 12 << 20;
+    let url = srv.url(&format!("/file?size={size}&seed=7&rate=2000000"));
+    let id;
+    {
+        let engine = Engine::open(EngineConfig { adaptive: false, default_connections: 4, ..cfg(Some(db.clone())) }).await.unwrap();
+        id = engine.add(AddRequest { url, dir: dir.path().into(), start: true, ..Default::default() }).await.unwrap();
+        wait_for_bytes(&engine, id, size / 3).await;
+        engine.pause(id).await.unwrap();
+        assert_eq!(engine.progress(id).unwrap().state, State::Paused);
+        engine.shutdown().await;
+    }
+    let sent_before = srv.stats.bytes_sent.load(Ordering::SeqCst);
+    let engine = Engine::open(EngineConfig { adaptive: false, default_connections: 4, ..cfg(Some(db)) }).await.unwrap();
+    let p = engine.progress(id).unwrap();
+    assert_eq!(p.state, State::Paused);
+    assert!(p.downloaded >= size / 4, "progress must survive a restart");
+    engine.start(id).unwrap();
+    assert_eq!(engine.wait(id).await.unwrap(), State::Completed);
+    let p = engine.progress(id).unwrap();
+    assert_eq!(sha256_file(Path::new(&p.file_path)), expected_sha256(size, 7));
+    let sent_after = srv.stats.bytes_sent.load(Ordering::SeqCst) - sent_before;
+    assert!(sent_after < size - size / 5, "resume must not download everything again (sent {sent_after})");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn expired_link_waits_for_a_new_address_then_continues() {
+    let srv = TestServer::start().await.unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let engine = Engine::open(EngineConfig { adaptive: false, default_connections: 1, ..cfg(None) }).await.unwrap();
+    let size = 6 << 20;
+    // the link works for the probe and one connection, then answers 403
+    let url = srv.url(&format!("/file?size={size}&seed=8&expire_after=2&token=old&drop_after=1500000"));
+    let id = engine.add(AddRequest { url, dir: dir.path().into(), start: true, ..Default::default() }).await.unwrap();
+    assert_eq!(engine.wait(id).await.unwrap(), State::NeedsNewAddress);
+    let got = engine.progress(id).unwrap().downloaded;
+    assert!(got > 0);
+    // a different file must be refused
+    let wrong = srv.url(&format!("/file?size={}&seed=8", size + 1));
+    assert!(engine.refresh_url(id, &wrong).await.is_err());
+    engine.refresh_url(id, &srv.url(&format!("/file?size={size}&seed=8&token=new"))).await.unwrap();
+    assert_eq!(engine.wait(id).await.unwrap(), State::Completed);
+    assert_eq!(sha256_file(Path::new(&engine.progress(id).unwrap().file_path)), expected_sha256(size, 8));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn changed_file_is_detected_on_resume() {
+    let srv = TestServer::start().await.unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let engine = Engine::open(EngineConfig { adaptive: false, default_connections: 1, ..cfg(None) }).await.unwrap();
+    let size = 6 << 20;
+    // after 2 requests (probe + first connection) the server's file changes
+    let url = srv.url(&format!("/file?size={size}&seed=9&change_after=2&token=chg&rate=3000000"));
+    let id = engine.add(AddRequest { url, dir: dir.path().into(), start: true, ..Default::default() }).await.unwrap();
+    wait_for_bytes(&engine, id, 1 << 20).await;
+    engine.pause(id).await.unwrap();
+    engine.start(id).unwrap();
+    assert_eq!(engine.wait(id).await.unwrap(), State::RemoteChanged);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn unknown_length_stream_downloads() {
+    let srv = TestServer::start().await.unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let engine = Engine::open(cfg(None)).await.unwrap();
+    let size = 3 << 20;
+    let (id, st) = download(&engine, srv.url(&format!("/file?size={size}&seed=10&nolength=1&ranges=0")), dir.path()).await;
+    assert_eq!(st, State::Completed);
+    let p = engine.progress(id).unwrap();
+    assert_eq!(p.total, Some(size));
+    assert_eq!(sha256_file(Path::new(&p.file_path)), expected_sha256(size, 10));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn arabic_filename_and_long_folder_names() {
+    let srv = TestServer::start().await.unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    // nested folders whose full path is well over 260 characters
+    let mut deep = dir.path().to_path_buf();
+    for i in 0..6 {
+        deep.push(format!("مجلد-طويل-جدا-للتجربة-{i}-{}", "x".repeat(30)));
+    }
+    let engine = Engine::open(cfg(None)).await.unwrap();
+    let name = "محاضرة الخوارزميات ٣.pdf";
+    let enc: String = url::form_urlencoded::byte_serialize(name.as_bytes()).collect();
+    let (id, st) = download(&engine, srv.url(&format!("/file?size=300000&seed=11&name={enc}")), &deep).await;
+    assert_eq!(st, State::Completed);
+    let p = engine.progress(id).unwrap();
+    assert!(p.file_path.len() > 260);
+    assert_eq!(Path::new(&p.file_path).file_name().unwrap().to_string_lossy(), name);
+    assert_eq!(sha256_file(Path::new(&p.file_path)), expected_sha256(300000, 11));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn checksum_is_verified() {
+    let srv = TestServer::start().await.unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let engine = Engine::open(cfg(None)).await.unwrap();
+    let size = 1 << 20;
+    let good = expected_sha256(size, 12);
+    let id = engine
+        .add(AddRequest { url: srv.url(&format!("/file?size={size}&seed=12")), dir: dir.path().into(), checksum: Some((HashAlgo::Sha256, good.to_uppercase())), start: true, ..Default::default() })
+        .await
+        .unwrap();
+    assert_eq!(engine.wait(id).await.unwrap(), State::Completed);
+    let id = engine
+        .add(AddRequest { url: srv.url(&format!("/file?size={size}&seed=12")), dir: dir.path().into(), checksum: Some((HashAlgo::Sha256, "00".repeat(32))), start: true, ..Default::default() })
+        .await
+        .unwrap();
+    assert_eq!(engine.wait(id).await.unwrap(), State::ChecksumMismatch);
+    // the second copy got a unique name instead of overwriting the first
+    assert!(engine.progress(id).unwrap().file_path.contains("(1)"));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn progress_events_are_batched_at_most_five_per_second() {
+    let srv = TestServer::start().await.unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let engine = Engine::open(EngineConfig { adaptive: false, default_connections: 8, ..cfg(None) }).await.unwrap();
+    let mut rx = engine.subscribe();
+    let size = 8 << 20;
+    let id = engine.add(AddRequest { url: srv.url(&format!("/file?size={size}&seed=13&rate=1500000")), dir: dir.path().into(), start: true, ..Default::default() }).await.unwrap();
+    let t0 = std::time::Instant::now();
+    let mut batches = 0u32;
+    let counter = tokio::spawn(async move {
+        let mut n = 0u32;
+        while let Ok(_b) = rx.recv().await {
+            n += 1;
+        }
+        n
+    });
+    engine.wait(id).await.unwrap();
+    let secs = t0.elapsed().as_secs_f64();
+    engine.shutdown().await;
+    drop(engine);
+    batches += tokio::time::timeout(Duration::from_secs(2), counter).await.map(|r| r.unwrap()).unwrap_or(0);
+    assert!(batches >= 3, "expected progress batches, got {batches}");
+    let rate = batches as f64 / secs;
+    assert!(rate <= 5.5, "{batches} batches in {secs:.1}s");
+}
+
+/// Disk-full handling needs a small filesystem; the test runner script mounts a tmpfs and sets FALCON_SMALL_FS.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn disk_full_pauses_and_resumes() {
+    let Ok(small) = std::env::var("FALCON_SMALL_FS") else {
+        eprintln!("skipped: set FALCON_SMALL_FS to an empty ~16 MB filesystem");
+        return;
+    };
+    let small = PathBuf::from(small);
+    let srv = TestServer::start().await.unwrap();
+    let engine = Engine::open(EngineConfig { adaptive: false, default_connections: 2, ..cfg(None) }).await.unwrap();
+    let size = 10 << 20;
+    let id = engine.add(AddRequest { url: srv.url(&format!("/file?size={size}&seed=14&rate=2000000")), dir: small.clone(), start: true, ..Default::default() }).await.unwrap();
+    wait_for_bytes(&engine, id, 2 << 20).await;
+    // something else fills the disk
+    let filler = small.join("filler.bin");
+    let free = falcon_core::platform::available_space(&small).unwrap();
+    let _ = std::fs::write(&filler, vec![1u8; free as usize]);
+    assert_eq!(engine.wait(id).await.unwrap(), State::DiskFull);
+    std::fs::remove_file(&filler).unwrap();
+    engine.start(id).unwrap();
+    assert_eq!(engine.wait(id).await.unwrap(), State::Completed);
+    assert_eq!(sha256_file(Path::new(&engine.progress(id).unwrap().file_path)), expected_sha256(size, 14));
+}
