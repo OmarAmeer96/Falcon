@@ -515,7 +515,7 @@ impl Engine {
 
         let validator = Arc::new(Validator { etag: rec.etag.clone(), last_modified: rec.last_modified.clone(), total: rec.total });
         let max_conns = if resumable { rec.max_connections.max(1) } else { 1 };
-        let mut target = if cfg.adaptive { 1 } else { max_conns };
+        let mut target = if cfg.adaptive { max_conns.min(2) } else { max_conns };
         let ctx = Arc::new(WorkerCtx {
             src,
             file: file.clone(),
@@ -604,8 +604,8 @@ impl Engine {
                     job.dirty.store(true, Ordering::Relaxed);
 
                     // Adaptive connections: double while doubling keeps paying off.
-                    if !saturated && active >= target && now.duration_since(level_started) >= Duration::from_millis(1500) {
-                        let level_speed = window_speed(&samples, Duration::from_secs(1));
+                    if !saturated && active >= target && now.duration_since(level_started) >= Duration::from_millis(800) {
+                        let level_speed = window_speed(&samples, Duration::from_millis(500));
                         if target >= max_conns {
                             saturated = true;
                         } else if prev_level_speed <= 0.0 || level_speed >= prev_level_speed * 1.10 {

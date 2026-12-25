@@ -3,6 +3,8 @@
 Status key: **Full** = intended to match IDM. **Partial** = works with the limit stated. **Gap** = not planned, with the reason.
 Every row will be updated to Done / Tested by hand / Not tested as milestones land.
 
+M1 halfway: HTTP/HTTPS, segmentation, resume, fallback, retries, expired links, checksums, long paths, Arabic names and disk-full handling are built and pass the Linux tests. Windows tests come in the second half.
+
 ## M1 — Engine (with a minimal test UI)
 
 | Feature | Plan | Limits |
