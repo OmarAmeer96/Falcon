@@ -1,0 +1,19 @@
+# Progress
+
+Last updated: 2026-12-25
+
+## Done
+- Repo access proven from the cloud session: cloned, pushed branch `test/push-check`, and a tiny Actions run passed (ubuntu, run 51852508884).
+- Found: this session can read Actions logs but can't download Actions artifacts (blocked host), so CI will push screenshots and reports to a `ci-results` branch.
+- Plan written: `docs/ARCHITECTURE.md`, `docs/PARITY.md`, name ideas in `README.md` (branch `docs/plan`).
+
+## Waiting on
+- Omar's pick of name, and OK on architecture and parity table.
+
+## Next
+1. Figma: main screens on a new page in "My Side Stuff", then wait for OK.
+2. M1 engine on branch `m1-engine` with a PR, pre-release installer.
+
+## Notes for whoever picks this up
+- Work only in this repo; Rust tests on Linux, Windows builds on Actions only for commits with `[win-ci]` or release tags.
+- Pause at each milestone end (and halfway through big ones) until Omar says continue.
