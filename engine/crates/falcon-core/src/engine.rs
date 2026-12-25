@@ -1,0 +1,854 @@
+//! The download engine: dynamic segmentation, adaptive connections, crash-safe resume.
+
+use crate::checksum;
+use crate::error::{Error, Result};
+use crate::filename;
+use crate::limiter::RateLimiter;
+use crate::platform;
+use crate::source::{build_client, header_map, HttpSource, RemoteInfo, Source, Validator};
+use crate::store::{now_secs, DownloadRecord, HashAlgo, SegRecord, State, Store};
+use futures_util::StreamExt;
+use serde::Serialize;
+use std::collections::HashMap;
+use std::fs::{File, OpenOptions};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+use tokio::sync::{broadcast, watch};
+use tokio::task::JoinSet;
+use tokio_util::sync::CancellationToken;
+
+/// Engine settings. Defaults follow the plan in docs/ARCHITECTURE.md.
+#[derive(Clone, Debug)]
+pub struct EngineConfig {
+    /// SQLite file; `None` keeps state in memory (tests).
+    pub db_path: Option<PathBuf>,
+    /// Connections per download when a request doesn't say (1–32).
+    pub default_connections: u32,
+    /// Add connections only while they raise the speed.
+    pub adaptive: bool,
+    /// Never split a segment into pieces smaller than this.
+    pub min_split: u64,
+    /// Bytes buffered per connection before a positioned write.
+    pub write_buffer: usize,
+    /// How often written data is flushed to disk and progress saved.
+    pub checkpoint_interval: Duration,
+    /// Progress events are sent at most this often (5 per second = 200 ms).
+    pub progress_interval: Duration,
+    pub read_timeout: Duration,
+    pub connect_timeout: Duration,
+    pub max_retries: u32,
+    pub retry_base: Duration,
+    pub retry_max: Duration,
+    pub user_agent: String,
+    /// Global speed limit in bytes/s (0 = none).
+    pub speed_limit: u64,
+}
+
+impl Default for EngineConfig {
+    fn default() -> Self {
+        EngineConfig {
+            db_path: None,
+            default_connections: 16,
+            adaptive: true,
+            min_split: 1 << 20,
+            write_buffer: 256 * 1024,
+            checkpoint_interval: Duration::from_secs(1),
+            progress_interval: Duration::from_millis(200),
+            read_timeout: Duration::from_secs(30),
+            connect_timeout: Duration::from_secs(15),
+            max_retries: 10,
+            retry_base: Duration::from_millis(1000),
+            retry_max: Duration::from_secs(30),
+            user_agent: format!("Falcon/{}", env!("CARGO_PKG_VERSION")),
+            speed_limit: 0,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct AddRequest {
+    pub url: String,
+    pub dir: PathBuf,
+    pub filename: Option<String>,
+    pub connections: Option<u32>,
+    pub checksum: Option<(HashAlgo, String)>,
+    pub headers: Vec<(String, String)>,
+    /// Start right away (otherwise it stays queued).
+    pub start: bool,
+}
+
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct Progress {
+    pub id: i64,
+    pub state: State,
+    pub file_path: String,
+    pub downloaded: u64,
+    pub total: Option<u64>,
+    pub speed: u64,
+    pub eta_secs: Option<u64>,
+    pub connections: u32,
+    pub segments: Vec<SegRecord>,
+    pub error: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct ProgressBatch {
+    pub items: Vec<Progress>,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Seg {
+    start: u64,
+    end: u64,
+    pos: u64,
+    active: bool,
+}
+
+impl Seg {
+    fn remaining(&self) -> u64 {
+        self.end.saturating_sub(self.pos)
+    }
+}
+
+const UNKNOWN_END: u64 = u64::MAX;
+/// Also checkpoint after this much new data, so a crash on a fast link loses little.
+const CHECKPOINT_BYTES: u64 = 16 << 20;
+
+struct Job {
+    id: i64,
+    segs: Mutex<Vec<Seg>>,
+    downloaded: AtomicU64,
+    total: Mutex<Option<u64>>,
+    state: Mutex<State>,
+    error: Mutex<Option<String>>,
+    cancel: Mutex<CancellationToken>,
+    running: AtomicBool,
+    speed: AtomicU64,
+    connections: AtomicU64,
+    file_path: Mutex<String>,
+    finished: watch::Sender<Option<State>>,
+    dirty: AtomicBool,
+}
+
+impl Job {
+    fn new(rec: &DownloadRecord, segs: Vec<SegRecord>) -> Job {
+        let (tx, _) = watch::channel(None);
+        Job {
+            id: rec.id,
+            segs: Mutex::new(segs.into_iter().map(|s| Seg { start: s.start, end: s.end, pos: s.pos, active: false }).collect()),
+            downloaded: AtomicU64::new(rec.downloaded),
+            total: Mutex::new(rec.total),
+            state: Mutex::new(rec.state),
+            error: Mutex::new(rec.error.clone()),
+            cancel: Mutex::new(CancellationToken::new()),
+            running: AtomicBool::new(false),
+            speed: AtomicU64::new(0),
+            connections: AtomicU64::new(0),
+            file_path: Mutex::new(rec.file_path.clone()),
+            finished: tx,
+            dirty: AtomicBool::new(true),
+        }
+    }
+
+    fn set_state(&self, s: State, err: Option<String>) {
+        *self.state.lock().unwrap() = s;
+        *self.error.lock().unwrap() = err;
+        self.dirty.store(true, Ordering::Relaxed);
+    }
+
+    fn snapshot(&self) -> Vec<SegRecord> {
+        self.segs.lock().unwrap().iter().map(|s| SegRecord { start: s.start, end: s.end, pos: s.pos }).collect()
+    }
+
+    fn progress(&self) -> Progress {
+        let total = *self.total.lock().unwrap();
+        let downloaded = self.downloaded.load(Ordering::Relaxed);
+        let speed = self.speed.load(Ordering::Relaxed);
+        let state = *self.state.lock().unwrap();
+        Progress {
+            id: self.id,
+            state,
+            file_path: self.file_path.lock().unwrap().clone(),
+            downloaded,
+            total,
+            speed: if state == State::Downloading { speed } else { 0 },
+            eta_secs: match (total, speed) {
+                (Some(t), s) if s > 0 && state == State::Downloading => Some(t.saturating_sub(downloaded) / s),
+                _ => None,
+            },
+            connections: self.connections.load(Ordering::Relaxed) as u32,
+            segments: self.snapshot().into_iter().filter(|s| s.end != UNKNOWN_END).collect(),
+            error: self.error.lock().unwrap().clone(),
+        }
+    }
+}
+
+struct Inner {
+    cfg: EngineConfig,
+    store: Store,
+    client: reqwest::Client,
+    limiter: Arc<RateLimiter>,
+    jobs: Mutex<HashMap<i64, Arc<Job>>>,
+    progress_tx: broadcast::Sender<ProgressBatch>,
+    shutdown: CancellationToken,
+}
+
+#[derive(Clone)]
+pub struct Engine {
+    inner: Arc<Inner>,
+}
+
+impl Engine {
+    /// Opens the engine. Downloads that were running when the app last stopped
+    /// (crash, power loss) come back as Paused with their saved progress.
+    pub async fn open(cfg: EngineConfig) -> Result<Engine> {
+        let store = match &cfg.db_path {
+            Some(p) => Store::open(p)?,
+            None => Store::open_in_memory()?,
+        };
+        let client = build_client(&cfg.user_agent, cfg.connect_timeout);
+        let (progress_tx, _) = broadcast::channel(64);
+        let inner = Arc::new(Inner {
+            limiter: Arc::new(RateLimiter::new(cfg.speed_limit)),
+            cfg,
+            store,
+            client,
+            jobs: Mutex::new(HashMap::new()),
+            progress_tx,
+            shutdown: CancellationToken::new(),
+        });
+        for mut rec in inner.store.all()? {
+            if matches!(rec.state, State::Downloading | State::Verifying) {
+                rec.state = State::Paused;
+                inner.store.set_state(rec.id, State::Paused, None)?;
+            }
+            let segs = inner.store.segments(rec.id)?;
+            inner.jobs.lock().unwrap().insert(rec.id, Arc::new(Job::new(&rec, segs)));
+        }
+        let e = Engine { inner };
+        e.spawn_reporter();
+        Ok(e)
+    }
+
+    pub fn store(&self) -> &Store {
+        &self.inner.store
+    }
+
+    /// Receives batched progress (at most every `progress_interval`, only changed downloads).
+    pub fn subscribe(&self) -> broadcast::Receiver<ProgressBatch> {
+        self.inner.progress_tx.subscribe()
+    }
+
+    pub fn set_speed_limit(&self, bytes_per_sec: u64) {
+        self.inner.limiter.set_rate(bytes_per_sec);
+    }
+
+    pub fn list(&self) -> Vec<Progress> {
+        let mut v: Vec<Progress> = self.inner.jobs.lock().unwrap().values().map(|j| j.progress()).collect();
+        v.sort_by_key(|p| p.id);
+        v
+    }
+
+    pub fn progress(&self, id: i64) -> Option<Progress> {
+        self.job(id).map(|j| j.progress())
+    }
+
+    fn job(&self, id: i64) -> Option<Arc<Job>> {
+        self.inner.jobs.lock().unwrap().get(&id).cloned()
+    }
+
+    fn source_for(&self, url: &str, headers: &[(String, String)]) -> Result<Source> {
+        let u = url::Url::parse(url).map_err(|e| Error::Invalid(format!("bad address: {e}")))?;
+        match u.scheme() {
+            "http" | "https" => Ok(Source::Http(HttpSource { client: self.inner.client.clone(), url: url.to_string(), headers: header_map(headers) })),
+            "ftp" => Ok(Source::Ftp(crate::ftp::FtpSource { url: url.to_string(), connect_timeout: self.inner.cfg.connect_timeout })),
+            s => Err(Error::Invalid(format!("unsupported protocol: {s}"))),
+        }
+    }
+
+    /// Probes the address without adding anything (for the "New download" dialog).
+    pub async fn probe(&self, url: &str, headers: &[(String, String)]) -> Result<RemoteInfo> {
+        self.source_for(url, headers)?.probe().await
+    }
+
+    pub async fn add(&self, req: AddRequest) -> Result<i64> {
+        let src = self.source_for(&req.url, &req.headers)?;
+        let info = src.probe().await?;
+        std::fs::create_dir_all(platform::long_path(&req.dir)).map_err(Error::from_io)?;
+        let name = req.filename.as_deref().map(filename::sanitize).unwrap_or(info.filename.clone());
+        let path = filename::unique_path(&req.dir, &name);
+        let conns = req.connections.unwrap_or(self.inner.cfg.default_connections).clamp(1, 32);
+        let mut rec = DownloadRecord {
+            id: 0,
+            url: req.url.clone(),
+            final_url: info.final_url.clone(),
+            file_path: path.to_string_lossy().into_owned(),
+            total: info.total,
+            resumable: info.resumable,
+            etag: info.etag.clone(),
+            last_modified: info.last_modified.clone(),
+            state: State::Queued,
+            max_connections: conns,
+            checksum: req.checksum.clone(),
+            error: None,
+            headers: req.headers.clone(),
+            downloaded: 0,
+            created_at: now_secs(),
+            completed_at: None,
+        };
+        rec.id = self.inner.store.insert(&rec)?;
+        let job = Arc::new(Job::new(&rec, vec![]));
+        self.inner.jobs.lock().unwrap().insert(rec.id, job);
+        if req.start {
+            self.start(rec.id)?;
+        }
+        Ok(rec.id)
+    }
+
+    /// Starts or resumes a download.
+    pub fn start(&self, id: i64) -> Result<()> {
+        let job = self.job(id).ok_or_else(|| Error::Invalid("no such download".into()))?;
+        if job.running.swap(true, Ordering::SeqCst) {
+            return Ok(());
+        }
+        if job.state.lock().unwrap().is_finished() {
+            job.running.store(false, Ordering::SeqCst);
+            return Ok(());
+        }
+        let token = self.inner.shutdown.child_token();
+        *job.cancel.lock().unwrap() = token.clone();
+        job.finished.send_replace(None);
+        job.set_state(State::Downloading, None);
+        let _ = self.inner.store.set_state(id, State::Downloading, None);
+        let inner = self.inner.clone();
+        let eng = self.clone();
+        tokio::spawn(async move {
+            let res = eng.run(job.clone(), token.clone()).await;
+            let (state, err) = match res {
+                Ok(s) => (s, None),
+                Err(Error::Cancelled) => (State::Paused, None),
+                Err(Error::LinkExpired(c)) => (State::NeedsNewAddress, Some(format!("The link stopped working (HTTP {c}). Give Falcon a fresh link to continue."))),
+                Err(Error::RemoteChanged) => (State::RemoteChanged, Some("The file changed on the server since this download started.".into())),
+                Err(Error::DiskFull) => (State::DiskFull, Some("The disk is full. Free some space and resume.".into())),
+                Err(Error::Checksum { expected, actual }) => (State::ChecksumMismatch, Some(format!("Checksum mismatch: expected {expected}, got {actual}"))),
+                Err(e) => (State::Failed, Some(e.to_string())),
+            };
+            job.speed.store(0, Ordering::Relaxed);
+            job.connections.store(0, Ordering::Relaxed);
+            job.set_state(state, err.clone());
+            let _ = inner.store.set_state(job.id, state, err.as_deref());
+            job.running.store(false, Ordering::SeqCst);
+            job.finished.send_replace(Some(state));
+        });
+        Ok(())
+    }
+
+    /// Pauses a download. Everything received so far is flushed and kept.
+    pub async fn pause(&self, id: i64) -> Result<()> {
+        if let Some(job) = self.job(id) {
+            let token = job.cancel.lock().unwrap().clone();
+            token.cancel();
+            if job.running.load(Ordering::SeqCst) {
+                let mut rx = job.finished.subscribe();
+                while rx.borrow().is_none() {
+                    if rx.changed().await.is_err() {
+                        break;
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Waits until the download stops and returns how it ended.
+    pub async fn wait(&self, id: i64) -> Result<State> {
+        let job = self.job(id).ok_or_else(|| Error::Invalid("no such download".into()))?;
+        let mut rx = job.finished.subscribe();
+        loop {
+            if let Some(s) = *rx.borrow() {
+                return Ok(s);
+            }
+            if !job.running.load(Ordering::SeqCst) {
+                return Ok(*job.state.lock().unwrap());
+            }
+            if rx.changed().await.is_err() {
+                return Ok(*job.state.lock().unwrap());
+            }
+        }
+    }
+
+    /// Removes a download, optionally deleting its file.
+    pub async fn remove(&self, id: i64, delete_file: bool) -> Result<()> {
+        self.pause(id).await?;
+        if let Some(job) = self.inner.jobs.lock().unwrap().remove(&id) {
+            if delete_file {
+                let p = PathBuf::from(job.file_path.lock().unwrap().clone());
+                let _ = std::fs::remove_file(platform::long_path(&filename::part_path(&p)));
+                let _ = std::fs::remove_file(platform::long_path(&p));
+            }
+        }
+        self.inner.store.delete(id)
+    }
+
+    /// Gives a stopped download a fresh address (expired links). The new address must
+    /// serve the same file; then the download continues with the same parts.
+    pub async fn refresh_url(&self, id: i64, new_url: &str) -> Result<()> {
+        let rec = self.inner.store.get(id)?.ok_or_else(|| Error::Invalid("no such download".into()))?;
+        self.pause(id).await?;
+        let info = self.source_for(new_url, &rec.headers)?.probe().await?;
+        let v = Validator { etag: rec.etag.clone(), last_modified: rec.last_modified.clone(), total: rec.total };
+        if v.conflicts_with(info.etag.as_deref(), info.last_modified.as_deref(), info.total) {
+            return Err(Error::Invalid("That address serves a different file (size or version doesn't match).".into()));
+        }
+        self.inner.store.set_url(id, new_url)?;
+        self.inner.store.update_remote(id, &info.final_url, rec.total.or(info.total), info.resumable, rec.etag.as_deref().or(info.etag.as_deref()), rec.last_modified.as_deref().or(info.last_modified.as_deref()))?;
+        self.start(id)
+    }
+
+    /// Stops all downloads (flushing progress) — call before the app exits.
+    pub async fn shutdown(&self) {
+        let ids: Vec<i64> = self.inner.jobs.lock().unwrap().keys().copied().collect();
+        for id in ids {
+            let _ = self.pause(id).await;
+        }
+        self.inner.shutdown.cancel();
+    }
+
+    fn spawn_reporter(&self) {
+        let inner = Arc::downgrade(&self.inner);
+        let interval = self.inner.cfg.progress_interval;
+        tokio::spawn(async move {
+            let mut tick = tokio::time::interval(interval);
+            tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+            loop {
+                tick.tick().await;
+                let Some(inner) = inner.upgrade() else { break };
+                if inner.shutdown.is_cancelled() {
+                    break;
+                }
+                if inner.progress_tx.receiver_count() == 0 {
+                    continue; // nobody listening (e.g. window hidden in the tray): do no work
+                }
+                let items: Vec<Progress> = inner
+                    .jobs
+                    .lock()
+                    .unwrap()
+                    .values()
+                    .filter(|j| j.running.load(Ordering::Relaxed) || j.dirty.swap(false, Ordering::Relaxed))
+                    .map(|j| j.progress())
+                    .collect();
+                if !items.is_empty() {
+                    let _ = inner.progress_tx.send(ProgressBatch { items });
+                }
+            }
+        });
+    }
+
+    // ---------------------------------------------------------------- the job
+
+    async fn run(&self, job: Arc<Job>, cancel: CancellationToken) -> Result<State> {
+        let inner = &self.inner;
+        let cfg = &inner.cfg;
+        let mut rec = inner.store.get(job.id)?.ok_or_else(|| Error::Invalid("missing record".into()))?;
+        let src = self.source_for(&rec.url, &rec.headers)?;
+        let final_path = PathBuf::from(&rec.file_path);
+        let part = filename::part_path(&final_path);
+        let mut segs = inner.store.segments(job.id)?;
+        let has_progress = segs.iter().any(|s| s.pos > s.start);
+
+        // Re-check the remote file before resuming.
+        if has_progress {
+            let info = src.probe().await?;
+            let v = Validator { etag: rec.etag.clone(), last_modified: rec.last_modified.clone(), total: rec.total };
+            if v.conflicts_with(info.etag.as_deref(), info.last_modified.as_deref(), info.total) {
+                return Err(Error::RemoteChanged);
+            }
+            if !info.resumable || !rec.resumable {
+                segs.clear(); // can't resume: start over
+            }
+            if !platform::long_path(&part).exists() {
+                segs.clear(); // the partial file is gone
+            }
+            rec.resumable = info.resumable;
+        }
+
+        let resumable = rec.resumable && rec.total.is_some();
+        if segs.is_empty() {
+            let end = rec.total.unwrap_or(UNKNOWN_END);
+            segs = vec![SegRecord { start: 0, end, pos: 0 }];
+        }
+        let remaining: u64 = segs.iter().map(|s| s.end.saturating_sub(s.pos)).filter(|&r| r != UNKNOWN_END).sum();
+        let dir = final_path.parent().map(Path::to_path_buf).unwrap_or_else(|| PathBuf::from("."));
+        if rec.total.is_some() {
+            if let Ok(free) = platform::available_space(&dir) {
+                if free < remaining {
+                    return Err(Error::DiskFull);
+                }
+            }
+        }
+
+        // Open (or create) the partial file and preallocate it.
+        let fresh = segs.iter().all(|s| s.pos == s.start);
+        let file = {
+            let mut oo = OpenOptions::new();
+            oo.read(true).write(true).create(true);
+            if fresh || !resumable {
+                oo.truncate(true);
+            }
+            oo.open(platform::long_path(&part)).map_err(Error::from_io)?
+        };
+        if let Some(t) = rec.total {
+            if resumable && file.metadata().map(|m| m.len()).unwrap_or(0) != t {
+                platform::preallocate(&file, t).map_err(Error::from_io)?;
+            }
+        }
+        let file = Arc::new(file);
+
+        {
+            let mut js = job.segs.lock().unwrap();
+            *js = segs.iter().map(|s| Seg { start: s.start, end: s.end, pos: s.pos, active: false }).collect();
+        }
+        job.downloaded.store(segs.iter().map(|s| s.pos - s.start).sum(), Ordering::Relaxed);
+        *job.total.lock().unwrap() = rec.total;
+        inner.store.save_segments(job.id, &job.snapshot())?;
+
+        let validator = Arc::new(Validator { etag: rec.etag.clone(), last_modified: rec.last_modified.clone(), total: rec.total });
+        let max_conns = if resumable { rec.max_connections.max(1) } else { 1 };
+        let mut target = if cfg.adaptive { max_conns.min(2) } else { max_conns };
+        let ctx = Arc::new(WorkerCtx {
+            src,
+            file: file.clone(),
+            job: job.clone(),
+            limiter: inner.limiter.clone(),
+            validator,
+            cancel: cancel.clone(),
+            want_range: resumable,
+            write_buffer: cfg.write_buffer,
+            read_timeout: cfg.read_timeout,
+            max_retries: cfg.max_retries,
+            retry_base: cfg.retry_base,
+            retry_max: cfg.retry_max,
+        });
+
+        let mut workers: JoinSet<(usize, Result<()>)> = JoinSet::new();
+        let mut active = 0u32;
+        let mut tick = tokio::time::interval(Duration::from_millis(250));
+        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        let mut last_checkpoint = Instant::now();
+        let mut last_checkpoint_bytes = job.downloaded.load(Ordering::Relaxed);
+        let mut samples: Vec<(Instant, u64)> = vec![(Instant::now(), job.downloaded.load(Ordering::Relaxed))];
+        // adaptive state
+        let mut saturated = !cfg.adaptive;
+        let mut level_started = Instant::now();
+        let mut prev_level_speed: f64 = 0.0;
+        let mut fatal: Option<Error> = None;
+        let mut soft_failures = 0u32;
+
+        loop {
+            // Fill free connection slots.
+            while fatal.is_none() && !cancel.is_cancelled() && active < target {
+                match self.assign(&job, cfg.min_split, resumable) {
+                    Some(idx) => {
+                        let c = ctx.clone();
+                        workers.spawn(async move { (idx, worker(c, idx).await) });
+                        active += 1;
+                    }
+                    None => break,
+                }
+            }
+            job.connections.store(active as u64, Ordering::Relaxed);
+            if active == 0 {
+                break;
+            }
+            tokio::select! {
+                Some(res) = workers.join_next() => {
+                    active -= 1;
+                    let (idx, r) = match res {
+                        Ok(v) => v,
+                        Err(e) => (usize::MAX, Err(Error::Io(format!("worker crashed: {e}")))),
+                    };
+                    if idx != usize::MAX {
+                        job.segs.lock().unwrap()[idx].active = false;
+                    }
+                    match r {
+                        Ok(()) => {}
+                        Err(Error::Cancelled) => {}
+                        Err(e @ (Error::LinkExpired(_) | Error::RemoteChanged | Error::DiskFull | Error::RangeNotHonoured | Error::Io(_))) => {
+                            if fatal.is_none() { fatal = Some(e); }
+                            cancel.cancel();
+                        }
+                        Err(e) => {
+                            // A connection gave up after its retries. If others are still working,
+                            // carry on with fewer connections; its part goes back in the pool.
+                            soft_failures += 1;
+                            if active == 0 && self.has_work(&job) {
+                                if soft_failures > cfg.max_retries {
+                                    fatal = Some(e);
+                                    cancel.cancel();
+                                }
+                            } else {
+                                target = target.saturating_sub(1).max(active.max(1));
+                                saturated = true;
+                            }
+                        }
+                    }
+                }
+                _ = tick.tick() => {
+                    let now = Instant::now();
+                    let d = job.downloaded.load(Ordering::Relaxed);
+                    samples.push((now, d));
+                    samples.retain(|(t, _)| now.duration_since(*t) <= Duration::from_secs(3));
+                    let speed = window_speed(&samples, Duration::from_secs(2));
+                    job.speed.store(speed as u64, Ordering::Relaxed);
+                    job.dirty.store(true, Ordering::Relaxed);
+
+                    // Adaptive connections: double while doubling keeps paying off.
+                    if !saturated && active >= target && now.duration_since(level_started) >= Duration::from_millis(800) {
+                        let level_speed = window_speed(&samples, Duration::from_millis(500));
+                        if target >= max_conns {
+                            saturated = true;
+                        } else if prev_level_speed <= 0.0 || level_speed >= prev_level_speed * 1.10 {
+                            prev_level_speed = level_speed;
+                            target = (target * 2).min(max_conns);
+                            level_started = now;
+                        } else {
+                            saturated = true;
+                        }
+                    }
+
+                    // Save progress every interval, or sooner when a lot of data arrived (fast links).
+                    if now.duration_since(last_checkpoint) >= cfg.checkpoint_interval || d.saturating_sub(last_checkpoint_bytes) >= CHECKPOINT_BYTES {
+                        last_checkpoint = now;
+                        last_checkpoint_bytes = d;
+                        checkpoint(&inner.store, &job, &file).await?;
+                    }
+                }
+            }
+        }
+
+        // Make everything durable before deciding how we ended.
+        checkpoint(&inner.store, &job, &file).await?;
+        if let Some(e) = fatal {
+            return Err(e);
+        }
+        if cancel.is_cancelled() || self.has_work(&job) {
+            if cancel.is_cancelled() {
+                return Err(Error::Cancelled);
+            }
+            return Err(Error::Network("connections stopped before the file was complete".into()));
+        }
+
+        // Finish: fix the size for unknown-length downloads, then rename into place.
+        let written = job.downloaded.load(Ordering::Relaxed);
+        if rec.total.is_none() {
+            file.set_len(written).map_err(Error::from_io)?;
+            *job.total.lock().unwrap() = Some(written);
+            inner.store.update_remote(job.id, &rec.final_url, Some(written), false, rec.etag.as_deref(), rec.last_modified.as_deref())?;
+        }
+        drop(ctx);
+        drop(file);
+        let final_path = if platform::long_path(&final_path).exists() {
+            let p = filename::unique_path(final_path.parent().unwrap_or(Path::new(".")), &final_path.file_name().unwrap_or_default().to_string_lossy());
+            inner.store.set_file_path(job.id, &p.to_string_lossy())?;
+            *job.file_path.lock().unwrap() = p.to_string_lossy().into_owned();
+            p
+        } else {
+            final_path
+        };
+        std::fs::rename(platform::long_path(&part), platform::long_path(&final_path)).map_err(Error::from_io)?;
+        platform::mark_downloaded(&final_path, &rec.final_url, rec.headers.iter().find(|(k, _)| k.eq_ignore_ascii_case("referer")).map(|(_, v)| v.as_str()));
+
+        if let Some((algo, expected)) = rec.checksum.clone() {
+            job.set_state(State::Verifying, None);
+            inner.store.set_state(job.id, State::Verifying, None)?;
+            let p = final_path.clone();
+            let actual = tokio::task::spawn_blocking(move || checksum::hash_file(&p, algo)).await.map_err(|e| Error::Io(e.to_string()))??;
+            if !checksum::matches(&expected, &actual) {
+                return Err(Error::Checksum { expected, actual });
+            }
+        }
+        Ok(State::Completed)
+    }
+
+    fn has_work(&self, job: &Job) -> bool {
+        job.segs.lock().unwrap().iter().any(|s| s.remaining() > 0)
+    }
+
+    /// Picks work for a free connection: an idle unfinished segment first, otherwise
+    /// split the largest remaining segment in half (dynamic segmentation).
+    fn assign(&self, job: &Job, min_split: u64, resumable: bool) -> Option<usize> {
+        let mut segs = job.segs.lock().unwrap();
+        if let Some((i, _)) = segs.iter().enumerate().filter(|(_, s)| !s.active && s.remaining() > 0).max_by_key(|(_, s)| s.remaining()) {
+            segs[i].active = true;
+            return Some(i);
+        }
+        if !resumable {
+            return None;
+        }
+        let (i, s) = segs.iter().enumerate().filter(|(_, s)| s.active && s.end != UNKNOWN_END).max_by_key(|(_, s)| s.remaining())?;
+        if s.remaining() < min_split * 2 {
+            return None;
+        }
+        let mid = s.pos + s.remaining() / 2;
+        let mid = mid - (mid % (64 * 1024)).min(mid - s.pos - 1); // align to 64 KiB when possible
+        let old_end = s.end;
+        segs[i].end = mid;
+        segs.push(Seg { start: mid, end: old_end, pos: mid, active: true });
+        Some(segs.len() - 1)
+    }
+}
+
+fn window_speed(samples: &[(Instant, u64)], window: Duration) -> f64 {
+    let Some(&(t1, b1)) = samples.last() else { return 0.0 };
+    let first = samples.iter().find(|(t, _)| t1.duration_since(*t) <= window).copied().unwrap_or((t1, b1));
+    let dt = t1.duration_since(first.0).as_secs_f64();
+    if dt <= 0.0 {
+        0.0
+    } else {
+        (b1.saturating_sub(first.1)) as f64 / dt
+    }
+}
+
+/// Flush data to disk, then save progress. Order matters for crash safety.
+async fn checkpoint(store: &Store, job: &Job, file: &Arc<File>) -> Result<()> {
+    let snap = job.snapshot();
+    let f = file.clone();
+    tokio::task::spawn_blocking(move || f.sync_data()).await.map_err(|e| Error::Io(e.to_string()))?.map_err(Error::from_io)?;
+    let store = store.clone();
+    let id = job.id;
+    tokio::task::spawn_blocking(move || store.save_segments(id, &snap)).await.map_err(|e| Error::Io(e.to_string()))??;
+    Ok(())
+}
+
+struct WorkerCtx {
+    src: Source,
+    file: Arc<File>,
+    job: Arc<Job>,
+    limiter: Arc<RateLimiter>,
+    validator: Arc<Validator>,
+    cancel: CancellationToken,
+    want_range: bool,
+    write_buffer: usize,
+    read_timeout: Duration,
+    max_retries: u32,
+    retry_base: Duration,
+    retry_max: Duration,
+}
+
+/// Writes `buf` at the segment's position, clamped to the segment's current end
+/// (another connection may have taken the upper half meanwhile). Returns true when the segment is done.
+fn commit(ctx: &WorkerCtx, idx: usize, buf: &mut Vec<u8>) -> Result<bool> {
+    if buf.is_empty() {
+        let s = ctx.job.segs.lock().unwrap()[idx];
+        return Ok(s.pos >= s.end);
+    }
+    let (pos, end) = {
+        let s = ctx.job.segs.lock().unwrap()[idx];
+        (s.pos, s.end)
+    };
+    let n = (buf.len() as u64).min(end.saturating_sub(pos)) as usize;
+    if n > 0 {
+        platform::write_all_at(&ctx.file, &buf[..n], pos).map_err(Error::from_io)?;
+    }
+    let mut segs = ctx.job.segs.lock().unwrap();
+    let s = &mut segs[idx];
+    let new_pos = (pos + n as u64).min(s.end).max(s.pos);
+    let added = new_pos - s.pos;
+    s.pos = new_pos;
+    let done = s.pos >= s.end;
+    drop(segs);
+    ctx.job.downloaded.fetch_add(added, Ordering::Relaxed);
+    buf.clear();
+    Ok(done)
+}
+
+async fn worker(ctx: Arc<WorkerCtx>, idx: usize) -> Result<()> {
+    let mut attempt = 0u32;
+    let mut buf: Vec<u8> = Vec::with_capacity(ctx.write_buffer + 128 * 1024);
+    loop {
+        if ctx.cancel.is_cancelled() {
+            return Err(Error::Cancelled);
+        }
+        let (pos, end) = {
+            let s = ctx.job.segs.lock().unwrap()[idx];
+            (s.pos, s.end)
+        };
+        if pos >= end {
+            return Ok(());
+        }
+        let end_opt = if end == UNKNOWN_END { None } else { Some(end) };
+        let opened = tokio::select! {
+            _ = ctx.cancel.cancelled() => return Err(Error::Cancelled),
+            r = ctx.src.open(pos, end_opt, &ctx.validator, ctx.want_range && (pos > 0 || end_opt.is_some())) => r,
+        };
+        let result: Result<bool> = match opened {
+            Ok((mut stream, whole)) => {
+                if whole && pos > 0 {
+                    Err(Error::RangeNotHonoured)
+                } else {
+                    let mut got_data = false;
+                    let r: Result<bool> = loop {
+                        let next = tokio::select! {
+                            _ = ctx.cancel.cancelled() => {
+                                commit(&ctx, idx, &mut buf)?;
+                                return Err(Error::Cancelled);
+                            }
+                            n = tokio::time::timeout(ctx.read_timeout, stream.next()) => n,
+                        };
+                        match next {
+                            Err(_) => break Err(Error::Timeout),
+                            Ok(None) => {
+                                let done = commit(&ctx, idx, &mut buf)?;
+                                if end == UNKNOWN_END {
+                                    // unknown length: the stream ending is the end of the file
+                                    let mut segs = ctx.job.segs.lock().unwrap();
+                                    let p = segs[idx].pos;
+                                    segs[idx].end = p;
+                                    break Ok(true);
+                                }
+                                if done {
+                                    break Ok(true);
+                                }
+                                break Err(Error::Network("connection closed early".into()));
+                            }
+                            Ok(Some(Err(e))) => {
+                                commit(&ctx, idx, &mut buf)?;
+                                break Err(e);
+                            }
+                            Ok(Some(Ok(chunk))) => {
+                                if !got_data {
+                                    got_data = true;
+                                    attempt = 0;
+                                }
+                                ctx.limiter.acquire(chunk.len()).await;
+                                buf.extend_from_slice(&chunk);
+                                if buf.len() >= ctx.write_buffer && commit(&ctx, idx, &mut buf)? {
+                                    break Ok(true);
+                                }
+                            }
+                        }
+                    };
+                    r
+                }
+            }
+            Err(e) => Err(e),
+        };
+        match result {
+            Ok(true) => return Ok(()),
+            Ok(false) => continue,
+            Err(e) if e.is_retryable() && attempt < ctx.max_retries => {
+                attempt += 1;
+                let base = ctx.retry_base.as_millis() as u64;
+                let delay = (base.saturating_mul(1u64 << (attempt - 1).min(16))).min(ctx.retry_max.as_millis() as u64);
+                let jitter = fastrand::u64(0..=delay / 4 + 1);
+                tokio::select! {
+                    _ = ctx.cancel.cancelled() => return Err(Error::Cancelled),
+                    _ = tokio::time::sleep(Duration::from_millis(delay + jitter)) => {}
+                }
+            }
+            Err(e) => return Err(e),
+        }
+    }
+}

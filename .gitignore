@@ -1,0 +1,4 @@
+/engine/target/
+*.falcon-part
+/app/build/
+/app/.dart_tool/

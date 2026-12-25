@@ -1,0 +1,20 @@
+[package]
+name = "falcon-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Command-line driver for the Falcon engine (tests, benchmarks, crash test)"
+
+[[bin]]
+name = "falcon-cli"
+path = "src/main.rs"
+
+[dependencies]
+falcon-core = { path = "../falcon-core" }
+tokio = { workspace = true }
+serde_json = { workspace = true }
+
+[dev-dependencies]
+falcon-testserver = { path = "../falcon-testserver" }
+tempfile = { workspace = true }
