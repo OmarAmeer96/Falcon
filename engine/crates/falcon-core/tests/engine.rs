@@ -241,7 +241,8 @@ async fn disk_full_pauses_and_resumes() {
         eprintln!("skipped: set FALCON_SMALL_FS to an empty ~16 MB filesystem");
         return;
     };
-    let small = PathBuf::from(small);
+    let small = PathBuf::from(small).join(format!("run-{}", std::process::id()));
+    std::fs::create_dir_all(&small).unwrap();
     let srv = TestServer::start().await.unwrap();
     let engine = Engine::open(EngineConfig { adaptive: false, default_connections: 2, ..cfg(None) }).await.unwrap();
     let size = 10 << 20;
@@ -256,4 +257,5 @@ async fn disk_full_pauses_and_resumes() {
     engine.start(id).unwrap();
     assert_eq!(engine.wait(id).await.unwrap(), State::Completed);
     assert_eq!(sha256_file(Path::new(&engine.progress(id).unwrap().file_path)), expected_sha256(size, 14));
+    let _ = std::fs::remove_dir_all(&small);
 }
