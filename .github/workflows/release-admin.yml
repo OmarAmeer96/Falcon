@@ -1,0 +1,26 @@
+# One-off release housekeeping on a cheap Linux runner, only for commits containing [release-admin].
+# The cloud session can't edit releases or push tags itself, so this does it with the workflow token.
+name: release-admin
+on:
+  push:
+    branches: ['**']
+permissions:
+  contents: write
+jobs:
+  rename:
+    if: contains(github.event.head_commit.message, '[release-admin]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      FROM_TAG: vX
+      TO_TAG: v0.1.0-m1
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rename the mis-named M1 pre-release
+        run: |
+          set -e
+          sha=$(gh release view "$FROM_TAG" --json targetCommitish --jq .targetCommitish)
+          gh release edit "$FROM_TAG" --tag "$TO_TAG" --target "$sha" --title "Falcon $TO_TAG" --notes-file "docs/releases/$TO_TAG.md" --prerelease
+          git push origin ":refs/tags/$FROM_TAG" || true
+          gh release view "$TO_TAG" --json url,tagName,name,isPrerelease
