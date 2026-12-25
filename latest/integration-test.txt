@@ -8,7 +8,7 @@ Got dependencies!
 4 packages have newer versions incompatible with dependency constraints.
 Try `flutter pub outdated` for more information.
 
-Building Windows application...                                   206.2s
+Building Windows application...                                   217.8s
 √ Built build\windows\x64\runner\Debug\falcon.exe
 ::group::✅ Passing tests
 ✅ download, pause, resume and finish with the real engine

@@ -1,15 +1,15 @@
 {
   "cold_start_ms_runs": [
-    459.0,
-    207.0,
-    196.0,
-    191.0
+    525.0,
+    205.0,
+    202.0,
+    211.0
   ],
-  "cold_start_ms_first": 459.0,
-  "cold_start_ms_median": 207.0,
-  "idle_working_set_mb": 109.2,
-  "idle_private_mb": 86.6,
-  "idle_cpu_pct_machine": 0.21,
-  "idle_cpu_pct_one_core": 0.42,
+  "cold_start_ms_first": 525.0,
+  "cold_start_ms_median": 211.0,
+  "idle_working_set_mb": 109.5,
+  "idle_private_mb": 86.8,
+  "idle_cpu_pct_machine": 0.08,
+  "idle_cpu_pct_one_core": 0.16,
   "cores": 2
 }

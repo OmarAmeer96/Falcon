@@ -76,11 +76,11 @@ Creating setup files
    Updating manifest (Setup.exe)
 
 
-Successful compile (13.110 sec). Resulting Setup program filename is:
+Successful compile (14.204 sec). Resulting Setup program filename is:
 D:\a\IDM-Plus\IDM-Plus\dist\Falcon-0.1.0-setup.exe
 
 Name                     Length
 ----                     ------
-Falcon-0.1.0-setup.exe 13009246
+Falcon-0.1.0-setup.exe 13010057
 
 

@@ -1,0 +1,15 @@
+{
+  "cold_start_ms_runs": [
+    525.0,
+    205.0,
+    202.0,
+    211.0
+  ],
+  "cold_start_ms_first": 525.0,
+  "cold_start_ms_median": 211.0,
+  "idle_working_set_mb": 109.5,
+  "idle_private_mb": 86.8,
+  "idle_cpu_pct_machine": 0.08,
+  "idle_cpu_pct_one_core": 0.16,
+  "cores": 2
+}
