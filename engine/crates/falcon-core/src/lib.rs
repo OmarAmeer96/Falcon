@@ -4,6 +4,7 @@ pub mod checksum;
 pub mod engine;
 pub mod error;
 pub mod filename;
+pub mod ftp;
 pub mod limiter;
 pub mod platform;
 pub mod source;

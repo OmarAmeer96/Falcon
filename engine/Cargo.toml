@@ -32,6 +32,7 @@ hyper-util = { version = "0.1", features = ["tokio"] }
 http-body-util = "0.1"
 http-body = "1"
 tempfile = "3"
+suppaftp = { version = "13", features = ["tokio"] }
 
 [profile.release]
 lto = "thin"

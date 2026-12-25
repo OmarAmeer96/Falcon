@@ -10,7 +10,7 @@ M1 halfway: HTTP/HTTPS, segmentation, resume, fallback, retries, expired links, 
 | Feature | Plan | Limits |
 |---|---|---|
 | HTTP / HTTPS downloads | Full | HTTP/1.1 and HTTP/2 |
-| FTP downloads, resume, multi-connection | Full | Plain FTP and explicit FTPS; SFTP not planned (IDM doesn't do it either) |
+| FTP downloads, resume, multi-connection | Full | Plain FTP in M1; explicit FTPS moves to M4 with proxies and logins. SFTP not planned (IDM doesn't do it either) |
 | Dynamic segmentation, 1–32 connections | Full | Minimum segment 1 MiB; servers that cap connections per IP are respected automatically |
 | Pause / resume across crashes, power loss, network drops | Full | Validated with ETag / Last-Modified / length |
 | Single-connection fallback without range support | Full | Such downloads restart from zero on resume (same as IDM) |

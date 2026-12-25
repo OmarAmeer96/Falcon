@@ -176,17 +176,20 @@ impl HttpSource {
 #[derive(Clone)]
 pub enum Source {
     Http(HttpSource),
+    Ftp(crate::ftp::FtpSource),
 }
 
 impl Source {
     pub async fn probe(&self) -> Result<RemoteInfo> {
         match self {
             Source::Http(s) => s.probe().await,
+            Source::Ftp(s) => s.probe().await,
         }
     }
     pub async fn open(&self, start: u64, end: Option<u64>, v: &Validator, want_range: bool) -> Result<(ByteStream, bool)> {
         match self {
             Source::Http(s) => s.open(start, end, v, want_range).await,
+            Source::Ftp(s) => s.open(start, end, v, want_range).await,
         }
     }
 }
