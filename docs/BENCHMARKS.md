@@ -18,4 +18,15 @@ On a test server that caps every connection, that ramp costs time, so adaptive l
 On a real line where your own bandwidth is the limit, adaptive stops adding connections early on purpose.
 Tuning the ramp is planned for M2.
 
-Not measured yet (need the Windows app, M1 second half): idle RAM, idle CPU, cold start.
+## M1 end (2026-12-25, GitHub Actions windows-latest, 2 cores, no GPU)
+
+Measured by `bench/windows_perf.ps1` on the release build (CI run 51859734136):
+
+| Target | Result | Status |
+|---|---|---|
+| Cold start under 2 s | 459 ms first launch, 207 ms median of 4 | Met |
+| Idle RAM under 150 MB | 109 MB working set, 87 MB private (empty list) | Met |
+| Idle CPU under 5% | 0.21% of the machine (0.42% of one core) | Met |
+| 1 GB kill and resume on Windows | killed at 472 MB, resumed, SHA-256 matched | Passed |
+
+Not measured on Windows yet: the aria2 comparison (it ran on Linux), and RAM with 1,000 downloads listed (M2, with the real list view).

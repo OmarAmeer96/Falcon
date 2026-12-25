@@ -10,7 +10,7 @@ Last updated: 2026-12-25
 - Plan approved: `docs/ARCHITECTURE.md`, `docs/PARITY.md`, name ideas in `README.md` (branch `docs/plan`).
 
 ## Waiting on
-- Omar's go-ahead after the M1 halfway pause (credit check), 2026-12-25.
+- Omar's hand test of the M1 pre-release and his go-ahead for M2.
 
 ## M1 status (branch `m1-engine`)
 First half done:
@@ -23,11 +23,16 @@ First half done:
 - Tests: 7 unit + 12 engine integration + kill-and-resume (5 GB passed: killed at 2.0 GB, resumed, SHA-256 matched).
 - Benchmarks in docs/BENCHMARKS.md: 103% of aria2 with the same connections.
 
-Second half (next):
-1. FTP (plain + explicit FTPS) with resume and segments; local FTP test server.
-2. Minimal Flutter Windows test UI via flutter_rust_bridge (Flutter SDK is downloaded at /home/user/sdk on the cloud VM; it doesn't persist).
-3. GitHub Actions Windows workflow (`[win-ci]` commits / tags): build, Rust tests on Windows, UI test, 1 GB kill test, screenshots pushed to `ci-results`.
-4. Inno Setup installer, pre-release, RAM/CPU/cold-start numbers.
+Second half done:
+- FTP (plain) with SIZE/MDTM/REST and segments; local test FTP server; 3 FTP tests. Explicit FTPS moved to M4.
+- Minimal Flutter Windows test screen (`app/`) over flutter_rust_bridge 2.13 (`app/rust` = `falcon_bridge`), Riverpod, dark theme.
+- `.github/workflows/windows.yml`: runs for `[win-ci]` commits, `v*` tags or by hand. Rust tests, 1 GB kill test, widget test,
+  release build, integration test with screenshots, startup/RAM/CPU, installer, silent install + run without dev tools + uninstall.
+  Results go to the `ci-results` branch (`latest/` and `runs/<id>/`), because this cloud session can't download Actions artifacts.
+- Inno Setup installer (`installer/falcon.iss`), per-user, no admin.
+- First Windows run (51859734136): everything passed. Numbers in docs/BENCHMARKS.md.
+
+Next: M2 (the full app) after Omar's go-ahead. Regenerate bindings with `flutter_rust_bridge_codegen generate` (in `app/`) after changing `app/rust/src/api`.
 
 ## How to run
 ```
