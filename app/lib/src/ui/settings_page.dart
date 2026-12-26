@@ -236,6 +236,20 @@ class _General extends ConsumerWidget with _Upd {
           ),
         ),
         _Row(
+          title: l.language,
+          control: SegmentedButton<String>(
+            key: const Key('language'),
+            showSelectedIcon: false,
+            // each language is named in itself
+            segments: const [
+              ButtonSegment(value: 'en', label: Text('English')),
+              ButtonSegment(value: 'ar', label: Text('العربية')),
+            ],
+            selected: {s.locale},
+            onSelectionChanged: (v) => upd(ref, (s) => s.copyWith(locale: v.first)),
+          ),
+        ),
+        _Row(
           title: l.downloadFolder,
           subtitle: s.effectiveDownloadDir,
           control: FButton(
