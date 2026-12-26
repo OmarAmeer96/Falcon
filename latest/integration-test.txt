@@ -26,41 +26,17 @@ links.ps1:25 char:17
     + CategoryInfo          : ObjectNotFound: (C:\Users\runneradmin\AppData:String) [Get-Item], IOException
     + FullyQualifiedErrorId : ItemNotFound,Microsoft.PowerShell.Commands.GetItemCommand
 
-Building Windows application...                                   179.4s
+Building Windows application...                                   145.1s
 √ Built build\windows\x64\runner\Debug\falcon.exe
 ::group::✅ Passing tests
 ✅ new download, live segments, pause, resume, finish (real engine)
 ✅ batch into a queue that runs two at a time; reorder; light theme
 ✅ browser hand-off through the real native host: a file with cookies, then an HLS video
 ✅ M4: scheduler, saved logins, power action, site grabber, ZIP preview and updates (real engine)
-::endgroup::
-::group::❌ the tray menu follows Falcon's theme (real Windows menu, screen capture) (failed)
+✅ the tray menu follows Falcon's theme (real Windows menu, screen capture)
 tray menu near-white pixels: light theme 11564, dark theme 10231
-══╡ EXCEPTION CAUGHT BY FLUTTER TEST FRAMEWORK ╞════════════════════════════════════════════════════
-The following TestFailure was thrown running a test:
-Expected: a value less than <2891>
-  Actual: <10231>
-   Which: is not a value less than <2891>
-the dark menu should have few white pixels
-
-When the exception was thrown, this was the stack:
-#4      main.<anonymous closure> (file:///D:/a/Falcon/Falcon/app/integration_test/app_test.dart:386:5)
-<asynchronous suspension>
-#5      testWidgets.<anonymous closure>.<anonymous closure> (package:flutter_test/src/widget_tester.dart:192:15)
-<asynchronous suspension>
-#6      TestWidgetsFlutterBinding._runTestBody (package:flutter_test/src/binding.dart:1968:5)
-<asynchronous suspension>
-<asynchronous suspension>
-(elided one frame from package:stack_trace)
-
-This was caught by the test expectation on the following line:
-  file:///D:/a/Falcon/Falcon/app/integration_test/app_test.dart line 386
-The test description was:
-  the tray menu follows Falcon's theme (real Windows menu, screen capture)
-════════════════════════════════════════════════════════════════════════════════════════════════════
-Test failed. See exception logs above.
-The test description was: the tray menu follows Falcon's theme (real Windows menu, screen capture)
-
+✅ a flood of 3,000 browser requests: Falcon stays responsive (real engine, memory measured)
+flood: 3000 requests handled in 592 ms, next frame 29 ms, memory 585 MB -> 576 MB, waiting 500, dropped 2499
 ::endgroup::
 
-::error::4 tests passed, 1 failed.
+🎉 6 tests passed.

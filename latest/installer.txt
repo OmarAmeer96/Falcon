@@ -122,14 +122,14 @@ Creating setup files
    Updating manifest (Setup.exe)
 
 
-Successful compile (15.078 sec). Resulting Setup program filename is:
+Successful compile (11.406 sec). Resulting Setup program filename is:
 D:\a\Falcon\Falcon\dist\Falcon-0.4.1-setup.exe
 
 Name                               Length
 ----                               ------
-Falcon-0.4.1-setup.exe           15322240
-falcon-extension-chrome-edge.zip    21034
-falcon-extension-firefox.zip        20765
+Falcon-0.4.1-setup.exe           15321418
+falcon-extension-chrome-edge.zip    21940
+falcon-extension-firefox.zip        21671
 SHA256SUMS.txt                        286
 
 

@@ -1,27 +1,27 @@
 {
   "cold_start_ms_runs": [
-    419.0,
-    202.0,
-    193.0,
-    227.0
+    390.0,
+    152.0,
+    162.0,
+    179.0
   ],
-  "cold_start_ms_first": 419.0,
-  "cold_start_ms_median": 227.0,
-  "idle_working_set_mb": 142.3,
-  "idle_private_mb": 109.2,
-  "idle_cpu_pct_machine": 0.13,
-  "idle_cpu_pct_one_core": 0.26,
+  "cold_start_ms_first": 390.0,
+  "cold_start_ms_median": 179.0,
+  "idle_working_set_mb": 145.3,
+  "idle_private_mb": 112.8,
+  "idle_cpu_pct_machine": 0.08,
+  "idle_cpu_pct_one_core": 0.16,
   "cores": 2,
   "with_1000_downloads": {
-    "start_ms": 238.0,
-    "working_set_mb": 160.8,
-    "private_mb": 133.4,
-    "idle_cpu_pct_machine": 0.16
+    "start_ms": 165.0,
+    "working_set_mb": 157.6,
+    "private_mb": 129.6,
+    "idle_cpu_pct_machine": 0.1
   },
   "in_tray": {
     "window_visible": false,
-    "working_set_mb": 150.1,
-    "private_mb": 128.4,
-    "idle_cpu_pct_machine": 0.21
+    "working_set_mb": 151.0,
+    "private_mb": 128.6,
+    "idle_cpu_pct_machine": 0.16
   }
 }

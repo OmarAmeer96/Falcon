@@ -33,6 +33,7 @@ Try `flutter pub outdated` for more information.
 ✅ D:/a/Falcon/Falcon/app/test/browser_test.dart: download all links: files are picked, pages are not; filter by type
 ✅ D:/a/Falcon/Falcon/app/test/browser_test.dart: Browser settings send the rules to the extension
 ✅ D:/a/Falcon/Falcon/app/test/browser_test.dart: popup mode: the browser dialog fills a small window on its own and reports its size
+✅ D:/a/Falcon/Falcon/app/test/browser_test.dart: a flood of 3,000 browser downloads: one window at a time, the rest in one capped list
 ✅ D:/a/Falcon/Falcon/app/test/widget_test.dart: dark mode is the default
 ✅ D:/a/Falcon/Falcon/app/test/widget_test.dart: new download: probe, category folder, download now
 ✅ D:/a/Falcon/Falcon/app/test/widget_test.dart: a bad link shows the error
@@ -46,4 +47,4 @@ Try `flutter pub outdated` for more information.
 ✅ D:/a/Falcon/Falcon/app/test/widget_test.dart: Arabic: translated, right to left, sidebar on the right
 ::endgroup::
 
-🎉 26 tests passed.
+🎉 27 tests passed.
