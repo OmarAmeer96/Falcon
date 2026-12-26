@@ -5,10 +5,15 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../settings/app_settings.dart';
+import 'advanced_api.dart';
 import 'engine_api.dart';
 
 /// Overridden in main() with the real engine, and in tests with a fake.
 final engineProvider = Provider<EngineApi>((ref) => throw UnimplementedError('engineProvider must be overridden'));
+
+/// M4 features (scheduler, proxies, logins, grabber, updates). Null where they aren't available
+/// (most widget tests).
+final advancedProvider = Provider<AdvancedApi?>((ref) => null);
 
 /// Settings read before the first frame (overridden in main and tests).
 final initialSettingsProvider = Provider<AppSettings>((ref) => const AppSettings());
@@ -25,6 +30,17 @@ class SettingsNotifier extends Notifier<AppSettings> {
     final engine = ref.read(engineProvider);
     await engine.setSetting('settings', next.encode());
     await applyToEngine(engine, next, old: old);
+    final adv = ref.read(advancedProvider);
+    if (adv != null) await applyAdvanced(adv, next, old: old);
+  }
+}
+
+/// Pushes the M4 settings (proxy, virus scan) into the engine.
+Future<void> applyAdvanced(AdvancedApi adv, AppSettings s, {AppSettings? old}) async {
+  final proxy = jsonEncode(s.proxyConfig());
+  if (old == null || jsonEncode(old.proxyConfig()) != proxy) await adv.setProxy(s.proxyConfig());
+  if (old == null || old.scanOn != s.scanOn || old.scanProgram != s.scanProgram || old.scanArgs != s.scanArgs) {
+    await adv.setScan(enabled: s.scanOn, program: s.scanProgram.trim().isEmpty ? null : s.scanProgram, args: s.scanArgs);
   }
 }
 

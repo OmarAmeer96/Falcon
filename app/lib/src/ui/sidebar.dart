@@ -8,6 +8,7 @@ import '../engine/providers.dart';
 import '../settings/app_settings.dart';
 import 'actions.dart';
 import 'dialogs/queue_dialog.dart';
+import 'dialogs/scheduler_dialog.dart';
 import 'format.dart';
 import 'settings_page.dart';
 import 'theme.dart';
@@ -108,6 +109,7 @@ class Sidebar extends ConsumerWidget {
       items: [
         PopupMenuItem(value: 'toggle', child: Text(q.running ? l.queueStop : l.queueStart)),
         PopupMenuItem(value: 'edit', child: Text(l.queueEdit)),
+        if (ref.read(advancedProvider) != null) PopupMenuItem(value: 'schedule', child: Text(l.tbScheduler)),
         if (q.id != 1) PopupMenuItem(value: 'delete', child: Text(l.queueDelete)),
       ],
     );
@@ -117,6 +119,8 @@ class Sidebar extends ConsumerWidget {
         await ref.read(queuesProvider.notifier).save(q.copyWith(running: !q.running));
       case 'edit':
         await showQueueDialog(context, ref, queue: q);
+      case 'schedule':
+        await showSchedulerDialog(context, queueId: q.id);
       case 'delete':
         if (await confirm(context, title: l.queueDeleteTitle(q.name), body: l.queueDeleteBody, yes: l.delete, danger: true)) {
           await ref.read(queuesProvider.notifier).delete(q.id);

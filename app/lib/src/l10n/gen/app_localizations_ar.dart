@@ -852,4 +852,409 @@ class SAr extends S {
   @override
   String get ffmpegWhere =>
       'لا يتضمن Falcon برنامج FFmpeg. تجد نسخ Windows على ffmpeg.org: فك ضغط إحداها واختر ffmpeg.exe هنا، أو ضعه بجانب falcon.exe.';
+
+  @override
+  String get tbScheduler => 'الجدولة';
+
+  @override
+  String get tbGrabber => 'جامع المواقع';
+
+  @override
+  String get schedTitle => 'الجدولة';
+
+  @override
+  String get schedStartAt => 'البدء في';
+
+  @override
+  String get schedStopAt => 'الإيقاف في';
+
+  @override
+  String get schedDays => 'الأيام';
+
+  @override
+  String get schedOnce => 'مرة واحدة، في';
+
+  @override
+  String get schedEnabled => 'استخدام هذه الجدولة';
+
+  @override
+  String get schedAfterDone => 'عند انتهاء قائمة الانتظار';
+
+  @override
+  String get afterNothing => 'لا شيء';
+
+  @override
+  String get afterQuit => 'إغلاق Falcon';
+
+  @override
+  String get afterSleep => 'السكون';
+
+  @override
+  String get afterHibernate => 'الإسبات';
+
+  @override
+  String get afterShutdown => 'إيقاف التشغيل';
+
+  @override
+  String get schedSync => 'فحص الملفات المكتملة بحثًا عن تغييرات';
+
+  @override
+  String get schedSyncSub => 'يعيد تنزيل أي ملف تغيّر على الخادم';
+
+  @override
+  String get syncOff => 'متوقف';
+
+  @override
+  String get syncM30 => 'كل 30 دقيقة';
+
+  @override
+  String get syncH1 => 'كل ساعة';
+
+  @override
+  String get syncH6 => 'كل 6 ساعات';
+
+  @override
+  String get syncD1 => 'كل يوم';
+
+  @override
+  String get startNow => 'ابدأ الآن';
+
+  @override
+  String get stopNow => 'أوقف الآن';
+
+  @override
+  String get removeSchedule => 'إزالة الجدولة';
+
+  @override
+  String get dayMon => 'الإثنين';
+
+  @override
+  String get dayTue => 'الثلاثاء';
+
+  @override
+  String get dayWed => 'الأربعاء';
+
+  @override
+  String get dayThu => 'الخميس';
+
+  @override
+  String get dayFri => 'الجمعة';
+
+  @override
+  String get daySat => 'السبت';
+
+  @override
+  String get daySun => 'الأحد';
+
+  @override
+  String get whenDoneTitle => 'انتهت قائمة الانتظار';
+
+  @override
+  String whenDoneBody(String action, int seconds) {
+    return 'سيقوم Falcon بـ$action خلال $seconds ثانية.';
+  }
+
+  @override
+  String get actSleep => 'وضع الكمبيوتر في وضع السكون';
+
+  @override
+  String get actHibernate => 'إسبات الكمبيوتر';
+
+  @override
+  String get actShutdown => 'إيقاف تشغيل الكمبيوتر';
+
+  @override
+  String get actQuit => 'الإغلاق';
+
+  @override
+  String get doItNow => 'نفّذ الآن';
+
+  @override
+  String notifySchedStarted(String queue) {
+    return 'بدأت $queue حسب الجدولة';
+  }
+
+  @override
+  String notifySchedStopped(String queue) {
+    return 'توقفت $queue حسب الجدولة';
+  }
+
+  @override
+  String notifySynced(int count) {
+    return 'يُعاد تنزيل $count من الملفات المتغيرة';
+  }
+
+  @override
+  String get zipPreview => 'معاينة المحتويات';
+
+  @override
+  String zipTitle(String name) {
+    return 'محتويات $name';
+  }
+
+  @override
+  String get zipDownloadSelected => 'تنزيل المحدد';
+
+  @override
+  String zipSelected(int count, String size) {
+    return 'تم تحديد $count ملفات، $size';
+  }
+
+  @override
+  String get zipSelectAll => 'تحديد الكل';
+
+  @override
+  String get zipProtected => 'محمي';
+
+  @override
+  String zipSaved(int count) {
+    return 'تم حفظ $count ملفات';
+  }
+
+  @override
+  String get zipLoading => 'جارٍ قراءة قائمة الملفات…';
+
+  @override
+  String get grabberTitle => 'جامع المواقع';
+
+  @override
+  String get grabberNew => 'مشروع جديد';
+
+  @override
+  String get grabberEmpty =>
+      'لا توجد مشاريع بعد. يجمع المشروع الملفات التي يشير إليها موقع، ويمكنه حفظ نسخة من صفحاته لقراءتها دون اتصال.';
+
+  @override
+  String get grabberRun => 'تشغيل';
+
+  @override
+  String get grabberStop => 'إيقاف';
+
+  @override
+  String get grabberEdit => 'تعديل';
+
+  @override
+  String grabberRunning(int pages, int files) {
+    return 'جارٍ قراءة الصفحات: $pages صفحة، $files ملف';
+  }
+
+  @override
+  String grabberDone(int added, int pages) {
+    return 'آخر تشغيل: أضيف $added ملف جديد (قُرئت $pages صفحة)';
+  }
+
+  @override
+  String grabberFailed(String message) {
+    return 'توقف: $message';
+  }
+
+  @override
+  String get grabberNever => 'لم يُشغّل بعد';
+
+  @override
+  String grabberLastRun(String when) {
+    return 'آخر تشغيل $when';
+  }
+
+  @override
+  String get gName => 'الاسم';
+
+  @override
+  String get gStart => 'عنوان البداية';
+
+  @override
+  String get gDepth => 'تتبع الروابط';
+
+  @override
+  String get gDepthSub => 'كم رابطًا بعيدًا عن صفحة البداية';
+
+  @override
+  String get gTypes => 'أنواع الملفات';
+
+  @override
+  String get gTypesHint => 'مثلًا: pdf zip jpg';
+
+  @override
+  String get gSameSite => 'البقاء في هذا الموقع';
+
+  @override
+  String get gExclude => 'تخطي العناوين التي تحتوي على';
+
+  @override
+  String get gMaxPages => 'أقصى عدد للصفحات';
+
+  @override
+  String get gOffline => 'حفظ نسخة من الصفحات للقراءة دون اتصال';
+
+  @override
+  String get gRepeat => 'إعادة التشغيل';
+
+  @override
+  String get repeatNever => 'أبدًا';
+
+  @override
+  String get repeat6h => 'كل 6 ساعات';
+
+  @override
+  String get repeatDaily => 'كل يوم';
+
+  @override
+  String get repeatWeekly => 'كل أسبوع';
+
+  @override
+  String get gRobotsNote =>
+      'يتبع Falcon ملف robots.txt لكل موقع، وينتظر بين الصفحات، ولا يشغّل نصوص الصفحات.';
+
+  @override
+  String get setNetwork => 'الشبكة';
+
+  @override
+  String get setNetworkSub => 'الوكيل وبيانات الدخول المحفوظة';
+
+  @override
+  String get proxy => 'الوكيل';
+
+  @override
+  String get proxyOff => 'بدون';
+
+  @override
+  String get proxySystem => 'إعدادات Windows';
+
+  @override
+  String get proxyManual => 'يدوي';
+
+  @override
+  String get proxySystemSub =>
+      'يستخدم إعدادات الوكيل في Windows، بما فيها نصوص الإعداد والاكتشاف التلقائي.';
+
+  @override
+  String get proxyHttp => 'وكيل HTTP';
+
+  @override
+  String get proxyHttps => 'وكيل HTTPS';
+
+  @override
+  String get proxySocks => 'وكيل SOCKS5';
+
+  @override
+  String get proxyBypass => 'الاتصال المباشر بـ';
+
+  @override
+  String get proxyHint => 'المضيف:المنفذ';
+
+  @override
+  String get proxyCheck => 'فحص عنوان';
+
+  @override
+  String proxyResult(String result) {
+    return 'سيستخدم Falcon: $result';
+  }
+
+  @override
+  String get proxyDirect => 'اتصال مباشر';
+
+  @override
+  String get logins => 'بيانات الدخول المحفوظة';
+
+  @override
+  String get loginsSub =>
+      'تُحفظ في مدير بيانات الاعتماد في Windows وتُستخدم عندما يطلب موقع من Falcon تسجيل الدخول. المواقع التي تستخدم تسجيل دخول Windows تعمل بحسابك في Windows.';
+
+  @override
+  String get loginAdd => 'إضافة بيانات دخول';
+
+  @override
+  String get loginSite => 'الموقع';
+
+  @override
+  String get loginUser => 'اسم المستخدم';
+
+  @override
+  String get loginPassword => 'كلمة المرور';
+
+  @override
+  String get loginsEmpty => 'لا توجد بيانات دخول محفوظة';
+
+  @override
+  String get setSafety => 'الأمان';
+
+  @override
+  String get setSafetySub => 'فحص الفيروسات عند انتهاء التنزيل';
+
+  @override
+  String get scanOn => 'فحص التنزيلات المكتملة';
+
+  @override
+  String get scanOnSub => 'يُعلَّم الملف الذي يكتشفه الفاحص على أنه فاشل.';
+
+  @override
+  String get scanWith => 'الفاحص';
+
+  @override
+  String get scanDefender => 'أمن Windows';
+
+  @override
+  String get scanOther => 'برنامج آخر';
+
+  @override
+  String get scanProgram => 'البرنامج';
+
+  @override
+  String scanArgs(Object file) {
+    return 'الوسائط ($file هو الملف المنزّل)';
+  }
+
+  @override
+  String get scanNoDefender =>
+      'لم يُعثر على فاحص أمن Windows في هذا الكمبيوتر.';
+
+  @override
+  String get setUpdates => 'التحديثات';
+
+  @override
+  String get setUpdatesSub => 'الإصدارات الجديدة من GitHub';
+
+  @override
+  String updVersion(String version) {
+    return 'لديك Falcon $version';
+  }
+
+  @override
+  String get updToken => 'رمز الوصول إلى GitHub';
+
+  @override
+  String get updTokenSub =>
+      'ما دام مستودع المشروع خاصًا، يحتاج Falcon إلى رمز GitHub يمكنه قراءته (دقيق الصلاحيات، قراءة المحتويات فقط). يُحفظ في مدير بيانات الاعتماد في Windows.';
+
+  @override
+  String get updTokenSaved => 'تم حفظ رمز';
+
+  @override
+  String get updTokenSave => 'حفظ الرمز';
+
+  @override
+  String get updTokenRemove => 'إزالة الرمز';
+
+  @override
+  String get updAuto => 'التحقق مرة يوميًا';
+
+  @override
+  String get updCheck => 'تحقق الآن';
+
+  @override
+  String get updChecking => 'جارٍ التحقق…';
+
+  @override
+  String get updUpToDate => 'Falcon محدَّث';
+
+  @override
+  String updAvailable(String version) {
+    return 'الإصدار $version من Falcon متاح';
+  }
+
+  @override
+  String get updInstall => 'تثبيت وإعادة التشغيل';
+
+  @override
+  String get updInstalling => 'جارٍ تنزيل التحديث…';
 }

@@ -146,8 +146,8 @@ class AppSettings {
     'videoButton': videoButton,
   };
 
-  static const defaultToolbar = ['resume', 'pause', 'stopAll', 'delete', '|', 'startQueue', 'batch', '|', 'settings'];
-  static const allToolbar = ['resume', 'pause', 'stopAll', 'delete', 'startQueue', 'stopQueue', 'batch', 'import', 'export', 'openFolder', 'settings'];
+  static const defaultToolbar = ['resume', 'pause', 'stopAll', 'delete', '|', 'startQueue', 'scheduler', 'batch', 'grabber', '|', 'settings'];
+  static const allToolbar = ['resume', 'pause', 'stopAll', 'delete', 'startQueue', 'stopQueue', 'scheduler', 'batch', 'grabber', 'import', 'export', 'openFolder', 'settings'];
   static const defaultColumns = ['name', 'size', 'progress', 'speed', 'eta', 'status', 'added'];
   static const allColumns = ['name', 'size', 'progress', 'speed', 'eta', 'status', 'added', 'category', 'connections', 'folder'];
 

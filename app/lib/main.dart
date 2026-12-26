@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'src/desktop/desktop.dart';
 import 'src/engine/engine_api.dart';
 import 'src/engine/providers.dart';
+import 'src/engine/rust_advanced.dart';
 import 'src/engine/rust_engine.dart';
 import 'src/l10n/gen/app_localizations.dart';
 import 'src/rust/frb_generated.dart';
@@ -38,7 +39,13 @@ Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
   final engine = await startEngine();
   final settings = await loadSettings(engine);
-  final container = ProviderContainer(overrides: [engineProvider.overrideWithValue(engine), initialSettingsProvider.overrideWithValue(settings)]);
+  final advanced = RustAdvanced();
+  try {
+    await applyAdvanced(advanced, settings);
+  } catch (_) {}
+  final container = ProviderContainer(
+    overrides: [engineProvider.overrideWithValue(engine), advancedProvider.overrideWithValue(advanced), initialSettingsProvider.overrideWithValue(settings)],
+  );
   runApp(UncontrolledProviderScope(container: container, child: const FalconApp()));
   _markFirstFrame();
   if (Desktop.supported) {

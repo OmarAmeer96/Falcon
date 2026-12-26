@@ -11,6 +11,7 @@ import '../../settings/app_settings.dart';
 import '../format.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'zip_dialog.dart';
 
 /// "New download": paste an address, Falcon checks the file, then download now or add to a queue.
 Future<void> showNewDownloadDialog(BuildContext context, WidgetRef ref, {String? initialUrl}) => showDialog<void>(
@@ -318,6 +319,21 @@ class _NewDownloadDialogState extends ConsumerState<NewDownloadDialog> {
                                 ],
                               ),
                             ),
+                            if (info.resumable && info.fileName.toLowerCase().endsWith('.zip') && ref.watch(advancedProvider) != null)
+                              FButton(
+                                key: const Key('nd-zip-preview'),
+                                compact: true,
+                                icon: Icons.folder_zip_outlined,
+                                label: l.zipPreview,
+                                onPressed: () => showZipPreview(
+                                  context,
+                                  url: _url.text.trim(),
+                                  name: info.fileName,
+                                  dir: _folder.text.trim(),
+                                  referer: widget.referer,
+                                  cookie: widget.cookie,
+                                ),
+                              ),
                           ],
                         ),
                       ),

@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../engine/providers.dart';
 import 'actions.dart';
+import 'dialogs/grabber_dialog.dart';
+import 'dialogs/scheduler_dialog.dart';
 import 'settings_page.dart';
 import 'theme.dart';
 import 'widgets.dart';
@@ -74,6 +76,12 @@ class _FalconToolbarState extends ConsumerState<FalconToolbar> {
             : _TbButton(key: const Key('tb-start-queue'), icon: Icons.format_list_bulleted_rounded, label: l.startQueue, onTap: () => a.setQueueRunning(true)),
       'stopQueue' => _TbButton(icon: Icons.stop_circle_outlined, label: l.stopQueue, onTap: queueRunning ? () => a.setQueueRunning(false) : null),
       'batch' => _TbButton(key: const Key('tb-batch'), icon: Icons.dynamic_feed_outlined, label: l.batch, onTap: a.batch),
+      'scheduler' => ref.watch(advancedProvider) == null
+          ? null
+          : _TbButton(key: const Key('tb-scheduler'), icon: Icons.schedule_rounded, label: l.tbScheduler, onTap: () => showSchedulerDialog(context, queueId: queueId)),
+      'grabber' => ref.watch(advancedProvider) == null
+          ? null
+          : _TbButton(key: const Key('tb-grabber'), icon: Icons.travel_explore_rounded, label: l.tbGrabber, onTap: () => showGrabberDialog(context)),
       'import' => _TbButton(icon: Icons.file_download_outlined, label: l.importList, onTap: a.importList),
       'export' => _TbButton(icon: Icons.file_upload_outlined, label: l.exportList, onTap: a.exportList),
       'openFolder' => _TbButton(icon: Icons.folder_open_outlined, label: l.openFolder, onTap: selected.length == 1 ? () => a.openFolder(selected.first) : null),

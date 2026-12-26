@@ -4,11 +4,14 @@ import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../engine/advanced_api.dart';
 import '../engine/providers.dart';
 import '../settings/app_settings.dart';
 import 'download_table.dart' show columnTitle;
 import 'theme.dart';
 import 'widgets.dart';
+
+part 'settings_advanced.dart';
 
 Future<void> showSettings(BuildContext context, {String section = 'general'}) => showDialog<void>(
   context: context,
@@ -34,6 +37,11 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
       ('connections', Icons.bolt_outlined, l.setConnections),
       ('speed', Icons.speed_rounded, l.setSpeed),
       ('browser', Icons.public_rounded, l.setBrowser),
+      if (ref.watch(advancedProvider) != null) ...[
+        ('network', Icons.lan_outlined, l.setNetwork),
+        ('safety', Icons.shield_outlined, l.setSafety),
+        ('updates', Icons.system_update_alt_rounded, l.setUpdates),
+      ],
       ('categories', Icons.folder_outlined, l.setCategories),
       ('appearance', Icons.view_column_outlined, l.setAppearance),
     ];
@@ -106,6 +114,9 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
                         'connections' => const _Connections(),
                         'speed' => const _Speed(),
                         'browser' => const _Browser(),
+                        'network' => const _Network(),
+                        'safety' => const _Safety(),
+                        'updates' => const _Updates(),
                         'categories' => const _Categories(),
                         'appearance' => const _Appearance(),
                         _ => const _General(),
@@ -702,6 +713,8 @@ class _Appearance extends ConsumerWidget with _Upd {
       'startQueue' => l.startQueue,
       'stopQueue' => l.stopQueue,
       'batch' => l.batch,
+      'scheduler' => l.tbScheduler,
+      'grabber' => l.tbGrabber,
       'import' => l.importList,
       'export' => l.exportList,
       'openFolder' => l.openFolder,

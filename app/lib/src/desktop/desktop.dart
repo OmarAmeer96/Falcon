@@ -11,11 +11,14 @@ import 'package:window_manager/window_manager.dart';
 import 'package:windows_taskbar/windows_taskbar.dart';
 
 import '../browser/browser_bridge.dart';
+import '../engine/advanced_api.dart';
 import '../engine/engine_api.dart';
 import '../engine/providers.dart';
 import '../l10n/gen/app_localizations.dart';
 import '../settings/app_settings.dart';
 import '../ui/dialogs/new_download_dialog.dart';
+import '../ui/dialogs/scheduler_dialog.dart';
+import '../ui/settings_page.dart' show installUpdateHook, showSettings;
 
 /// Used to open dialogs from the tray, notifications and the clipboard watcher.
 final navigatorKey = GlobalKey<NavigatorState>();
@@ -127,7 +130,83 @@ class Desktop with TrayListener, WindowListener {
     }
     _watchInbox();
     BrowserBridge(container, engine, context: () => navigatorKey.currentContext, show: showWindow).start();
+    _startAdvanced();
     await handleArgs(args);
+  }
+
+  // ------------------------------------------------- scheduler, grabber, updates
+
+  AdvancedApi? get _adv => container.read(advancedProvider);
+
+  void _startAdvanced() {
+    final adv = _adv;
+    if (adv == null) return;
+    adv.scheduleEvents().listen(_onSchedule);
+    adv.grabberEvents().listen(_onGrabber);
+    installUpdateHook = quit;
+    // a quiet daily check; a found version only shows a notification
+    Timer(const Duration(seconds: 20), _autoUpdate);
+    Timer.periodic(const Duration(hours: 6), (_) => _autoUpdate());
+  }
+
+  Future<void> _onSchedule(ScheduleEvent e) async {
+    final l = this.l;
+    final queues = await engine.queues();
+    final name = queues.where((q) => q.id == e.queueId).firstOrNull?.name ?? '';
+    container.read(queuesProvider.notifier).reload();
+    switch (e.kind) {
+      case 'started':
+        LocalNotification(title: l.notifySchedStarted(name), body: '').show();
+      case 'stopped':
+        LocalNotification(title: l.notifySchedStopped(name), body: '').show();
+      case 'synced' when e.changed > 0:
+        LocalNotification(title: l.notifySynced(e.changed), body: name).show();
+      case 'finished' when e.afterDone != 'nothing':
+        await showWindow();
+        final ctx = navigatorKey.currentContext;
+        if (ctx == null || !ctx.mounted) return;
+        final go = await showWhenDoneDialog(ctx, e.afterDone);
+        if (!go) return;
+        if (e.afterDone == 'quit') {
+          await quit();
+        } else {
+          try {
+            await _adv?.systemAction(e.afterDone);
+          } catch (err) {
+            LocalNotification(title: l.whenDoneTitle, body: '$err').show();
+          }
+        }
+      default:
+    }
+  }
+
+  void _onGrabber(GrabberEvent e) {
+    if (e.state == 'running') return;
+    final l = this.l;
+    final body = e.state == 'failed' ? l.grabberFailed(e.message ?? '') : l.grabberDone(e.added, e.pages);
+    LocalNotification(title: l.grabberTitle, body: body).show();
+  }
+
+  DateTime? _lastUpdateCheck;
+
+  Future<void> _autoUpdate() async {
+    final adv = _adv;
+    if (adv == null || !container.read(settingsProvider).autoUpdate) return;
+    if (_lastUpdateCheck != null && DateTime.now().difference(_lastUpdateCheck!) < const Duration(hours: 20)) return;
+    _lastUpdateCheck = DateTime.now();
+    try {
+      final u = await adv.checkUpdate(appVersion);
+      if (u == null) return;
+      final n = LocalNotification(title: l.updAvailable(u.version), body: l.setUpdatesSub);
+      n.onClick = () async {
+        await showWindow();
+        final ctx = navigatorKey.currentContext;
+        if (ctx != null && ctx.mounted) await showSettings(ctx, section: 'updates');
+      };
+      n.show();
+    } catch (_) {
+      // no token yet, offline, or GitHub busy: try again later
+    }
   }
 
   Future<void> _applySettings(AppSettings? old, AppSettings s) async {
