@@ -14,6 +14,7 @@ pub mod links;
 pub mod media;
 pub mod net;
 pub mod platform;
+pub mod scan;
 pub mod schedule;
 pub mod source;
 pub mod store;

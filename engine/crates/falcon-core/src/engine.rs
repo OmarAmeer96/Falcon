@@ -256,6 +256,7 @@ struct Inner {
     /// FFmpeg for joining video and audio (None = look next to Falcon and on PATH).
     ffmpeg_path: Mutex<Option<PathBuf>>,
     proxies: crate::net::ProxyResolver,
+    scan: Mutex<crate::scan::ScanConfig>,
     schedule_tx: broadcast::Sender<crate::schedule::ScheduleEvent>,
     /// Schedules that started their queue and haven't seen it finish yet.
     armed: Mutex<std::collections::HashSet<i64>>,
@@ -286,6 +287,7 @@ impl Engine {
             pump_lock: tokio::sync::Mutex::new(()),
             ffmpeg_path: Mutex::new(None),
             proxies,
+            scan: Mutex::new(Default::default()),
             schedule_tx: broadcast::channel(64).0,
             armed: Mutex::new(Default::default()),
             cfg,
@@ -509,6 +511,11 @@ impl Engine {
         Source::WinHttp(crate::winhttp::WinHttpSource { url: url.to_string(), headers: headers.to_vec(), proxy, user_agent: self.inner.cfg.user_agent.clone() })
     }
 
+    /// Virus scan when a download finishes.
+    pub fn set_scan(&self, cfg: crate::scan::ScanConfig) {
+        *self.inner.scan.lock().unwrap() = cfg;
+    }
+
     /// Changes how Falcon connects (no proxy, Windows' settings, or your own proxies).
     pub fn set_proxy(&self, mode: crate::net::ProxyMode) {
         self.inner.proxies.set_mode(mode);
@@ -629,7 +636,17 @@ impl Engine {
         let inner = self.inner.clone();
         let eng = self.clone();
         tokio::spawn(async move {
-            let res = eng.run(job.clone(), token.clone()).await;
+            let mut res = eng.run(job.clone(), token.clone()).await;
+            if matches!(res, Ok(State::Completed)) {
+                let scan = inner.scan.lock().unwrap().clone();
+                if scan.enabled {
+                    job.set_state(State::Verifying, None);
+                    let path = PathBuf::from(job.file_path.lock().unwrap().clone());
+                    if let crate::scan::ScanResult::Threat(msg) = crate::scan::scan(&scan, &path).await {
+                        res = Err(Error::Invalid(msg));
+                    }
+                }
+            }
             let eng = eng; // keep for the pump below
             let (state, err) = match res {
                 Ok(s) => (s, None),
