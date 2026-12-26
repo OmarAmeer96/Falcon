@@ -45,10 +45,13 @@ Parsing [LangOptions], [Messages], and [CustomMessages] sections
    Messages in script file
 Reading [Code] section
 Parsing [Tasks] section, line 34
-Parsing [Icons] section, line 40
 Parsing [Icons] section, line 41
-Parsing [UninstallDelete] section, line 47
-Parsing [Run] section, line 44
+Parsing [Icons] section, line 42
+Parsing [Registry] section, line 49
+Parsing [Registry] section, line 50
+Parsing [UninstallDelete] section, line 57
+Parsing [Run] section, line 45
+Parsing [UninstallRun] section, line 54
 Parsing [Files] section, line 37
 Compiling [Code] section
 Creating setup files
@@ -58,15 +61,24 @@ Creating setup files
    Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\falcon_bridge.dll
    Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\file_selector_windows_plugin.dll
    Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\flutter_windows.dll
+   Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\irondash_engine_context_plugin.dll
+   Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\local_notifier_plugin.dll
    Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\msvcp140.dll
+   Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\screen_retriever_windows_plugin.dll
+   Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\super_native_extensions.dll
+   Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\super_native_extensions_plugin.dll
+   Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\tray_manager_plugin.dll
    Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\vcruntime140.dll
    Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\vcruntime140_1.dll
+   Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\windows_taskbar_plugin.dll
+   Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\window_manager_plugin.dll
    Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\data\app.so
    Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\data\icudtl.dat
    Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\data\flutter_assets\AssetManifest.bin
    Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\data\flutter_assets\FontManifest.json
    Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\data\flutter_assets\NativeAssetsManifest.json
    Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\data\flutter_assets\NOTICES.Z
+   Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\data\flutter_assets\assets\tray.ico
    Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\data\flutter_assets\assets\fonts\GeistMono.ttf
    Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\data\flutter_assets\assets\fonts\ReadexPro.ttf
    Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\data\flutter_assets\fonts\MaterialIcons-Regular.otf
@@ -79,11 +91,11 @@ Creating setup files
    Updating manifest (Setup.exe)
 
 
-Successful compile (11.781 sec). Resulting Setup program filename is:
+Successful compile (11.750 sec). Resulting Setup program filename is:
 D:\a\IDM-Plus\IDM-Plus\dist\Falcon-0.2.0-setup.exe
 
 Name                     Length
 ----                     ------
-Falcon-0.2.0-setup.exe 13779458
+Falcon-0.2.0-setup.exe 14276238
 
 
