@@ -17,6 +17,7 @@ pub mod platform;
 pub mod schedule;
 pub mod source;
 pub mod store;
+pub mod winhttp;
 
 pub use engine::{AddRequest, Engine, EngineConfig, JobEvent, Progress, ProgressBatch};
 pub use error::{Error, Result};

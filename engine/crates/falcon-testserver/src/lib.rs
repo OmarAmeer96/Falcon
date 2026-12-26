@@ -22,6 +22,7 @@
 //! | `need_cookie` | Answer 403 unless the `Cookie` header contains this text (browser hand-off tests) |
 //! | `need_referer` | Answer 403 unless the `Referer` header starts with this text |
 //! | `basic_user`, `basic_pass` | Ask for this Basic login (401 until the request carries it) |
+//! | `auth=negotiate` | Ask for Windows sign-in (Negotiate / NTLM, checked with SSPI on Windows) |
 //!
 //! Streaming video playlists (segments are `/file/...` addresses, so every option above works on them):
 //!
@@ -32,6 +33,7 @@
 //! | `/dash/manifest.mpd?segs=N&seg_size=B` | DASH manifest with video (720p, 360p) and audio; `drm=1` adds ContentProtection |
 
 pub mod ftp;
+pub mod sspi;
 
 use bytes::Bytes;
 use futures_util::stream;
@@ -106,7 +108,8 @@ impl TestServer {
                         let _ = sock.set_nodelay(true);
                         let st = st.clone();
                         tokio::spawn(async move {
-                            let svc = service_fn(move |req| handle(req, st.clone()));
+                            let auth = Arc::new(Mutex::new(sspi::ConnAuth::default()));
+                            let svc = service_fn(move |req| handle(req, st.clone(), auth.clone()));
                             let _ = http1::Builder::new().serve_connection(TokioIo::new(sock), svc).await;
                         });
                     }
@@ -183,6 +186,7 @@ struct Params {
     need_cookie: Option<String>,
     need_referer: Option<String>,
     basic: Option<(String, String)>,
+    windows_auth: bool,
     max_conns: Option<usize>,
 }
 
@@ -211,6 +215,7 @@ fn parse(q: Option<&str>) -> Params {
         need_cookie: m.get("need_cookie").cloned(),
         need_referer: m.get("need_referer").cloned(),
         basic: m.get("basic_user").cloned().map(|u| (u, m.get("basic_pass").cloned().unwrap_or_default())),
+        windows_auth: m.get("auth").map(|v| v == "negotiate").unwrap_or(false),
         max_conns: num("max_conns").map(|v| v as usize),
     }
 }
@@ -311,7 +316,7 @@ fn playlist(req: &Request<hyper::body::Incoming>) -> Option<Response<Body>> {
     None
 }
 
-async fn handle(req: Request<hyper::body::Incoming>, stats: Arc<Stats>) -> Result<Response<Body>, Infallible> {
+async fn handle(req: Request<hyper::body::Incoming>, stats: Arc<Stats>, conn_auth: Arc<Mutex<sspi::ConnAuth>>) -> Result<Response<Body>, Infallible> {
     if let Some(rest) = req.uri().path().strip_prefix("/static/") {
         let root = stats.static_root.lock().unwrap().clone();
         let resp = match root {
@@ -347,6 +352,29 @@ async fn handle(req: Request<hyper::body::Incoming>, stats: Arc<Stats>) -> Resul
         let ok = req.headers().get(hyper::header::COOKIE).and_then(|v| v.to_str().ok()).map(|v| v.contains(c.as_str())).unwrap_or(false);
         if !ok {
             return Ok(empty(StatusCode::FORBIDDEN));
+        }
+    }
+    if p.windows_auth {
+        let header = req.headers().get(hyper::header::AUTHORIZATION).and_then(|v| v.to_str().ok()).map(|s| s.to_string());
+        let step = conn_auth.lock().unwrap().step(header.as_deref());
+        match step {
+            sspi::Step::Done => {}
+            sspi::Step::Challenge(v) => {
+                let mut r = empty(StatusCode::UNAUTHORIZED);
+                if v.is_empty() {
+                    r.headers_mut().append(hyper::header::WWW_AUTHENTICATE, "Negotiate".parse().unwrap());
+                    r.headers_mut().append(hyper::header::WWW_AUTHENTICATE, "NTLM".parse().unwrap());
+                } else {
+                    r.headers_mut().insert(hyper::header::WWW_AUTHENTICATE, v.parse().unwrap());
+                }
+                return Ok(r);
+            }
+            sspi::Step::Fail => {
+                let mut r = empty(StatusCode::UNAUTHORIZED);
+                r.headers_mut().append(hyper::header::WWW_AUTHENTICATE, "Negotiate".parse().unwrap());
+                r.headers_mut().append(hyper::header::WWW_AUTHENTICATE, "NTLM".parse().unwrap());
+                return Ok(r);
+            }
         }
     }
     if let Some((u, pw)) = &p.basic {

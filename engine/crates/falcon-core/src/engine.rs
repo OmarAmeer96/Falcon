@@ -491,7 +491,21 @@ impl Engine {
     /// Probes the address without adding anything (for the "New download" dialog).
     pub async fn probe(&self, url: &str, headers: &[(String, String)]) -> Result<RemoteInfo> {
         self.inner.proxies.warm(url).await;
-        self.source_for(url, headers)?.probe().await
+        match self.source_for(url, headers)?.probe().await {
+            Err(Error::NeedsWindowsAuth(_)) => self.winhttp_source(url, headers).probe().await,
+            r => r,
+        }
+    }
+
+    /// The WinHTTP source for a site with Windows sign-in, through the same proxy as reqwest would use.
+    fn winhttp_source(&self, url: &str, headers: &[(String, String)]) -> Source {
+        let proxy = url::Url::parse(url)
+            .ok()
+            .and_then(|u| self.inner.proxies.proxy_for(&u))
+            .and_then(|p| url::Url::parse(&p).ok())
+            .filter(|p| p.scheme().starts_with("http"))
+            .map(|p| format!("{}:{}", p.host_str().unwrap_or(""), p.port_or_known_default().unwrap_or(8080)));
+        Source::WinHttp(crate::winhttp::WinHttpSource { url: url.to_string(), headers: headers.to_vec(), proxy, user_agent: self.inner.cfg.user_agent.clone() })
     }
 
     /// Changes how Falcon connects (no proxy, Windows' settings, or your own proxies).
@@ -515,7 +529,9 @@ impl Engine {
     }
 
     pub async fn add(&self, req: AddRequest) -> Result<i64> {
+        self.inner.proxies.warm(&req.url).await;
         let src = self.source_for(&req.url, &req.headers)?;
+        let mut windows_auth = false;
         let info = if req.media.is_some() {
             let u = url::Url::parse(&req.url).map_err(|e| Error::Invalid(format!("bad address: {e}")))?;
             let mut name = filename::pick_filename(None, &u);
@@ -527,7 +543,13 @@ impl Engine {
             let u = url::Url::parse(&req.url).map_err(|e| Error::Invalid(format!("bad address: {e}")))?;
             RemoteInfo { final_url: String::new(), total: None, resumable: false, etag: None, last_modified: None, filename: filename::pick_filename(None, &u), content_type: None }
         } else {
-            src.probe().await?
+            match src.probe().await {
+                Err(Error::NeedsWindowsAuth(_)) => {
+                    windows_auth = true;
+                    self.winhttp_source(&req.url, &req.headers).probe().await?
+                }
+                r => r?,
+            }
         };
         std::fs::create_dir_all(platform::long_path(&req.dir)).map_err(Error::from_io)?;
         let name = req.filename.as_deref().map(filename::sanitize).unwrap_or(info.filename.clone());
@@ -561,6 +583,9 @@ impl Engine {
             media: req.media.as_ref().and_then(|m| serde_json::to_string(m).ok()),
         };
         rec.id = self.inner.store.insert(&rec)?;
+        if windows_auth {
+            self.inner.store.set_windows_auth(rec.id)?;
+        }
         let job = Arc::new(Job::new(&rec, vec![]));
         self.inner.jobs.lock().unwrap().insert(rec.id, job);
         if req.start {
@@ -749,7 +774,14 @@ impl Engine {
             let spec: crate::media::MediaSpec = serde_json::from_str(m).map_err(|e| Error::Invalid(format!("bad video record: {e}")))?;
             return self.run_media(job, cancel, rec, spec).await;
         }
-        let src = self.source_for(&rec.url, &rec.headers)?;
+        let mut src = if inner.store.windows_auth(job.id).unwrap_or(false) { self.winhttp_source(&rec.url, &rec.headers) } else { self.source_for(&rec.url, &rec.headers)? };
+        if rec.final_url.is_empty() {
+            // added without a probe: find out now whether the site needs Windows sign-in
+            if let Err(Error::NeedsWindowsAuth(_)) = src.probe().await {
+                inner.store.set_windows_auth(job.id)?;
+                src = self.winhttp_source(&rec.url, &rec.headers);
+            }
+        }
         if rec.final_url.is_empty() {
             // Added without a probe (batch / import): learn the file now, and take the server's name.
             let info = src.probe().await?;

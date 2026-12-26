@@ -45,3 +45,25 @@ async fn basic_login_from_saved_logins() {
     assert_eq!(falcon_core::checksum::hash_file(Path::new(&p.file_path), HashAlgo::Sha256).unwrap(), expected_sha256(2000000, 31));
     falcon_core::creds::remove("127.0.0.1").unwrap();
 }
+
+/// Windows sign-in: on Windows the download signs in as the current user through WinHTTP against
+/// the test server's SSPI (Negotiate falls back to NTLM on a machine without a domain). Elsewhere
+/// Falcon says it needs Windows.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn windows_sign_in() {
+    let srv = TestServer::start().await.unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let engine = Engine::open(EngineConfig::default()).await.unwrap();
+    let url = srv.url("/file?size=3000000&seed=41&auth=negotiate");
+    if cfg!(windows) {
+        let info = engine.probe(&url, &[]).await.expect("signed in");
+        assert_eq!(info.total, Some(3000000));
+        let id = engine.add(AddRequest { url, dir: dir.path().into(), start: true, connections: Some(4), ..Default::default() }).await.unwrap();
+        assert_eq!(engine.wait(id).await.unwrap(), State::Completed, "{:?}", engine.progress(id).unwrap().error);
+        let p = engine.progress(id).unwrap();
+        assert_eq!(falcon_core::checksum::hash_file(Path::new(&p.file_path), HashAlgo::Sha256).unwrap(), expected_sha256(3000000, 41));
+    } else {
+        let err = engine.probe(&url, &[]).await.unwrap_err().to_string();
+        assert!(err.contains("Windows"), "{err}");
+    }
+}

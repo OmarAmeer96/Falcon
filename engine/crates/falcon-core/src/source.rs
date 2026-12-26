@@ -244,6 +244,8 @@ impl HttpSource {
 pub enum Source {
     Http(HttpSource),
     Ftp(crate::ftp::FtpSource),
+    /// Sites with Windows sign-in (NTLM, Negotiate / Kerberos).
+    WinHttp(crate::winhttp::WinHttpSource),
 }
 
 impl Source {
@@ -251,12 +253,14 @@ impl Source {
         match self {
             Source::Http(s) => s.probe().await,
             Source::Ftp(s) => s.probe().await,
+            Source::WinHttp(s) => s.probe().await,
         }
     }
     pub async fn open(&self, start: u64, end: Option<u64>, v: &Validator, want_range: bool) -> Result<(ByteStream, bool)> {
         match self {
             Source::Http(s) => s.open(start, end, v, want_range).await,
             Source::Ftp(s) => s.open(start, end, v, want_range).await,
+            Source::WinHttp(s) => s.open(start, end, v, want_range).await,
         }
     }
 }

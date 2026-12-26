@@ -19,3 +19,6 @@ sha2 = { workspace = true }
 hex = { workspace = true }
 url = { workspace = true }
 percent-encoding = { workspace = true }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Security_Authentication_Identity", "Win32_Security_Credentials"] }

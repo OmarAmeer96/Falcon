@@ -257,6 +257,16 @@ impl Store {
         Ok(self.conn.lock().unwrap().query_row("SELECT replace_file FROM downloads WHERE id=?1", params![id], |r| r.get::<_, i64>(0))? != 0)
     }
 
+    /// The site asked for Windows sign-in: use WinHTTP for this download from now on.
+    pub fn set_windows_auth(&self, id: i64) -> Result<()> {
+        self.conn.lock().unwrap().execute("UPDATE downloads SET windows_auth=1 WHERE id=?1", params![id])?;
+        Ok(())
+    }
+
+    pub fn windows_auth(&self, id: i64) -> Result<bool> {
+        Ok(self.conn.lock().unwrap().query_row("SELECT windows_auth FROM downloads WHERE id=?1", params![id], |r| r.get::<_, i64>(0))? != 0)
+    }
+
     pub fn clear_replace_file(&self, id: i64) -> Result<()> {
         self.conn.lock().unwrap().execute("UPDATE downloads SET replace_file=0 WHERE id=?1", params![id])?;
         Ok(())
@@ -547,6 +557,7 @@ fn migrate(conn: &Connection) -> rusqlite::Result<()> {
                 last_sync INTEGER NOT NULL DEFAULT 0
             );
             ALTER TABLE downloads ADD COLUMN replace_file INTEGER NOT NULL DEFAULT 0;
+            ALTER TABLE downloads ADD COLUMN windows_auth INTEGER NOT NULL DEFAULT 0;
             UPDATE meta SET value='4' WHERE key='schema_version';
             COMMIT;
             "#,
