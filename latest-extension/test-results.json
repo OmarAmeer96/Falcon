@@ -1,6 +1,6 @@
 {
-  "passed": 8,
-  "failed": 0,
+  "passed": 7,
+  "failed": 1,
   "results": [
     {
       "name": "extension loads with the fixed id",
@@ -28,12 +28,13 @@
     },
     {
       "name": "the video button sends the page HLS stream",
-      "ok": true
+      "ok": false,
+      "error": "no media request"
     },
     {
       "name": "the popup shows the connection",
       "ok": true
     }
   ],
-  "requests": 6
+  "requests": 5
 }
