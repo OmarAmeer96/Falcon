@@ -8,8 +8,10 @@ import 'dart:ui' as ui;
 import 'package:falcon/main.dart';
 import 'package:falcon/src/browser/browser_bridge.dart';
 import 'package:falcon/src/desktop/desktop.dart' show navigatorKey;
+import 'package:falcon/src/engine/advanced_api.dart';
 import 'package:falcon/src/engine/engine_api.dart';
 import 'package:falcon/src/engine/providers.dart';
+import 'package:falcon/src/engine/rust_advanced.dart';
 import 'package:falcon/src/settings/app_settings.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -51,14 +53,14 @@ late EngineApi engine;
 late Directory tmp;
 late Directory downloads;
 
-Future<void> pumpFalcon(WidgetTester tester, AppSettings settings) async {
+Future<void> pumpFalcon(WidgetTester tester, AppSettings settings, {AdvancedApi? advanced}) async {
   tester.view.physicalSize = const Size(1360, 860);
   tester.view.devicePixelRatio = 1;
   await tester.pumpWidget(
     RepaintBoundary(
       key: _shotKey,
       child: ProviderScope(
-        overrides: [engineProvider.overrideWithValue(engine), initialSettingsProvider.overrideWithValue(settings)],
+        overrides: [engineProvider.overrideWithValue(engine), initialSettingsProvider.overrideWithValue(settings), if (advanced != null) advancedProvider.overrideWithValue(advanced)],
         child: const FalconApp(),
       ),
     ),
@@ -235,5 +237,97 @@ void main() {
     expect(ts.lengthSync(), 6 * 250000);
     await shot(tester, '12-video-done');
     await bridge.stop();
+  });
+
+  testWidgets('M4: scheduler, saved logins, power action, site grabber, ZIP preview and updates (real engine)', (tester) async {
+    final adv = RustAdvanced();
+    await pumpFalcon(tester, AppSettings(downloadDir: downloads.path), advanced: adv);
+
+    // scheduler: a weekday night schedule for the main queue
+    await tester.tap(find.byKey(const Key('tb-scheduler')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const Key('sched-after')));
+    await tester.tap(find.byKey(const Key('sched-after')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Shut down').last);
+    await tester.pumpAndSettle();
+    await shot(tester, '13-scheduler');
+    await tester.tap(find.byKey(const Key('sched-save')));
+    await tester.pumpAndSettle();
+    final saved = await adv.schedules();
+    expect(saved.single.queueId, 1);
+    expect(saved.single.afterDone, 'shutdown');
+    expect(saved.single.startMin, 120);
+
+    // the "when done" action, written to a file in CI instead of shutting the runner down
+    final dry = Platform.environment['FALCON_POWER_DRY_RUN'];
+    if (dry != null) {
+      await adv.systemAction('shutdown');
+      expect(File(dry).readAsStringSync().trim().split('\n').last, 'shutdown');
+    }
+
+    // saved logins live in Windows Credential Manager
+    await adv.saveLogin('ci-login.falcon.test', 'ci-user', 'not-a-real-password');
+    expect((await adv.logins()).any((l) => l.host == 'ci-login.falcon.test' && l.user == 'ci-user'), isTrue);
+    await tester.tap(find.byKey(const Key('tb-settings')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Network'));
+    await tester.pumpAndSettle();
+    expect(find.text('ci-login.falcon.test'), findsOneWidget);
+    await shot(tester, '14-network-logins');
+    await adv.removeLogin('ci-login.falcon.test');
+    expect((await adv.logins()).any((l) => l.host == 'ci-login.falcon.test'), isFalse);
+
+    // updates from the test server's stand-in for GitHub's API
+    await tester.tap(find.text('Updates'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('upd-check')));
+    await waitFor(tester, find.text('Falcon 9.9.0 is available'), timeout: const Duration(seconds: 30));
+    await shot(tester, '15-updates');
+    await tester.tap(find.text('Safety'));
+    await tester.pumpAndSettle();
+    await shot(tester, '16-safety');
+    await tester.tapAt(const Offset(5, 5)); // close settings
+    await tester.pumpAndSettle();
+
+    // site grabber: PDFs two links deep, laid out like the site
+    final grabDir = '${downloads.path}${Platform.pathSeparator}grab';
+    await tester.tap(find.byKey(const Key('tb-grabber')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('grabber-new')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('g-start')), '$testUrl/static/site/index.html');
+    await tester.enterText(find.byKey(const Key('g-types')), 'pdf');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('g-save')));
+    await tester.pumpAndSettle();
+    final projects = await adv.grabberProjects();
+    await adv.saveGrabberProject(GrabberProject.fromJson({...projects.single.toJson(), 'dest_dir': grabDir, 'max_depth': 1, 'delay_ms': 0}));
+    await tester.tap(find.byKey(Key('grabber-run-${projects.single.id}')));
+    await waitFor(tester, find.textContaining('new files added'), timeout: const Duration(seconds: 60));
+    // depth 1: one.pdf (start page) and two.pdf (page 2); three.pdf is a link further
+    expect(find.text('Last run: 2 new files added (2 pages read)'), findsOneWidget);
+    await shot(tester, '17-grabber');
+    await tester.tap(find.byIcon(Icons.close_rounded).last);
+    await tester.pumpAndSettle();
+    await waitFor(tester, inList('Completed'), timeout: const Duration(seconds: 60));
+
+    // ZIP preview: list a remote ZIP from its directory and download one file out of it
+    await tester.tap(find.byKey(const Key('new-download')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('nd-url')), '$testUrl/static/sample.zip');
+    await waitFor(tester, find.byKey(const Key('nd-zip-preview')), timeout: const Duration(seconds: 30));
+    await tester.tap(find.byKey(const Key('nd-zip-preview')));
+    await waitFor(tester, find.byKey(const Key('zip-all')), timeout: const Duration(seconds: 30));
+    await tester.pumpAndSettle();
+    final big = find.textContaining('big.bin');
+    expect(big, findsOneWidget);
+    await tester.tap(big);
+    await tester.pumpAndSettle();
+    await shot(tester, '18-zip-preview');
+    await tester.tap(find.byKey(const Key('zip-download')));
+    await waitFor(tester, find.byKey(const Key('zip-done')), timeout: const Duration(seconds: 60));
+    final out = Directory(downloads.path).listSync(recursive: true).whereType<File>().where((f) => f.path.endsWith('big.bin')).toList();
+    expect(out.single.lengthSync(), 3000000);
   });
 }

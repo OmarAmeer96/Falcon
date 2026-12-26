@@ -115,7 +115,19 @@ jobs:
           Get-ChildItem $rel | Select-Object Name, Length | Format-Table | Out-String | Set-Content ../ci-out/release-files.txt
 
       - name: Start local test server
-        run: Start-Process -FilePath engine/target/release/falcon-testserver.exe -ArgumentList '127.0.0.1:8099' -WindowStyle Hidden
+        run: |
+          # a small site for the grabber and a ZIP for the preview, served at /static/
+          $static = "$env:RUNNER_TEMP/static"
+          New-Item -ItemType Directory -Force "$static/site/docs", "$static/zipsrc/docs" | Out-Null
+          Set-Content "$static/site/index.html" '<html><body><a href="page2.html">Page 2</a> <a href="docs/one.pdf">One</a></body></html>'
+          Set-Content "$static/site/page2.html" '<html><body><a href="docs/two.pdf">Two</a> <a href="page3.html">3</a></body></html>'
+          Set-Content "$static/site/page3.html" '<a href="docs/three.pdf">Three</a>'
+          foreach ($n in "one","two","three") { Set-Content "$static/site/docs/$n.pdf" ("pdf $n " * 2000) }
+          Set-Content "$static/zipsrc/readme.txt" ("Falcon ZIP preview test`r`n" * 50)
+          $bytes = New-Object byte[] 3000000; (New-Object Random 7).NextBytes($bytes); [IO.File]::WriteAllBytes("$static/zipsrc/docs/big.bin", $bytes)
+          Set-Content "$static/zipsrc/docs/notes.txt" ("notes " * 500)
+          Compress-Archive -Path "$static/zipsrc/*" -DestinationPath "$static/sample.zip" -Force
+          Start-Process -FilePath engine/target/release/falcon-testserver.exe -ArgumentList '127.0.0.1:8099', $static -WindowStyle Hidden
 
       - name: Integration test (real engine, screenshots)
         id: integration
@@ -124,6 +136,9 @@ jobs:
         run: |
           $shots = (Resolve-Path ../ci-out/screenshots).Path
           $hostExe = (Resolve-Path ../engine/target/release/falcon-host.exe).Path
+          # power actions are written to a file instead of run; updates come from the test server's stand-in API
+          $env:FALCON_POWER_DRY_RUN = "$env:RUNNER_TEMP/power-actions.txt"
+          $env:FALCON_UPDATE_API = "http://127.0.0.1:8099/gh"
           flutter test integration_test/app_test.dart -d windows --dart-define=FALCON_TEST_URL=http://127.0.0.1:8099 "--dart-define=FALCON_SHOT_DIR=$shots" "--dart-define=FALCON_HOST_EXE=$hostExe" *>&1 | Tee-Object -FilePath ../ci-out/integration-test.txt
           if ($LASTEXITCODE -ne 0) { exit 1 }
 
