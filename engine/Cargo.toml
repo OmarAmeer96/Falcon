@@ -35,6 +35,8 @@ tempfile = "3"
 suppaftp = { version = "13", features = ["tokio"] }
 roxmltree = "0.20"
 base64 = "0.22"
+flate2 = "1"
+crc32fast = "1"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 
 [profile.release]

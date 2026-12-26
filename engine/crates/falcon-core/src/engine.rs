@@ -22,6 +22,7 @@ use tokio_util::sync::CancellationToken;
 
 mod media_run;
 mod scheduler;
+mod zip_preview;
 
 /// Engine settings. Defaults follow the plan in docs/ARCHITECTURE.md.
 #[derive(Clone, Debug)]

@@ -329,9 +329,28 @@ async fn handle(req: Request<hyper::body::Incoming>, stats: Arc<Stats>, conn_aut
                         "mpd" => "application/dash+xml",
                         "ts" => "video/mp2t",
                         "mp4" => "video/mp4",
+                        "zip" => "application/zip",
                         _ => "application/octet-stream",
                     };
-                    Response::builder().status(StatusCode::OK).header("content-type", ctype).header("content-length", b.len().to_string()).body(Full::new(Bytes::from(b)).boxed()).unwrap()
+                    // byte ranges, for ZIP preview tests
+                    let range = req.headers().get(hyper::header::RANGE).and_then(|v| v.to_str().ok()).and_then(|r| r.strip_prefix("bytes=")).and_then(|r| {
+                        let (a, z) = r.split_once('-')?;
+                        let len = b.len() as u64;
+                        let (a, z) = if a.is_empty() { (len.saturating_sub(z.parse().ok()?), len - 1) } else { (a.parse().ok()?, z.parse::<u64>().map(|z| z.min(len - 1)).unwrap_or(len - 1)) };
+                        (a <= z && a < len).then_some((a, z))
+                    });
+                    stats.bytes_sent.fetch_add(range.map(|(a, z)| z - a + 1).unwrap_or(b.len() as u64), Ordering::Relaxed);
+                    match range {
+                        Some((a, z)) => Response::builder()
+                            .status(StatusCode::PARTIAL_CONTENT)
+                            .header("content-type", ctype)
+                            .header("accept-ranges", "bytes")
+                            .header("content-range", format!("bytes {a}-{z}/{}", b.len()))
+                            .header("content-length", (z - a + 1).to_string())
+                            .body(Full::new(Bytes::copy_from_slice(&b[a as usize..=z as usize])).boxed())
+                            .unwrap(),
+                        None => Response::builder().status(StatusCode::OK).header("content-type", ctype).header("accept-ranges", "bytes").header("content-length", b.len().to_string()).body(Full::new(Bytes::from(b)).boxed()).unwrap(),
+                    }
                 }
                 Err(_) => empty(StatusCode::NOT_FOUND),
             },
