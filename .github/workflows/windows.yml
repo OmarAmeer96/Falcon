@@ -187,6 +187,7 @@ jobs:
       - name: Install, run and uninstall test
         id: install_test
         continue-on-error: true
+        timeout-minutes: 15
         run: |
           $log = "ci-out/install-test.txt"
           $setup = (Get-ChildItem dist/*.exe | Select-Object -First 1).FullName
@@ -236,8 +237,10 @@ jobs:
           "installed host answered: $($answer.Substring([Math]::Min(4, $answer.Length)))" | Add-Content $log
           if ($answer -notmatch '"ok":true') { "FAIL: host did not answer" | Add-Content $log; exit 1 }
           # an update from inside Falcon: quiet install over the old one, then Falcon starts again
-          Start-Process -FilePath $setup -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/CURRENTUSER','/CLOSEAPPLICATIONS','/UPDATE=1' -Wait
-          Start-Sleep -Seconds 5
+          # (not -Wait: that also waits for the Falcon the installer starts, which keeps running)
+          $u = Start-Process -FilePath $setup -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/CURRENTUSER','/CLOSEAPPLICATIONS','/UPDATE=1' -PassThru
+          if (-not $u.WaitForExit(180000)) { "FAIL: quiet update did not finish in 3 minutes" | Add-Content $log; exit 1 }
+          Start-Sleep -Seconds 8
           $up = @(Get-Process -Name falcon -ErrorAction SilentlyContinue)
           if ($up.Count -ne 1) { "FAIL: Falcon did not start again after the quiet update ($($up.Count) running)" | Add-Content $log; exit 1 }
           "quiet update installed and Falcon started again" | Add-Content $log
