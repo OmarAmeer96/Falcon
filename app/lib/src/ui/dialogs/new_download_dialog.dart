@@ -13,8 +13,10 @@ import '../theme.dart';
 import '../widgets.dart';
 
 /// "New download": paste an address, Falcon checks the file, then download now or add to a queue.
-Future<void> showNewDownloadDialog(BuildContext context, WidgetRef ref, {String? initialUrl}) =>
-    showDialog<void>(context: context, builder: (_) => NewDownloadDialog(initialUrl: initialUrl));
+Future<void> showNewDownloadDialog(BuildContext context, WidgetRef ref, {String? initialUrl}) => showDialog<void>(
+  context: context,
+  builder: (_) => NewDownloadDialog(initialUrl: initialUrl),
+);
 
 class NewDownloadDialog extends ConsumerStatefulWidget {
   const NewDownloadDialog({super.key, this.initialUrl});

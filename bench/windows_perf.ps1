@@ -1,6 +1,7 @@
-# Measures cold start, idle RAM and idle CPU of the built app on Windows.
-# Usage: bench/windows_perf.ps1 -Exe path\to\falcon.exe -OutDir ci-out
-param([Parameter(Mandatory)][string]$Exe, [Parameter(Mandatory)][string]$OutDir)
+# Measures cold start, idle RAM and idle CPU of the built app on Windows: with an empty list, and
+# (when -Cli is given) with 1,000 downloads in the list.
+# Usage: bench/windows_perf.ps1 -Exe path\to\falcon.exe [-Cli path\to\falcon-cli.exe] -OutDir ci-out
+param([Parameter(Mandatory)][string]$Exe, [string]$Cli = "", [Parameter(Mandatory)][string]$OutDir)
 $ErrorActionPreference = "Stop"
 $bench = Join-Path $OutDir "bench"
 New-Item -ItemType Directory -Force $bench | Out-Null
@@ -35,5 +36,31 @@ $res = [ordered]@{
   cores                = $cores
 }
 Stop-Process -Id $p.Id -Force
-$res | ConvertTo-Json | Set-Content (Join-Path $OutDir "perf.json")
-$res | ConvertTo-Json
+
+if ($Cli -ne "") {
+  # Same measurements with 1,000 downloads in the list.
+  $data2 = Join-Path $bench "data1000"
+  New-Item -ItemType Directory -Force $data2 | Out-Null
+  & $Cli seed 1000 --db (Join-Path $data2 "falcon.db") --dir (Join-Path $bench "dl1000") | Out-Null
+  $env:FALCON_DATA_DIR = $data2
+  if (Test-Path $marker) { Remove-Item $marker }
+  $sw = [Diagnostics.Stopwatch]::StartNew()
+  $p = Start-Process -FilePath $Exe -PassThru
+  while (-not (Test-Path $marker) -and $sw.Elapsed.TotalSeconds -lt 60) { Start-Sleep -Milliseconds 5 }
+  $start1000 = [math]::Round($sw.Elapsed.TotalMilliseconds)
+  Start-Sleep -Seconds 10
+  $proc = Get-Process -Id $p.Id
+  $c0 = $proc.TotalProcessorTime.TotalMilliseconds
+  Start-Sleep -Seconds 30
+  $proc.Refresh()
+  $c1 = $proc.TotalProcessorTime.TotalMilliseconds
+  $res["with_1000_downloads"] = [ordered]@{
+    start_ms         = $start1000
+    working_set_mb   = [math]::Round($proc.WorkingSet64 / 1MB, 1)
+    private_mb       = [math]::Round($proc.PrivateMemorySize64 / 1MB, 1)
+    idle_cpu_pct_machine = [math]::Round(($c1 - $c0) / (30000 * $cores) * 100, 2)
+  }
+  Stop-Process -Id $p.Id -Force
+}
+$res | ConvertTo-Json -Depth 4 | Set-Content (Join-Path $OutDir "perf.json")
+$res | ConvertTo-Json -Depth 4

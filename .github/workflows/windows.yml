@@ -10,10 +10,6 @@ on:
     tags: ['v*']
   workflow_dispatch:
 
-concurrency:
-  group: windows-${{ github.ref }}
-  cancel-in-progress: true
-
 permissions:
   contents: write
 
@@ -21,7 +17,11 @@ jobs:
   windows:
     if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v') || contains(github.event.head_commit.message, '[win-ci]') || contains(github.event.head_commit.message, '[release v0') || contains(github.event.head_commit.message, '[release v1')
     runs-on: windows-latest
-    timeout-minutes: 75
+    timeout-minutes: 90
+    # Job-level, so a later push whose job is skipped doesn't cancel a running build.
+    concurrency:
+      group: windows-${{ github.ref }}
+      cancel-in-progress: true
     defaults:
       run:
         shell: pwsh
@@ -39,7 +39,7 @@ jobs:
           if ("${{ github.ref }}" -like "refs/tags/v*") { $tag = "${{ github.ref_name }}" }
           elseif ($env:MSG -match '\[release (v\d+\.\d+\.\d+[0-9A-Za-z.\-]*)\]') { $tag = $Matches[1] }
           "RELEASE_TAG=$tag" | Add-Content $env:GITHUB_ENV
-          $ver = "0.1.0"
+          $ver = "0.2.0"
           if ($tag -match '^v(\d+\.\d+\.\d+)') { $ver = $Matches[1] }
           "APP_VERSION=$ver" | Add-Content $env:GITHUB_ENV
           "release tag: '$tag', version $ver"
@@ -47,6 +47,15 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: engine -> target
+
+      # The app's Rust library is built by cargokit inside the Flutter build folder; keep its cargo cache too.
+      - uses: actions/cache@v4
+        with:
+          path: app/build/windows/x64/plugins/falcon_bridge/cargokit_build
+          key: cargokit-${{ runner.os }}-${{ hashFiles('app/rust/Cargo.lock') }}-${{ github.sha }}
+          restore-keys: |
+            cargokit-${{ runner.os }}-${{ hashFiles('app/rust/Cargo.lock') }}-
+            cargokit-${{ runner.os }}-
 
       - uses: subosito/flutter-action@v2
         with:
@@ -73,9 +82,9 @@ jobs:
           cargo test --release -p falcon-cli --test kill_resume -- --nocapture *>&1 | Tee-Object -FilePath ../ci-out/kill-test.txt
           if ($LASTEXITCODE -ne 0) { exit 1 }
 
-      - name: Build test server
+      - name: Build test server and CLI
         working-directory: engine
-        run: cargo build --release -p falcon-testserver
+        run: cargo build --release -p falcon-testserver -p falcon-cli
 
       - name: Flutter widget tests
         id: widget_tests
@@ -104,18 +113,28 @@ jobs:
         working-directory: app
         run: |
           $shots = (Resolve-Path ../ci-out/screenshots).Path
-          flutter test integration_test -d windows --dart-define=FALCON_TEST_URL=http://127.0.0.1:8099 "--dart-define=FALCON_SHOT_DIR=$shots" *>&1 | Tee-Object -FilePath ../ci-out/integration-test.txt
+          flutter test integration_test/app_test.dart -d windows --dart-define=FALCON_TEST_URL=http://127.0.0.1:8099 "--dart-define=FALCON_SHOT_DIR=$shots" *>&1 | Tee-Object -FilePath ../ci-out/integration-test.txt
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Frame timings with 1,000 downloads (profile build)
+        id: frames
+        continue-on-error: true
+        working-directory: app
+        run: |
+          $env:FALCON_PERF_OUT = (Join-Path (Resolve-Path ../ci-out).Path "frames.json")
+          flutter drive --profile -d windows --driver=test_driver/perf_driver.dart --target=integration_test/perf_test.dart --dart-define=FALCON_TEST_URL=http://127.0.0.1:8099 *>&1 | Tee-Object -FilePath ../ci-out/frames.txt
           if ($LASTEXITCODE -ne 0) { exit 1 }
 
       - name: Startup, RAM and CPU
         id: perf
         continue-on-error: true
-        run: ./bench/windows_perf.ps1 -Exe app/build/windows/x64/runner/Release/falcon.exe -OutDir ci-out
+        run: ./bench/windows_perf.ps1 -Exe app/build/windows/x64/runner/Release/falcon.exe -Cli engine/target/release/falcon-cli.exe -OutDir ci-out
 
       - name: Desktop screenshot of the release build
         continue-on-error: true
         run: |
-          $env:FALCON_DATA_DIR = "$env:RUNNER_TEMP/shotdata"
+          # the list with 1,000 waiting downloads from the benchmark, if it ran
+          $env:FALCON_DATA_DIR = if (Test-Path ci-out/bench/data1000) { (Resolve-Path ci-out/bench/data1000).Path } else { "$env:RUNNER_TEMP/shotdata" }
           $p = Start-Process -FilePath app/build/windows/x64/runner/Release/falcon.exe -PassThru
           Start-Sleep -Seconds 6
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
@@ -164,10 +183,11 @@ jobs:
       - name: Summary
         if: always()
         run: |
-          $o = @{ rust = "${{ steps.rust_tests.outcome }}"; kill = "${{ steps.kill_test.outcome }}"; widget = "${{ steps.widget_tests.outcome }}"; integration = "${{ steps.integration.outcome }}"; perf = "${{ steps.perf.outcome }}"; install = "${{ steps.install_test.outcome }}" }
+          $o = [ordered]@{ rust = "${{ steps.rust_tests.outcome }}"; kill = "${{ steps.kill_test.outcome }}"; widget = "${{ steps.widget_tests.outcome }}"; integration = "${{ steps.integration.outcome }}"; frames = "${{ steps.frames.outcome }}"; perf = "${{ steps.perf.outcome }}"; install = "${{ steps.install_test.outcome }}" }
           $lines = @("# Windows CI run ${{ github.run_id }}", "", "Commit: ${{ github.sha }}  Ref: ${{ github.ref }}", "")
           foreach ($k in $o.Keys) { $lines += "- ${k}: $($o[$k])" }
           if (Test-Path ci-out/perf.json) { $lines += ""; $lines += '```'; $lines += Get-Content ci-out/perf.json; $lines += '```' }
+          if (Test-Path ci-out/frames.json) { $lines += ""; $lines += "## frames.json (1,000 downloads)"; $lines += '```'; $lines += Get-Content ci-out/frames.json | Select-Object -First 60; $lines += '```' }
           foreach ($f in "rust-tests.txt","kill-test.txt","widget-tests.txt","integration-test.txt") {
             if (Test-Path "ci-out/$f") { $lines += ""; $lines += "## $f"; $lines += '```'; $lines += (Get-Content "ci-out/$f" | Select-String -Pattern 'test result|passed|failed|killed|resume fetched|checksum|All tests' | ForEach-Object { $_.Line }); $lines += '```' }
           }
@@ -210,7 +230,8 @@ jobs:
           $notes = "docs/releases/$tag.md"
           if (-not (Test-Path $notes)) { "Falcon $tag (pre-release)" | Set-Content $notes }
           $shots = Get-ChildItem ci-out/screenshots/*.png | ForEach-Object { $_.FullName }
-          gh release create $tag (Get-ChildItem dist/*.exe).FullName ci-out/SUMMARY.md ci-out/perf.json @shots --prerelease --target "${{ github.sha }}" --title "Falcon $tag" --notes-file $notes
+          $extra = @(); if (Test-Path ci-out/frames.json) { $extra += (Resolve-Path ci-out/frames.json).Path }
+          gh release create $tag (Get-ChildItem dist/*.exe).FullName ci-out/SUMMARY.md ci-out/perf.json @extra @shots --prerelease --target "${{ github.sha }}" --title "Falcon $tag" --notes-file $notes
           gh release view $tag --json url,assets --jq '.url, (.assets[].name)' | Tee-Object -FilePath ci-out/release.txt
 
       - name: Fail if any test failed

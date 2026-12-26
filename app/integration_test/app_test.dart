@@ -1,10 +1,12 @@
 // Runs on the Windows CI runner against the real Rust engine and the local test server.
-// flutter test integration_test -d windows --dart-define=FALCON_TEST_URL=http://127.0.0.1:8099 --dart-define=FALCON_SHOT_DIR=...
+// flutter test integration_test/app_test.dart -d windows --dart-define=FALCON_TEST_URL=http://127.0.0.1:8099 --dart-define=FALCON_SHOT_DIR=...
 import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:falcon/main.dart';
+import 'package:falcon/src/engine/engine_api.dart';
 import 'package:falcon/src/engine/providers.dart';
+import 'package:falcon/src/settings/app_settings.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -18,16 +20,17 @@ final _shotKey = GlobalKey();
 
 Future<void> shot(WidgetTester tester, String name) async {
   if (shotDir.isEmpty) return;
+  await tester.pump(const Duration(milliseconds: 300));
   await tester.runAsync(() async {
     final boundary = _shotKey.currentContext!.findRenderObject()! as RenderRepaintBoundary;
-    final image = await boundary.toImage(pixelRatio: 1.5);
+    final image = await boundary.toImage(pixelRatio: 1.25);
     final png = await image.toByteData(format: ui.ImageByteFormat.png);
     await Directory(shotDir).create(recursive: true);
     await File('$shotDir${Platform.pathSeparator}$name.png').writeAsBytes(png!.buffer.asUint8List());
   });
 }
 
-Future<void> waitFor(WidgetTester tester, Finder f, {Duration timeout = const Duration(seconds: 90)}) async {
+Future<void> waitFor(WidgetTester tester, Finder f, {Duration timeout = const Duration(seconds: 120)}) async {
   final end = DateTime.now().add(timeout);
   while (DateTime.now().isBefore(end)) {
     await tester.pump(const Duration(milliseconds: 200));
@@ -36,41 +39,106 @@ Future<void> waitFor(WidgetTester tester, Finder f, {Duration timeout = const Du
   throw TestFailure('timed out waiting for $f');
 }
 
+late EngineApi engine;
+late Directory tmp;
+late Directory downloads;
+
+Future<void> pumpFalcon(WidgetTester tester, AppSettings settings) async {
+  tester.view.physicalSize = const Size(1360, 860);
+  tester.view.devicePixelRatio = 1;
+  await tester.pumpWidget(
+    RepaintBoundary(
+      key: _shotKey,
+      child: ProviderScope(
+        overrides: [engineProvider.overrideWithValue(engine), initialSettingsProvider.overrideWithValue(settings)],
+        child: const FalconApp(),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
-  testWidgets('download, pause, resume and finish with the real engine', (tester) async {
-    final tmp = await Directory.systemTemp.createTemp('falcon-it');
-    final downloads = Directory('${tmp.path}${Platform.pathSeparator}دانلود تجربة'); // Arabic folder name
-    final engine = await startEngine(dataDir: '${tmp.path}${Platform.pathSeparator}data');
-    await tester.pumpWidget(RepaintBoundary(
-      key: _shotKey,
-      child: ProviderScope(overrides: [engineProvider.overrideWithValue(engine)], child: FalconApp(downloadDir: downloads.path)),
-    ));
-    await tester.pumpAndSettle();
+  setUpAll(() async {
+    tmp = await Directory.systemTemp.createTemp('falcon-it');
+    downloads = Directory('${tmp.path}${Platform.pathSeparator}دانلود تجربة'); // Arabic folder name
+    engine = await startEngine(dataDir: '${tmp.path}${Platform.pathSeparator}data');
+  });
+
+  tearDownAll(() async => engine.shutdown());
+
+  testWidgets('new download, live segments, pause, resume, finish (real engine)', (tester) async {
+    final settings = AppSettings(downloadDir: downloads.path);
+    await applyToEngine(engine, settings);
+    await pumpFalcon(tester, settings);
     await shot(tester, '01-empty');
 
-    // 64 MB, each connection capped at 1 MB/s so the progress is visible
-    const size = 64 * 1024 * 1024;
-    final name = Uri.encodeQueryComponent('محاضرة الخوارزميات ٣.bin');
-    await tester.enterText(find.byKey(const Key('url-field')), '$testUrl/file?size=$size&seed=5&rate=1000000&name=$name');
-    await tester.tap(find.byKey(const Key('add-button')));
+    // 96 MB, each connection capped at 1.5 MB/s so the progress is visible
+    const size = 96 * 1024 * 1024;
+    final name = Uri.encodeQueryComponent('محاضرة الخوارزميات ٣.zip');
+    await tester.tap(find.byKey(const Key('new-download')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('nd-url')), '$testUrl/file?size=$size&seed=5&rate=1500000&name=$name');
+    await waitFor(tester, find.byKey(const Key('nd-size')));
+    await tester.pumpAndSettle();
+    await shot(tester, '02-new-download');
+    await tester.tap(find.byKey(const Key('nd-start')));
     await waitFor(tester, find.text('Downloading'));
-    await tester.pump(const Duration(seconds: 2));
-    await shot(tester, '02-downloading');
+    await tester.tap(find.textContaining('محاضرة').first);
+    await tester.pump(const Duration(seconds: 3));
+    await shot(tester, '03-downloading-details');
 
-    await tester.tap(find.byIcon(Icons.pause_rounded));
+    await tester.tap(find.byKey(const Key('tb-pause')));
     await waitFor(tester, find.text('Paused'));
-    await shot(tester, '03-paused');
-
-    await tester.tap(find.byIcon(Icons.play_arrow_rounded));
-    await waitFor(tester, find.text('Completed'));
+    await tester.tap(find.byKey(const Key('tb-resume')));
+    await waitFor(tester, find.text('Completed'), timeout: const Duration(seconds: 180));
     await shot(tester, '04-completed');
 
-    final files = downloads.listSync().whereType<File>().toList();
-    expect(files.length, 1);
-    expect(files.single.path.endsWith('محاضرة الخوارزميات ٣.bin'), isTrue);
-    expect(files.single.lengthSync(), size);
-    await engine.shutdown();
+    final f = File('${downloads.path}${Platform.pathSeparator}Compressed${Platform.pathSeparator}محاضرة الخوارزميات ٣.zip');
+    expect(f.existsSync(), isTrue, reason: 'file goes to the Compressed category folder');
+    expect(f.lengthSync(), size);
+  });
+
+  testWidgets('batch into a queue that runs two at a time; reorder; light theme', (tester) async {
+    final settings = AppSettings(downloadDir: downloads.path);
+    final q = await engine.addQueue('Night queue', 2); // created stopped
+    await pumpFalcon(tester, settings);
+    await tester.tap(find.byKey(const Key('tb-batch')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('batch-pattern')), '$testUrl/file?size=6000000&seed=[1-6]&rate=800000');
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pumpAndSettle();
+    expect(find.text('6 addresses'), findsOneWidget);
+    // choose the night queue
+    await tester.tap(find.text('Main queue').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Night queue').last);
+    await tester.pumpAndSettle();
+    await shot(tester, '05-batch');
+    await tester.tap(find.byKey(const Key('batch-add')));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(Key('side-queue-$q')));
+    await tester.pumpAndSettle();
+    expect(find.text('Queued'), findsNWidgets(6));
+    await tester.tap(find.byKey(const Key('tb-start-queue')));
+    await waitFor(tester, find.text('Downloading'));
+    await tester.pump(const Duration(seconds: 2));
+    expect(find.text('Downloading').evaluate().length, lessThanOrEqualTo(2));
+    await shot(tester, '06-queue-running');
+    // finished downloads leave the queue view; wait for all
+    await waitFor(tester, find.text('Nothing here yet'), timeout: const Duration(seconds: 180));
+
+    await tester.tap(find.byKey(const Key('side-all')));
+    await tester.tap(find.byKey(const Key('tb-settings')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Light'));
+    await tester.pumpAndSettle();
+    await shot(tester, '07-settings-light');
+    await tester.tap(find.byIcon(Icons.close_rounded).last);
+    await tester.pumpAndSettle();
+    await shot(tester, '08-main-light');
   });
 }
