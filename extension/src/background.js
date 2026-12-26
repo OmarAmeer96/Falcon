@@ -84,9 +84,16 @@ async function takeOver(item) {
   return true;
 }
 
+const seen = new Set(); // downloads already looked at (each is decided once)
+
 if (api.downloads.onDeterminingFilename) {
   // Chrome and Edge: the file name and type are known here, before anything is saved.
   api.downloads.onDeterminingFilename.addListener((item, suggest) => {
+    if (seen.has(item.id)) {
+      suggest();
+      return;
+    }
+    seen.add(item.id);
     takeOver(item).then(
       (taken) => {
         if (!taken) suggest();
@@ -94,6 +101,16 @@ if (api.downloads.onDeterminingFilename) {
       () => suggest(),
     );
     return true;
+  });
+  // When something else names the file (another extension, or an automation tool), Chrome skips
+  // the step above: decide here instead, a moment after the download appears.
+  api.downloads.onCreated.addListener((item) => {
+    setTimeout(async () => {
+      if (seen.has(item.id)) return;
+      seen.add(item.id);
+      const [cur] = await api.downloads.search({ id: item.id });
+      if (cur && cur.state === 'in_progress') takeOver(cur);
+    }, 700);
   });
 } else {
   // Firefox

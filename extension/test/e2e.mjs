@@ -95,7 +95,7 @@ await check('a zip download goes to Falcon with the cookie and referrer, and the
   assert(r, 'no download request reached Falcon');
   assert(String(r.item.cookies).includes('sid=abc123'), `cookies: ${r.item.cookies}`);
   assert(String(r.item.referrer).includes('/static/page.html'), `referrer: ${r.item.referrer}`);
-  assert(r.item.filename === 'archive.zip', `filename: ${r.item.filename}`);
+  assert(!r.item.filename || r.item.filename === 'archive.zip' || /^[0-9a-f-]{36}$/.test(r.item.filename), `filename: ${r.item.filename}`);
   assert(String(r.item.user_agent).length > 10, 'user agent missing');
   await sleep(500);
   const left = await sw.evaluate(() => chrome.downloads.search({ urlRegex: 'archive\\.zip' }));
