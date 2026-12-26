@@ -482,7 +482,7 @@ impl Engine {
     fn source_for(&self, url: &str, headers: &[(String, String)]) -> Result<Source> {
         let u = url::Url::parse(url).map_err(|e| Error::Invalid(format!("bad address: {e}")))?;
         match u.scheme() {
-            "http" | "https" => Ok(Source::Http(HttpSource { client: self.inner.client.clone(), url: url.to_string(), headers: header_map(headers) })),
+            "http" | "https" => Ok(Source::Http(HttpSource { client: self.inner.client.clone(), url: url.to_string(), headers: header_map(headers), auth: Default::default() })),
             "ftp" => Ok(Source::Ftp(crate::ftp::FtpSource { url: url.to_string(), connect_timeout: self.inner.cfg.connect_timeout })),
             s => Err(Error::Invalid(format!("unsupported protocol: {s}"))),
         }

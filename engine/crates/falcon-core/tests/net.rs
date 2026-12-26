@@ -28,3 +28,20 @@ async fn downloads_through_an_http_proxy() {
     engine.set_proxy(ProxyMode::Manual { http: Some(format!("{}", proxy.addr)), https: None, socks: None, bypass: vec!["*.origin.invalid".into()] });
     assert_eq!(engine.proxy_for("http://files.origin.invalid/x").await, None);
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn basic_login_from_saved_logins() {
+    let srv = TestServer::start().await.unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let engine = Engine::open(EngineConfig::default()).await.unwrap();
+    let url = srv.url("/file?size=2000000&seed=31&basic_user=omar&basic_pass=s%C3%A9same");
+    // no login saved yet: a clear message
+    let err = engine.probe(&url, &[]).await.unwrap_err().to_string();
+    assert!(err.contains("Settings > Logins"), "{err}");
+    falcon_core::creds::save("127.0.0.1", "omar", "sésame").unwrap();
+    let id = engine.add(AddRequest { url, dir: dir.path().into(), start: true, connections: Some(4), ..Default::default() }).await.unwrap();
+    assert_eq!(engine.wait(id).await.unwrap(), State::Completed, "{:?}", engine.progress(id).unwrap().error);
+    let p = engine.progress(id).unwrap();
+    assert_eq!(falcon_core::checksum::hash_file(Path::new(&p.file_path), HashAlgo::Sha256).unwrap(), expected_sha256(2000000, 31));
+    falcon_core::creds::remove("127.0.0.1").unwrap();
+}

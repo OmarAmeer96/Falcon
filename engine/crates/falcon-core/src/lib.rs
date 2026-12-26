@@ -3,6 +3,7 @@
 pub mod batch;
 pub mod categories;
 pub mod checksum;
+pub mod creds;
 pub mod engine;
 pub mod error;
 pub mod filename;

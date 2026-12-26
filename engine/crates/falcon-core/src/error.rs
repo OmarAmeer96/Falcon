@@ -30,6 +30,12 @@ pub enum Error {
     Encrypted,
     #[error("{0}")]
     NeedsFfmpeg(String),
+    /// The server asks for a login Falcon doesn't have.
+    #[error("{0} asks for a user name and password. Add a login for it in Settings > Logins, then resume.")]
+    NeedsLogin(String),
+    /// The server wants Windows sign-in (NTLM or Negotiate/Kerberos).
+    #[error("this site uses Windows sign-in ({0})")]
+    NeedsWindowsAuth(String),
 }
 
 impl Error {

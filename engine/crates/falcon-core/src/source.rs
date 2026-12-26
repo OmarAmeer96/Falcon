@@ -56,6 +56,31 @@ pub struct HttpSource {
     pub client: reqwest::Client,
     pub url: String,
     pub headers: HeaderMap,
+    /// Basic login learned from the first challenge, sent with every later request.
+    pub auth: std::sync::Arc<std::sync::Mutex<Option<HeaderValue>>>,
+}
+
+/// The schemes in WWW-Authenticate headers, lower case ("basic", "ntlm", "negotiate", "digest").
+pub fn auth_schemes(h: &HeaderMap) -> Vec<String> {
+    const KNOWN: [&str; 5] = ["basic", "ntlm", "negotiate", "digest", "kerberos"];
+    let mut out = Vec::new();
+    for v in h.get_all(reqwest::header::WWW_AUTHENTICATE) {
+        let Ok(s) = v.to_str() else { continue };
+        // one header can hold several challenges: "Negotiate, NTLM" or "Basic realm=\"x\", NTLM"
+        for part in s.split(',') {
+            let word = part.split_whitespace().next().unwrap_or("").to_ascii_lowercase();
+            if KNOWN.contains(&word.as_str()) && !out.contains(&word) {
+                out.push(word);
+            }
+        }
+    }
+    out
+}
+
+pub fn basic_header(user: &str, password: &str) -> HeaderValue {
+    use base64::Engine as _;
+    let token = base64::engine::general_purpose::STANDARD.encode(format!("{user}:{password}"));
+    HeaderValue::from_str(&format!("Basic {token}")).expect("ascii")
 }
 
 pub fn build_client(user_agent: &str, connect_timeout: Duration) -> reqwest::Client {
@@ -110,8 +135,37 @@ pub(crate) fn status_error(code: u16) -> Error {
 }
 
 impl HttpSource {
+    /// Sends a request built by `build`, answering a Basic login challenge with the saved login.
+    async fn send(&self, build: impl Fn() -> reqwest::RequestBuilder) -> Result<reqwest::Response> {
+        let with_auth = |rb: reqwest::RequestBuilder| match self.auth.lock().unwrap().clone() {
+            Some(a) => rb.header(reqwest::header::AUTHORIZATION, a),
+            None => rb,
+        };
+        let resp = with_auth(build()).send().await?;
+        if resp.status().as_u16() != 401 {
+            return Ok(resp);
+        }
+        let schemes = auth_schemes(resp.headers());
+        let host = resp.url().host_str().unwrap_or("").to_string();
+        drop(resp);
+        if schemes.iter().any(|s| s == "basic") {
+            if let Some(login) = crate::creds::find(&host) {
+                *self.auth.lock().unwrap() = Some(basic_header(&login.user, &login.password));
+                let again = with_auth(build()).send().await?;
+                if again.status().as_u16() != 401 {
+                    return Ok(again);
+                }
+            }
+            return Err(Error::NeedsLogin(host));
+        }
+        if schemes.iter().any(|s| s == "ntlm" || s == "negotiate" || s == "kerberos") {
+            return Err(Error::NeedsWindowsAuth(schemes.join(", ")));
+        }
+        Err(Error::NeedsLogin(host))
+    }
+
     pub async fn probe(&self) -> Result<RemoteInfo> {
-        let resp = self.client.get(&self.url).headers(self.headers.clone()).header(RANGE, "bytes=0-0").send().await?;
+        let resp = self.send(|| self.client.get(&self.url).headers(self.headers.clone()).header(RANGE, "bytes=0-0")).await?;
         let status = resp.status().as_u16();
         let final_url = resp.url().to_string();
         let h = resp.headers().clone();
@@ -136,20 +190,23 @@ impl HttpSource {
     /// Opens `[start, end)` (end `None` = to the end of the file).
     /// Returns the stream and whether the server sent the whole file instead of the range.
     pub async fn open(&self, start: u64, end: Option<u64>, v: &Validator, want_range: bool) -> Result<(ByteStream, bool)> {
-        let mut req = self.client.get(&self.url).headers(self.headers.clone());
-        if want_range {
-            let r = match end {
-                Some(e) => format!("bytes={}-{}", start, e.saturating_sub(1)),
-                None => format!("bytes={start}-"),
-            };
-            req = req.header(RANGE, r);
-            if let Some(et) = v.etag.as_ref().filter(|e| !e.starts_with("W/")) {
-                req = req.header(IF_RANGE, et);
-            } else if let Some(lm) = &v.last_modified {
-                req = req.header(IF_RANGE, lm);
+        let build = || {
+            let mut req = self.client.get(&self.url).headers(self.headers.clone());
+            if want_range {
+                let r = match end {
+                    Some(e) => format!("bytes={}-{}", start, e.saturating_sub(1)),
+                    None => format!("bytes={start}-"),
+                };
+                req = req.header(RANGE, r);
+                if let Some(et) = v.etag.as_ref().filter(|e| !e.starts_with("W/")) {
+                    req = req.header(IF_RANGE, et);
+                } else if let Some(lm) = &v.last_modified {
+                    req = req.header(IF_RANGE, lm);
+                }
             }
-        }
-        let resp = req.send().await?;
+            req
+        };
+        let resp = self.send(build).await?;
         let status = resp.status().as_u16();
         let h = resp.headers();
         let etag = hdr(h, ETAG);
@@ -207,6 +264,14 @@ impl Source {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn schemes() {
+        let mut h = HeaderMap::new();
+        h.append(reqwest::header::WWW_AUTHENTICATE, HeaderValue::from_static("Negotiate, NTLM"));
+        h.append(reqwest::header::WWW_AUTHENTICATE, HeaderValue::from_static("Basic realm=\"files, inc\""));
+        assert_eq!(auth_schemes(&h), vec!["negotiate", "ntlm", "basic"]);
+        assert_eq!(basic_header("u", "p").to_str().unwrap(), "Basic dTpw");
+    }
     #[test]
     fn content_range() {
         assert_eq!(parse_content_range("bytes 0-0/1234"), Some((0, 0, Some(1234))));

@@ -21,6 +21,7 @@
 //! | `max_conns` | Answer 503 when more than this many responses are in flight for the token |
 //! | `need_cookie` | Answer 403 unless the `Cookie` header contains this text (browser hand-off tests) |
 //! | `need_referer` | Answer 403 unless the `Referer` header starts with this text |
+//! | `basic_user`, `basic_pass` | Ask for this Basic login (401 until the request carries it) |
 //!
 //! Streaming video playlists (segments are `/file/...` addresses, so every option above works on them):
 //!
@@ -181,6 +182,7 @@ struct Params {
     name: Option<String>,
     need_cookie: Option<String>,
     need_referer: Option<String>,
+    basic: Option<(String, String)>,
     max_conns: Option<usize>,
 }
 
@@ -208,6 +210,7 @@ fn parse(q: Option<&str>) -> Params {
         name: m.get("name").cloned(),
         need_cookie: m.get("need_cookie").cloned(),
         need_referer: m.get("need_referer").cloned(),
+        basic: m.get("basic_user").cloned().map(|u| (u, m.get("basic_pass").cloned().unwrap_or_default())),
         max_conns: num("max_conns").map(|v| v as usize),
     }
 }
@@ -344,6 +347,16 @@ async fn handle(req: Request<hyper::body::Incoming>, stats: Arc<Stats>) -> Resul
         let ok = req.headers().get(hyper::header::COOKIE).and_then(|v| v.to_str().ok()).map(|v| v.contains(c.as_str())).unwrap_or(false);
         if !ok {
             return Ok(empty(StatusCode::FORBIDDEN));
+        }
+    }
+    if let Some((u, pw)) = &p.basic {
+        use base64::Engine as _;
+        let want = format!("Basic {}", base64::engine::general_purpose::STANDARD.encode(format!("{u}:{pw}")));
+        let ok = req.headers().get(hyper::header::AUTHORIZATION).and_then(|v| v.to_str().ok()) == Some(want.as_str());
+        if !ok {
+            let mut r = empty(StatusCode::UNAUTHORIZED);
+            r.headers_mut().insert(hyper::header::WWW_AUTHENTICATE, "Basic realm=\"Falcon test\"".parse().unwrap());
+            return Ok(r);
         }
     }
     if let Some(r) = &p.need_referer {
