@@ -1,0 +1,101 @@
+Inno Setup 6 Command-Line Compiler
+Copyright (C) 1997-2026 Jordan Russell. All rights reserved.
+Portions Copyright (C) 2000-2026 Martijn Laan. All rights reserved.
+Portions Copyright (C) 2001-2004 Alex Yackimoff. All rights reserved.
+https://www.innosetup.com
+
+Compiler engine version: Inno Setup 6.7.1
+Non-commercial use only
+
+Preprocessing
+   Reading file: C:\Program Files (x86)\Inno Setup 6\ISPPBuiltins.iss
+Parsing [Setup] section, line 12
+Parsing [Setup] section, line 13
+Parsing [Setup] section, line 14
+Parsing [Setup] section, line 15
+Parsing [Setup] section, line 16
+Parsing [Setup] section, line 17
+Parsing [Setup] section, line 18
+Parsing [Setup] section, line 19
+Parsing [Setup] section, line 20
+Parsing [Setup] section, line 21
+Parsing [Setup] section, line 22
+Parsing [Setup] section, line 23
+Parsing [Setup] section, line 24
+Parsing [Setup] section, line 25
+Parsing [Setup] section, line 26
+Parsing [Setup] section, line 27
+Parsing [Setup] section, line 28
+Parsing [Setup] section, line 29
+Parsing [Setup] section, line 30
+Parsing [Setup] section, line 31
+Creating output directory: D:\a\IDM-Plus\IDM-Plus\dist
+Reading file (WizardImageFile)
+Reading file (WizardSmallImageFile)
+Preparing Setup program executable
+   Verification successful
+   Updating icons (Setup.e32)
+   Updating version info (Setup.e32)
+Determining language code pages
+   Reading file: C:\Program Files (x86)\Inno Setup 6\Default.isl
+   Messages in script file
+Reading default messages from Default.isl
+Parsing [LangOptions], [Messages], and [CustomMessages] sections
+   Reading file: C:\Program Files (x86)\Inno Setup 6\Default.isl
+   Messages in script file
+Reading [Code] section
+Parsing [Tasks] section, line 34
+Parsing [Icons] section, line 41
+Parsing [Icons] section, line 42
+Parsing [Registry] section, line 49
+Parsing [Registry] section, line 50
+Parsing [UninstallDelete] section, line 57
+Parsing [Run] section, line 45
+Parsing [UninstallRun] section, line 54
+Parsing [Files] section, line 37
+Compiling [Code] section
+Creating setup files
+   Verification successful
+   Updating icons (Setup.exe)
+   Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\falcon.exe
+   Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\falcon_bridge.dll
+   Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\file_selector_windows_plugin.dll
+   Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\flutter_windows.dll
+   Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\irondash_engine_context_plugin.dll
+   Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\local_notifier_plugin.dll
+   Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\msvcp140.dll
+   Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\screen_retriever_windows_plugin.dll
+   Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\super_native_extensions.dll
+   Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\super_native_extensions_plugin.dll
+   Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\tray_manager_plugin.dll
+   Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\vcruntime140.dll
+   Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\vcruntime140_1.dll
+   Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\windows_taskbar_plugin.dll
+   Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\window_manager_plugin.dll
+   Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\data\app.so
+   Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\data\icudtl.dat
+   Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\data\flutter_assets\AssetManifest.bin
+   Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\data\flutter_assets\FontManifest.json
+   Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\data\flutter_assets\NativeAssetsManifest.json
+   Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\data\flutter_assets\NOTICES.Z
+   Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\data\flutter_assets\assets\tray.ico
+   Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\data\flutter_assets\assets\fonts\GeistMono.ttf
+   Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\data\flutter_assets\assets\fonts\ReadexPro.ttf
+   Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\data\flutter_assets\fonts\MaterialIcons-Regular.otf
+   Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\data\flutter_assets\packages\cupertino_icons\assets\CupertinoIcons.ttf
+   Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\data\flutter_assets\packages\material_ui\shaders\ink_sparkle.frag
+   Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\data\flutter_assets\shaders\ink_sparkle.frag
+   Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\data\flutter_assets\shaders\stretch_effect.frag
+   Compressing Setup program executable
+   Updating version info (Setup.exe)
+   Updating manifest (Setup.exe)
+
+
+Successful compile (12.625 sec). Resulting Setup program filename is:
+D:\a\IDM-Plus\IDM-Plus\dist\Falcon-0.2.0-setup.exe
+
+Name                     Length
+----                     ------
+Falcon-0.2.0-setup.exe 14323066
+
+

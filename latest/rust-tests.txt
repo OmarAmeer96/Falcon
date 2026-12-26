@@ -1,361 +1,334 @@
     Updating crates.io index
  Downloading crates ...
-  Downloaded base64 v0.23.1
-  Downloaded atomic-waker v1.1.2
-  Downloaded equivalent v1.0.3
-  Downloaded generic-array v0.14.7
-  Downloaded cpufeatures v0.2.17
-  Downloaded crypto-common v0.1.7
-  Downloaded fnv v1.0.7
-  Downloaded block-buffer v0.10.4
-  Downloaded http-body v1.1.0
-  Downloaded adler2 v2.0.1
-  Downloaded percent-encoding v2.3.2
-  Downloaded potential_utf v0.1.6
-  Downloaded futures-macro v0.3.34
-  Downloaded futures-task v0.3.34
-  Downloaded fastrand v2.5.0
-  Downloaded async-trait v0.1.92
-  Downloaded autocfg v1.5.2
-  Downloaded serde v1.0.230
-  Downloaded futures-core v0.3.34
-  Downloaded getrandom v0.2.17
-  Downloaded quote v1.0.47
-  Downloaded rand_pcg v0.10.3
   Downloaded bitflags v2.13.2
-  Downloaded chacha20 v0.10.2
-  Downloaded hashlink v0.9.1
-  Downloaded httparse v1.10.1
-  Downloaded litemap v0.8.3
-  Downloaded pin-project-internal v1.2.0
-  Downloaded ahash v0.8.17
-  Downloaded base64 v0.22.1
   Downloaded cfg-if v1.0.5
-  Downloaded form_urlencoded v1.2.3
-  Downloaded lazy-regex-proc_macros v3.6.2
-  Downloaded proc-macro2 v1.0.107
-  Downloaded bytes v1.12.2
-  Downloaded displaydoc v0.2.7
   Downloaded fallible-streaming-iterator v0.1.9
-  Downloaded find-msvc-tools v0.1.18
+  Downloaded atomic-waker v1.1.2
+  Downloaded block-buffer v0.10.4
+  Downloaded cpufeatures v0.2.17
+  Downloaded futures-task v0.3.34
+  Downloaded serde v1.0.230
   Downloaded futures-sink v0.3.34
-  Downloaded hex v0.4.3
-  Downloaded mio v1.2.6
-  Downloaded bumpalo v3.20.4
-  Downloaded crc32fast v1.5.6
-  Downloaded fallible-iterator v0.3.0
+  Downloaded cfg_aliases v0.2.2
+  Downloaded async-trait v0.1.92
   Downloaded futures-io v0.3.34
+  Downloaded rustc-hash v2.1.5
+  Downloaded equivalent v1.0.3
+  Downloaded hex v0.4.3
+  Downloaded fnv v1.0.7
+  Downloaded futures-core v0.3.34
+  Downloaded futures-macro v0.3.34
+  Downloaded generic-array v0.14.7
+  Downloaded itoa v1.0.19
+  Downloaded crypto-common v0.1.7
+  Downloaded sha1 v0.10.7
   Downloaded idna_adapter v1.2.2
+  Downloaded rand_pcg v0.10.3
   Downloaded lru-slab v0.1.3
-  Downloaded http-body-util v0.1.5
-  Downloaded log v0.4.35
-  Downloaded rand v0.10.5
-  Downloaded hyper-rustls v0.27.11
-  Downloaded hyper-util v0.1.22
+  Downloaded md-5 v0.10.6
+  Downloaded http-body v1.1.0
+  Downloaded potential_utf v0.1.6
+  Downloaded form_urlencoded v1.2.3
+  Downloaded httpdate v1.0.4
+  Downloaded lazy-regex-proc_macros v3.6.2
+  Downloaded fallible-iterator v0.3.0
+  Downloaded percent-encoding v2.3.2
+  Downloaded stable_deref_trait v1.2.1
+  Downloaded tokio-macros v2.7.2
+  Downloaded tower-service v0.3.3
+  Downloaded cpufeatures v0.3.2
+  Downloaded digest v0.10.7
+  Downloaded fastrand v2.5.0
   Downloaded lazy-regex v3.6.2
   Downloaded rand_core v0.10.1
-  Downloaded cfg_aliases v0.2.2
-  Downloaded hashbrown v0.14.5
-  Downloaded indexmap v2.15.0
-  Downloaded ipnet v2.12.3
-  Downloaded pin-project v1.2.0
-  Downloaded pin-project-lite v0.2.19
-  Downloaded pkg-config v0.3.34
-  Downloaded cc v1.16.0
-  Downloaded fs4 v0.13.1
-  Downloaded getrandom v0.4.4
-  Downloaded http v1.6.0
-  Downloaded icu_collections v2.4.0
-  Downloaded icu_provider v2.4.0
-  Downloaded itoa v1.0.19
-  Downloaded num-traits v0.2.19
-  Downloaded quinn-udp v0.5.16
-  Downloaded aho-corasick v1.1.5
-  Downloaded digest v0.10.7
-  Downloaded icu_locale_core v2.4.0
-  Downloaded icu_normalizer_data v2.4.0
-  Downloaded memchr v2.8.4
-  Downloaded miniz_oxide v0.9.1
-  Downloaded once_cell v1.21.4
-  Downloaded quinn v0.11.12
-  Downloaded cpufeatures v0.3.2
-  Downloaded flate2 v1.1.11
-  Downloaded reqwest v0.12.28
-  Downloaded idna v1.1.0
-  Downloaded quinn-proto v0.11.19
-  Downloaded regex v1.13.2
-  Downloaded h2 v0.4.21
-  Downloaded hyper v1.13.1
-  Downloaded icu_properties_data v2.4.0
-  Downloaded jiff-core v1.1.1
-  Downloaded futures-util v0.3.34
-  Downloaded icu_properties v2.4.0
-  Downloaded windows-link v0.2.1
-  Downloaded regex-syntax v0.8.12
-  Downloaded chrono v0.4.46
-  Downloaded hashbrown v0.17.2
-  Downloaded icu_normalizer v2.4.0
-  Downloaded libc v0.2.192
-  Downloaded jiff v1.1.1
-  Downloaded regex-automata v0.4.19
-  Downloaded sha1 v0.10.7
-  Downloaded untrusted v0.9.0
-  Downloaded httpdate v1.0.4
-  Downloaded try-lock v0.2.5
-  Downloaded serde_urlencoded v0.7.1
-  Downloaded tower-service v0.3.3
-  Downloaded tower-layer v0.3.3
-  Downloaded tokio-macros v2.7.2
+  Downloaded hyper-rustls v0.27.11
   Downloaded utf8_iter v1.1.0
-  Downloaded rustc-hash v2.1.5
-  Downloaded stable_deref_trait v1.2.1
-  Downloaded subtle v2.6.1
-  Downloaded sync_wrapper v1.0.3
-  Downloaded zerofrom-derive v0.1.8
+  Downloaded tower-layer v0.3.3
+  Downloaded serde_urlencoded v0.7.1
   Downloaded want v0.3.2
-  Downloaded windows-targets v0.52.6
-  Downloaded zerofrom v0.1.8
-  Downloaded windows-link v0.101.0
-  Downloaded yoke-derive v0.8.4
-  Downloaded tinystr v0.8.5
-  Downloaded tokio-rustls v0.26.6
-  Downloaded utf_types v1.0.0
+  Downloaded displaydoc v0.2.7
+  Downloaded hashlink v0.9.1
+  Downloaded quote v1.0.47
+  Downloaded http-body-util v0.1.5
+  Downloaded pin-project-internal v1.2.0
   Downloaded rustls-native-certs v0.8.5
-  Downloaded sha2 v0.10.9
+  Downloaded futures-channel v0.3.34
+  Downloaded httparse v1.10.1
+  Downloaded ipnet v2.12.3
+  Downloaded pin-project-lite v0.2.19
+  Downloaded quinn-udp v0.5.16
+  Downloaded rustls-pki-types v1.16.0
+  Downloaded sync_wrapper v1.0.3
+  Downloaded try-lock v0.2.5
+  Downloaded untrusted v0.9.0
+  Downloaded windows-link v0.2.1
+  Downloaded windows-link v0.101.0
+  Downloaded windows-targets v0.52.6
+  Downloaded yoke-derive v0.8.4
+  Downloaded zerofrom-derive v0.1.8
+  Downloaded base64 v0.23.1
+  Downloaded chacha20 v0.10.2
+  Downloaded find-msvc-tools v0.1.18
+  Downloaded fs4 v0.13.1
+  Downloaded getrandom v0.2.17
+  Downloaded getrandom v0.4.4
+  Downloaded icu_provider v2.4.0
+  Downloaded litemap v0.8.3
+  Downloaded log v0.4.35
+  Downloaded once_cell v1.21.4
+  Downloaded pin-project v1.2.0
+  Downloaded pkg-config v0.3.34
+  Downloaded ryu v1.0.23
   Downloaded shlex v2.0.1
-  Downloaded simd-adler32 v0.3.10
-  Downloaded slab v0.4.12
+  Downloaded socket2 v0.6.7
+  Downloaded subtle v2.6.1
   Downloaded thiserror v2.0.24
   Downloaded version_check v0.9.5
-  Downloaded writeable v0.6.4
-  Downloaded zerovec-derive v0.11.7
-  Downloaded zmij v1.0.23
-  Downloaded libsqlite3-sys v0.30.1
-  Downloaded tempfile v3.27.0
-  Downloaded futures-channel v0.3.34
-  Downloaded smallvec v1.16.7
-  Downloaded thiserror-impl v2.0.24
-  Downloaded schannel v0.1.31
-  Downloaded yoke v0.8.4
-  Downloaded synstructure v0.14.0
-  Downloaded tracing-core v0.1.37
-  Downloaded zeroize v1.9.2
-  Downloaded unicode-ident v1.0.27
-  Downloaded serde_core v1.0.230
-  Downloaded tinyvec v1.13.3
-  Downloaded tracing-attributes v0.1.32
-  Downloaded serde_derive v1.0.230
-  Downloaded roxmltree v0.20.0
-  Downloaded socket2 v0.6.7
-  Downloaded zopfli v0.8.4
-  Downloaded ryu v1.0.23
-  Downloaded tracing v0.1.45
-  Downloaded rustls-pki-types v1.16.0
+  Downloaded zerofrom v0.1.8
+  Downloaded ahash v0.8.17
+  Downloaded bytes v1.12.2
+  Downloaded icu_locale_core v2.4.0
+  Downloaded icu_normalizer_data v2.4.0
+  Downloaded proc-macro2 v1.0.107
+  Downloaded quinn v0.11.12
   Downloaded rustls-webpki v0.103.17
+  Downloaded base64 v0.22.1
+  Downloaded icu_collections v2.4.0
+  Downloaded indexmap v2.15.0
+  Downloaded http v1.6.0
+  Downloaded memchr v2.8.4
+  Downloaded mio v1.2.6
+  Downloaded rand v0.10.5
+  Downloaded jiff-core v1.1.1
+  Downloaded sha2 v0.10.9
+  Downloaded slab v0.4.12
+  Downloaded synstructure v0.14.0
+  Downloaded thiserror-impl v2.0.24
+  Downloaded utf_types v1.0.0
+  Downloaded aho-corasick v1.1.5
+  Downloaded hashbrown v0.17.2
+  Downloaded hyper-util v0.1.22
+  Downloaded rusqlite v0.32.1
+  Downloaded icu_properties v2.4.0
+  Downloaded idna v1.1.0
+  Downloaded regex v1.13.2
+  Downloaded reqwest v0.12.28
+  Downloaded cc v1.16.0
+  Downloaded futures-util v0.3.34
+  Downloaded h2 v0.4.21
+  Downloaded hashbrown v0.14.5
+  Downloaded zeroize v1.9.2
+  Downloaded hyper v1.13.1
+  Downloaded icu_properties_data v2.4.0
+  Downloaded tempfile v3.27.0
+  Downloaded zerovec-derive v0.11.7
+  Downloaded tinystr v0.8.5
+  Downloaded tokio-rustls v0.26.6
+  Downloaded tracing-attributes v0.1.32
+  Downloaded unicode-ident v1.0.27
+  Downloaded writeable v0.6.4
+  Downloaded zmij v1.0.23
+  Downloaded schannel v0.1.31
+  Downloaded smallvec v1.16.7
+  Downloaded quinn-proto v0.11.19
+  Downloaded serde_core v1.0.230
+  Downloaded serde_derive v1.0.230
+  Downloaded tracing-core v0.1.37
+  Downloaded yoke v0.8.4
+  Downloaded tinyvec v1.13.3
+  Downloaded regex-syntax v0.8.12
+  Downloaded rustls v0.23.49
+  Downloaded tracing v0.1.45
+  Downloaded zerotrie v0.2.5
   Downloaded url v2.5.9
   Downloaded tower v0.5.3
   Downloaded typenum v1.20.1
-  Downloaded zerotrie v0.2.5
-  Downloaded zip v2.6.1
-  Downloaded tokio-util v0.7.20
   Downloaded zerovec v0.11.9
   Downloaded suppaftp v13.1.0
-  Downloaded tower-http v0.6.11
   Downloaded serde_json v1.0.157
-  Downloaded rusqlite v0.32.1
-  Downloaded zlib-rs v0.6.10
+  Downloaded tokio-util v0.7.20
+  Downloaded tower-http v0.6.11
+  Downloaded icu_normalizer v2.4.0
+  Downloaded regex-automata v0.4.19
+  Downloaded jiff v1.1.1
+  Downloaded libc v0.2.192
   Downloaded vcpkg v0.2.15
   Downloaded syn v3.0.10
   Downloaded zerocopy v0.8.66
-  Downloaded md-5 v0.10.6
-  Downloaded rustls v0.23.49
   Downloaded windows_x86_64_msvc v0.52.6
-  Downloaded tokio v1.55.0
   Downloaded ring v0.17.14
+  Downloaded tokio v1.55.0
   Downloaded windows-sys v0.59.0
   Downloaded windows-sys v0.61.2
+  Downloaded libsqlite3-sys v0.30.1
    Compiling proc-macro2 v1.0.107
    Compiling quote v1.0.47
    Compiling unicode-ident v1.0.27
-   Compiling windows-link v0.2.1
-   Compiling windows-sys v0.61.2
-   Compiling syn v3.0.10
-   Compiling bytes v1.12.2
    Compiling cfg-if v1.0.5
+   Compiling stable_deref_trait v1.2.1
+   Compiling windows-link v0.2.1
+   Compiling version_check v0.9.5
+   Compiling syn v3.0.10
+   Compiling windows-sys v0.61.2
    Compiling pin-project-lite v0.2.19
-   Compiling socket2 v0.6.7
-   Compiling mio v1.2.6
+   Compiling bytes v1.12.2
    Compiling synstructure v0.14.0
+   Compiling futures-core v0.3.34
+   Compiling mio v1.2.6
+   Compiling socket2 v0.6.7
    Compiling windows-link v0.101.0
    Compiling itoa v1.0.19
-   Compiling version_check v0.9.5
-   Compiling stable_deref_trait v1.2.1
-   Compiling futures-core v0.3.34
-   Compiling find-msvc-tools v0.1.18
    Compiling shlex v2.0.1
    Compiling smallvec v1.16.7
+   Compiling find-msvc-tools v0.1.18
    Compiling cc v1.16.0
-   Compiling writeable v0.6.4
-   Compiling memchr v2.8.4
-   Compiling utf_types v1.0.0
    Compiling litemap v0.8.3
+   Compiling writeable v0.6.4
+   Compiling utf_types v1.0.0
    Compiling utf8_iter v1.1.0
-   Compiling generic-array v0.14.7
    Compiling http v1.6.0
-   Compiling tokio-macros v2.7.2
+   Compiling generic-array v0.14.7
+   Compiling icu_properties_data v2.4.0
    Compiling zerofrom-derive v0.1.8
-   Compiling tokio v1.55.0
-   Compiling zerofrom v0.1.8
    Compiling yoke-derive v0.8.4
    Compiling zerovec-derive v0.11.7
+   Compiling zerofrom v0.1.8
    Compiling yoke v0.8.4
    Compiling displaydoc v0.2.7
    Compiling zerovec v0.11.9
-   Compiling potential_utf v0.1.6
-   Compiling icu_normalizer_data v2.4.0
-   Compiling windows_x86_64_msvc v0.52.6
-   Compiling serde_core v1.0.230
-   Compiling icu_properties_data v2.4.0
-   Compiling slab v0.4.12
-   Compiling hashbrown v0.17.2
-   Compiling percent-encoding v2.3.2
-   Compiling equivalent v1.0.3
-   Compiling typenum v1.20.1
-   Compiling once_cell v1.21.4
-   Compiling indexmap v2.15.0
+   Compiling tokio-macros v2.7.2
    Compiling tinystr v0.8.5
    Compiling icu_locale_core v2.4.0
    Compiling zerotrie v0.2.5
-   Compiling icu_provider v2.4.0
+   Compiling potential_utf v0.1.6
+   Compiling icu_normalizer_data v2.4.0
+   Compiling slab v0.4.12
    Compiling icu_collections v2.4.0
+   Compiling icu_provider v2.4.0
+   Compiling percent-encoding v2.3.2
+   Compiling typenum v1.20.1
+   Compiling once_cell v1.21.4
    Compiling tracing-attributes v0.1.32
+   Compiling tokio v1.55.0
    Compiling futures-macro v0.3.34
    Compiling http-body v1.1.0
    Compiling httparse v1.10.1
-   Compiling serde v1.0.230
+   Compiling hashbrown v0.17.2
+   Compiling futures-task v0.3.34
+   Compiling equivalent v1.0.3
    Compiling tracing-core v0.1.37
    Compiling futures-sink v0.3.34
-   Compiling futures-task v0.3.34
-   Compiling futures-util v0.3.34
    Compiling tokio-util v0.7.20
    Compiling tracing v0.1.45
-   Compiling icu_properties v2.4.0
+   Compiling indexmap v2.15.0
    Compiling icu_normalizer v2.4.0
-   Compiling windows-targets v0.52.6
-   Compiling serde_derive v1.0.230
+   Compiling icu_properties v2.4.0
+   Compiling futures-util v0.3.34
    Compiling sync_wrapper v1.0.3
-   Compiling tower-service v0.3.3
-   Compiling zmij v1.0.23
-   Compiling libc v0.2.192
    Compiling fnv v1.0.7
-   Compiling atomic-waker v1.1.2
    Compiling try-lock v0.2.5
-   Compiling want v0.3.2
+   Compiling libc v0.2.192
+   Compiling atomic-waker v1.1.2
+   Compiling tower-service v0.3.3
    Compiling h2 v0.4.21
-   Compiling windows-sys v0.59.0
+   Compiling want v0.3.2
    Compiling idna_adapter v1.2.2
    Compiling block-buffer v0.10.4
    Compiling crypto-common v0.1.7
    Compiling form_urlencoded v1.2.3
    Compiling ring v0.17.14
    Compiling futures-channel v0.3.34
-   Compiling serde_json v1.0.157
    Compiling httpdate v1.0.4
    Compiling hyper v1.13.1
    Compiling digest v0.10.7
    Compiling idna v1.1.0
    Compiling ipnet v2.12.3
-   Compiling base64 v0.23.1
    Compiling zeroize v1.9.2
-   Compiling regex-syntax v0.8.12
-   Compiling rustls-pki-types v1.16.0
+   Compiling memchr v2.8.4
+   Compiling base64 v0.23.1
    Compiling hyper-util v0.1.22
+   Compiling rustls-pki-types v1.16.0
    Compiling url v2.5.9
    Compiling getrandom v0.2.17
-   Compiling cpufeatures v0.2.17
    Compiling zerocopy v0.8.66
+   Compiling serde_core v1.0.230
+   Compiling cpufeatures v0.2.17
    Compiling untrusted v0.9.0
    Compiling aho-corasick v1.1.5
    Compiling http-body-util v0.1.5
    Compiling ahash v0.8.17
-   Compiling crc32fast v1.5.6
    Compiling rustls v0.23.49
-   Compiling base64 v0.22.1
+   Compiling windows_x86_64_msvc v0.52.6
+   Compiling regex-syntax v0.8.12
    Compiling regex-automata v0.4.19
    Compiling rustls-webpki v0.103.17
    Compiling sha2 v0.10.9
-   Compiling subtle v2.6.1
-   Compiling autocfg v1.5.2
-   Compiling pkg-config v0.3.34
-   Compiling simd-adler32 v0.3.10
-   Compiling log v0.4.35
    Compiling vcpkg v0.2.15
    Compiling hex v0.4.3
-   Compiling num-traits v0.2.19
+   Compiling pkg-config v0.3.34
+   Compiling serde v1.0.230
+   Compiling subtle v2.6.1
    Compiling libsqlite3-sys v0.30.1
    Compiling regex v1.13.2
+   Compiling serde_derive v1.0.230
    Compiling bitflags v2.13.2
-   Compiling tower-layer v0.3.3
-   Compiling adler2 v2.0.1
    Compiling schannel v0.1.31
    Compiling thiserror v2.0.24
-   Compiling rustls-native-certs v0.8.5
-   Compiling miniz_oxide v0.9.1
+   Compiling tower-layer v0.3.3
+   Compiling zmij v1.0.23
    Compiling tower v0.5.3
+   Compiling rustls-native-certs v0.8.5
    Compiling lazy-regex-proc_macros v3.6.2
-   Compiling hashbrown v0.14.5
    Compiling tokio-rustls v0.26.6
+   Compiling windows-targets v0.52.6
+   Compiling hashbrown v0.14.5
    Compiling thiserror-impl v2.0.24
    Compiling pin-project-internal v1.2.0
-   Compiling jiff-core v1.1.1
+   Compiling serde_json v1.0.157
+   Compiling log v0.4.35
    Compiling ryu v1.0.23
+   Compiling jiff-core v1.1.1
    Compiling serde_urlencoded v0.7.1
-   Compiling jiff v1.1.1
    Compiling pin-project v1.2.0
    Compiling lazy-regex v3.6.2
-   Compiling hyper-rustls v0.27.11
+   Compiling jiff v1.1.1
    Compiling hashlink v0.9.1
+   Compiling windows-sys v0.59.0
+   Compiling hyper-rustls v0.27.11
    Compiling tower-http v0.6.11
-   Compiling flate2 v1.1.11
    Compiling async-trait v0.1.92
    Compiling fastrand v2.5.0
    Compiling getrandom v0.4.4
+   Compiling base64 v0.22.1
    Compiling fallible-iterator v0.3.0
    Compiling fallible-streaming-iterator v0.1.9
    Compiling rusqlite v0.32.1
    Compiling reqwest v0.12.28
    Compiling suppaftp v13.1.0
-   Compiling chrono v0.4.46
+   Compiling fs4 v0.13.1
    Compiling falcon-testserver v0.1.0 (D:\a\IDM-Plus\IDM-Plus\engine\crates\falcon-testserver)
    Compiling sha1 v0.10.7
    Compiling md-5 v0.10.6
-   Compiling fs4 v0.13.1
-   Compiling roxmltree v0.20.0
    Compiling tempfile v3.27.0
    Compiling falcon-core v0.1.0 (D:\a\IDM-Plus\IDM-Plus\engine\crates\falcon-core)
-   Compiling bumpalo v3.20.4
-   Compiling zip v2.6.1
-   Compiling zopfli v0.8.4
-   Compiling falcon-ipc v0.1.0 (D:\a\IDM-Plus\IDM-Plus\engine\crates\falcon-ipc)
-   Compiling falcon-host v0.1.0 (D:\a\IDM-Plus\IDM-Plus\engine\crates\falcon-host)
    Compiling falcon-cli v0.1.0 (D:\a\IDM-Plus\IDM-Plus\engine\crates\falcon-cli)
-    Finished `test` profile [unoptimized + debuginfo] target(s) in 9m 45s
-     Running unittests src\main.rs (target\debug\build\falcon-cli/4813e228793d71cd\out\falcon_cli-4813e228793d71cd.exe)
-     Running tests\kill_resume.rs (target\debug\build\falcon-cli/022861b91673d6d2\out\kill_resume-022861b91673d6d2.exe)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 10m 38s
+     Running unittests src\main.rs (target\debug\build\falcon-cli/9bd924c522b88b7c\out\falcon_cli-9bd924c522b88b7c.exe)
 
 running 0 tests
 
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
+     Running tests\kill_resume.rs (target\debug\build\falcon-cli/9aea17dc1e48e157\out\kill_resume-9aea17dc1e48e157.exe)
 
 running 1 test
 test kill_mid_download_then_resume_gives_matching_checksum ... ok
 
-test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 7.35s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 7.80s
 
-     Running unittests src\lib.rs (target\debug\build\falcon-core/82bf9966279f2c7c\out\falcon_core-82bf9966279f2c7c.exe)
+     Running unittests src\lib.rs (target\debug\build\falcon-core/1470904fd3e34369\out\falcon_core-1470904fd3e34369.exe)
 
-running 34 tests
+running 18 tests
 test batch::tests::letters_and_products ... ok
 test batch::tests::limits_and_wildcard ... ok
 test batch::tests::non_ranges_are_literal ... ok
@@ -366,34 +339,18 @@ test filename::tests::rfc5987_arabic ... ok
 test filename::tests::sanitize_windows ... ok
 test filename::tests::truncate_keeps_extension_and_utf8 ... ok
 test filename::tests::url_fallback_decodes ... ok
-test grabber::tests::links_and_rewrite ... ok
-test grabber::tests::robots_rules ... ok
 test import_export::tests::ef2_roundtrip ... ok
 test import_export::tests::json_roundtrip ... ok
 test import_export::tests::plain_lists ... ok
-test creds::tests::save_find_parent_domain_remove ... ok
 test limiter::tests::quota_blocks_until_next_window ... ok
 test links::tests::finds_links ... ok
-test media::tests::dash_refuses_drm_and_live ... ok
-test media::tests::dash_template_and_timeline ... ok
-test media::tests::hls_master_variants_best_first ... ok
-test media::tests::hls_media_segments_and_refusals ... ok
-test net::tests::lists_and_bypass ... ok
-test net::tests::manual_modes ... ok
-test scan::tests::args ... ok
-test schedule::tests::daily_start_on_allowed_days_within_grace ... ok
-test schedule::tests::once_and_midnight ... ok
-test schedule::tests::sync_interval ... ok
 test source::tests::content_range ... ok
-test source::tests::schemes ... ok
 test source::tests::validator ... ok
-test update::tests::versions ... ok
-test zip_remote::tests::zip_slip_is_refused ... ok
-     Running tests\engine.rs (target\debug\build\falcon-core/c06edab461fe125e\out\engine-c06edab461fe125e.exe)
 test limiter::tests::rate_limiter_paces ... ok
 
-test result: ok. 34 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.53s
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.51s
 
+     Running tests\engine.rs (target\debug\build\falcon-core/2a942621bf27cd31\out\engine-2a942621bf27cd31.exe)
 
 running 12 tests
 test arabic_filename_and_long_folder_names ... ok
@@ -406,49 +363,21 @@ test no_range_support_falls_back_to_one_connection ... ok
 test fixed_connections_open_all_at_once ... ok
 test pause_reopen_and_resume_without_restarting ... ok
 test survives_repeated_connection_drops ... ok
-test unknown_length_stream_downloads ... ok
 test progress_events_are_batched_at_most_five_per_second ... ok
+test unknown_length_stream_downloads ... ok
 
-test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.97s
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.24s
 
-     Running tests\ftp.rs (target\debug\build\falcon-core/838dc8896fbc720a\out\ftp-838dc8896fbc720a.exe)
+     Running tests\ftp.rs (target\debug\build\falcon-core/3692371bc4e48488\out\ftp-3692371bc4e48488.exe)
 
 running 3 tests
 test ftp_drops_are_retried_with_rest ... ok
 test ftp_segmented_download ... ok
 test ftp_pause_and_resume ... ok
 
-test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.62s
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.63s
 
-     Running tests\grabber.rs (target\debug\build\falcon-core/6d420ef1a5a7cfa6\out\grabber-6d420ef1a5a7cfa6.exe)
-
-running 2 tests
-test grabs_files_to_the_chosen_depth_and_respects_robots ... ok
-test grabber_project_adds_downloads_once ... ok
-
-test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
-
-     Running tests\media.rs (target\debug\build\falcon-core/6c963b859f4fd43c\out\media-6c963b859f4fd43c.exe)
-
-running 5 tests
-test dash_video_and_audio_without_ffmpeg_waits_for_it ... ok
-test hls_variant_downloads_in_order_with_drops ... ok
-test real_hls_is_joined_into_mp4_by_ffmpeg ... ok
-test refuses_encrypted_and_live_hls ... ok
-test hls_pause_and_resume_keeps_appended_segments ... ok
-
-test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.01s
-
-     Running tests\net.rs (target\debug\build\falcon-core/26c13033578faa8b\out\net-26c13033578faa8b.exe)
-
-running 3 tests
-test basic_login_from_saved_logins ... ok
-test downloads_through_an_http_proxy ... ok
-test windows_sign_in ... ok
-
-test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.25s
-
-     Running tests\queues.rs (target\debug\build\falcon-core/31ff42ec38bef4a2\out\queues-31ff42ec38bef4a2.exe)
+     Running tests\queues.rs (target\debug\build\falcon-core/cc28ea59205d36fa\out\queues-cc28ea59205d36fa.exe)
 
 running 8 tests
 test batch_adds_without_probing_then_learns_the_file ... ok
@@ -460,80 +389,21 @@ test stop_events_for_notifications ... ok
 test upgrades_a_version_one_database ... ok
 test queue_runs_at_most_its_limit_in_order ... ok
 
-test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.82s
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.91s
 
-     Running tests\scan.rs (target\debug\build\falcon-core/3c74fcafc3665f87\out\scan-3c74fcafc3665f87.exe)
-
-running 1 test
-test defender_scans_a_clean_download ... ok
-
-test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.30s
-
-     Running tests\schedule.rs (target\debug\build\falcon-core/0adc1d7db49d0e8b\out\schedule-0adc1d7db49d0e8b.exe)
-
-running 2 tests
-test periodic_sync_redownloads_changed_files_in_place ... ok
-test schedule_starts_stops_and_reports_finished ... ok
-
-test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.51s
-
-     Running tests\update.rs (target\debug\build\falcon-core/7a25efe4654e36fc\out\update-7a25efe4654e36fc.exe)
-
-running 2 tests
-test checksum_list_is_used_without_a_digest ... ok
-test private_repo_needs_the_token_and_checksum_is_checked ... ok
-
-test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
-
-     Running tests\zip.rs (target\debug\build\falcon-core/14fc9dc9f43ac8ca\out\zip-14fc9dc9f43ac8ca.exe)
-
-running 1 test
-test list_and_extract_chosen_files ... ok
-
-test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.76s
-
-     Running unittests src\main.rs (target\debug\build\falcon-host/c5fe9b23e05b2b9a\out\falcon_host-c5fe9b23e05b2b9a.exe)
+     Running unittests src\lib.rs (target\debug\build\falcon-testserver/e5ec6069e39bbf3e\out\falcon_testserver-e5ec6069e39bbf3e.exe)
 
 running 0 tests
 
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
-     Running tests\host.rs (target\debug\build\falcon-host/4f28d48c1512343a\out\host-4f28d48c1512343a.exe)
-
-running 2 tests
-test ping_without_falcon_says_not_running ... ok
-test host_forwards_messages_to_falcon ... ok
-
-test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.11s
-
-     Running unittests src\lib.rs (target\debug\build\falcon-ipc/3c1c5fdf93561317\out\falcon_ipc-3c1c5fdf93561317.exe)
-
-running 3 tests
-test tests::framing_roundtrip ... ok
-test tests::request_json ... ok
-test tests::serve_and_send ... ok
-
-test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.11s
-
-     Running unittests src\lib.rs (target\debug\build\falcon-testserver/0b132673c87dc544\out\falcon_testserver-0b132673c87dc544.exe)
-
-running 0 tests
-
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
-
-     Running unittests src\main.rs (target\debug\build\falcon-testserver/58f790187af4cbf2\out\falcon_testserver-58f790187af4cbf2.exe)
+     Running unittests src\main.rs (target\debug\build\falcon-testserver/e1be7ebebe367f42\out\falcon_testserver-e1be7ebebe367f42.exe)
 
 running 0 tests
 
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
    Doc-tests falcon_core
-
-running 0 tests
-
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
-
-   Doc-tests falcon_ipc
 
 running 0 tests
 
