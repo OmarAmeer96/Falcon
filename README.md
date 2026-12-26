@@ -1,6 +1,6 @@
 # Falcon
 
-Falcon is a Windows 10/11 download manager with its own name, icon and design, built with a Rust engine and a Flutter Windows UI. "IDM-Plus" is only the repo name.
+Falcon is a Windows 10/11 download manager with its own name, icon and design, built with a Rust engine and a Flutter Windows UI.
 
 - Plan: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
 - Feature parity: [docs/PARITY.md](docs/PARITY.md)
@@ -12,7 +12,7 @@ pre-releases.
 
 ## Updates while the repo is private
 Falcon reads new versions from this repository's releases. Until it's public, paste a fine-grained GitHub token
-with read-only "Contents" access to IDM-Plus in Settings → Updates (kept in Windows Credential Manager).
+with read-only "Contents" access to the Falcon repository in Settings → Updates (kept in Windows Credential Manager).
 
 ## Browser extension
 `extension/` holds one MV3 source for Chrome, Edge and Firefox. `cd extension && node build.mjs` writes

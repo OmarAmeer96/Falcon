@@ -78,6 +78,13 @@ async fn main() {
     let mut input = stdin().lock();
     let mut output = stdout().lock();
     while let Ok(Some(msg)) = native::read_message(&mut input) {
+        // The browser (in front, in use) started this helper, so Windows lets it pass the right to come
+        // to the front on to Falcon: the download window then opens in front, with the keyboard.
+        #[cfg(windows)]
+        unsafe {
+            use windows_sys::Win32::UI::WindowsAndMessaging::{AllowSetForegroundWindow, ASFW_ANY};
+            AllowSetForegroundWindow(ASFW_ANY);
+        }
         let reply = match serde_json::from_slice::<Request>(&msg) {
             Ok(req) => forward(&endpoint, &req).await,
             Err(e) => Reply::err(format!("bad message: {e}")),

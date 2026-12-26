@@ -12,9 +12,10 @@ import '../format.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'zip_dialog.dart';
+import '../popup.dart';
 
 /// "New download": paste an address, Falcon checks the file, then download now or add to a queue.
-Future<void> showNewDownloadDialog(BuildContext context, WidgetRef ref, {String? initialUrl}) => showDialog<void>(
+Future<void> showNewDownloadDialog(BuildContext context, WidgetRef ref, {String? initialUrl}) => showFalconDialog<void>(
   context: context,
   builder: (_) => NewDownloadDialog(initialUrl: initialUrl),
 );
@@ -22,7 +23,7 @@ Future<void> showNewDownloadDialog(BuildContext context, WidgetRef ref, {String?
 /// The same dialog for a download handed over by the browser, with the browser's cookies,
 /// referrer and user agent (so links that need a signed-in session work).
 Future<void> showBrowserDownloadDialog(BuildContext context, {required String url, String? fileName, String? referer, String? cookie, String? userAgent}) =>
-    showDialog<void>(
+    showFalconDialog<void>(
       context: context,
       builder: (_) => NewDownloadDialog(initialUrl: url, suggestedName: fileName, referer: referer, cookie: cookie, userAgent: userAgent),
     );
@@ -224,8 +225,7 @@ class _NewDownloadDialogState extends ConsumerState<NewDownloadDialog> {
       ),
     );
 
-    return Dialog(
-      insetPadding: const EdgeInsets.all(24),
+    return FalconDialogShell(
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 580),
         child: Column(

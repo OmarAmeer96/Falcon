@@ -8,6 +8,7 @@ import '../../settings/app_settings.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'dialog_frame.dart';
+import '../popup.dart';
 
 /// A link from the browser's "Download all links".
 class PageLink {
@@ -30,7 +31,7 @@ class PageLink {
 }
 
 Future<void> showLinksDialog(BuildContext context, {required List<PageLink> links, String? page}) =>
-    showDialog<void>(context: context, builder: (_) => LinksDialog(links: links, page: page));
+    showFalconDialog<void>(context: context, builder: (_) => LinksDialog(links: links, page: page));
 
 class LinksDialog extends ConsumerStatefulWidget {
   const LinksDialog({super.key, required this.links, this.page});

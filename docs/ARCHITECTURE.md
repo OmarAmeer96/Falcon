@@ -1,6 +1,6 @@
 # Architecture (approved by Omar on 2026-12-25)
 
-App name: **Falcon** (chosen by Omar on 2026-12-25). "IDM-Plus" is only the repo name.
+App name: **Falcon** (chosen by Omar on 2026-12-25). The repository was called IDM-Plus until 2026-12-26 and is now Falcon.
 Windows 10/11 first. The engine is portable Rust; only a thin `platform` layer is Windows-specific.
 Running cost is zero: no server, no telemetry, no accounts.
 
@@ -98,5 +98,5 @@ Real numbers are reported at every milestone in PROGRESS.md and the pre-release 
 
 A private repo can't serve updates without a credential, and baking a token into the app would let anyone who has the exe read the whole repo. Proposed free method:
 
-- **Now**: in Settings, you paste a **fine-grained GitHub token, read-only, for IDM-Plus only**. It's stored in Windows Credential Manager, never in the build. The app checks the latest pre-release via the GitHub API, downloads the installer, checks its SHA-256 and an Ed25519 signature (key kept as an Actions secret), then runs it silently.
+- **Now**: in Settings, you paste a **fine-grained GitHub token, read-only, for the Falcon repository only**. It's stored in Windows Credential Manager, never in the build. The app checks the latest pre-release via the GitHub API, downloads the installer, checks its SHA-256 and an Ed25519 signature (key kept as an Actions secret), then runs it silently.
 - **Later, if you want updates for other people**: a separate public "releases only" repo with no source code, so no token is needed. That is publishing, so only on your OK.

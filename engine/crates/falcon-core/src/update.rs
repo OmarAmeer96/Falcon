@@ -11,7 +11,7 @@ use sha2::Digest;
 use std::path::{Path, PathBuf};
 use tokio::io::AsyncWriteExt;
 
-pub const DEFAULT_REPO: &str = "OmarAmeer96/IDM-Plus";
+pub const DEFAULT_REPO: &str = "OmarAmeer96/Falcon";
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct UpdateSource {

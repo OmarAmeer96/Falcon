@@ -15,9 +15,11 @@ import '../engine/advanced_api.dart';
 import '../engine/engine_api.dart';
 import '../engine/providers.dart';
 import '../l10n/gen/app_localizations.dart';
+import '../rust/api/window.dart' as win;
 import '../settings/app_settings.dart';
 import '../ui/dialogs/new_download_dialog.dart';
 import '../ui/dialogs/scheduler_dialog.dart';
+import '../ui/popup.dart';
 import '../ui/settings_page.dart' show installUpdateHook, showSettings;
 
 /// Used to open dialogs from the tray, notifications and the clipboard watcher.
@@ -32,6 +34,11 @@ class Desktop with TrayListener, WindowListener {
 
   bool _inTray = false;
   bool _minimized = false;
+  bool _popup = false;
+  bool _showAfterPopup = false;
+  bool _maximizeOnShow = false;
+  bool _quitting = false;
+  Future<void> _popupQueue = Future.value();
   StreamSubscription<List<DownloadItem>>? _taskbarSub;
   StreamSubscription<StopInfo>? _eventsSub;
   StreamSubscription<String>? _clipSub;
@@ -49,6 +56,11 @@ class Desktop with TrayListener, WindowListener {
     final urls = <String>[];
     String? dir, name;
     var silent = false;
+    if (args.any((a) => a.trim() == '--quit')) {
+      // `falcon.exe --quit`: the same as Quit in the tray menu
+      await quit();
+      return;
+    }
     for (var i = 0; i < args.length; i++) {
       final a = args[i].trim();
       if (a == '--silent' || a == '/s') {
@@ -64,8 +76,7 @@ class Desktop with TrayListener, WindowListener {
     if (urls.isEmpty) return;
     final s = container.read(settingsProvider);
     if (urls.length == 1 && !silent) {
-      await showWindow();
-      _openNewDownload(urls.single);
+      unawaited(_openNewDownload(urls.single));
       return;
     }
     for (final u in urls) {
@@ -129,7 +140,7 @@ class Desktop with TrayListener, WindowListener {
       _startTaskbar();
     }
     _watchInbox();
-    BrowserBridge(container, engine, context: () => navigatorKey.currentContext, show: showWindow).start();
+    BrowserBridge(container, engine, context: () => navigatorKey.currentContext, show: showWindow, present: present).start();
     _startAdvanced();
     await handleArgs(args);
   }
@@ -215,8 +226,15 @@ class Desktop with TrayListener, WindowListener {
         s.startWithWindows ? await launchAtStartup.enable() : await launchAtStartup.disable();
       } catch (_) {}
     }
+    if (old == null || old.theme != s.theme) {
+      // the tray menu is a Windows menu: tell Windows which theme Falcon uses
+      try {
+        win.setMenuTheme(mode: switch (s.theme) { 'light' => 2, 'system' => 0, _ => 1 });
+      } catch (_) {}
+    }
     if (old == null || old.clipboardWatch != s.clipboardWatch) {
-      await _clipSub?.cancel();
+      // a Rust stream's cancel can wait for its next event, so don't wait for it
+      unawaited(_clipSub?.cancel());
       _clipSub = null;
       if (s.clipboardWatch) {
         _clipSub = engine.clipboardLinks().listen(_onClipboardLink);
@@ -224,7 +242,7 @@ class Desktop with TrayListener, WindowListener {
         await engine.stopClipboard();
       }
     }
-    if (old == null || old.locale != s.locale || old.speedLimitOn != s.speedLimitOn) await _buildTrayMenu();
+    if (old == null || old.locale != s.locale || old.speedLimitOn != s.speedLimitOn || old.theme != s.theme) await _buildTrayMenu();
   }
 
   // ------------------------------------------------------------------ tray
@@ -260,8 +278,7 @@ class Desktop with TrayListener, WindowListener {
       case 'show':
         await showWindow();
       case 'new':
-        await showWindow();
-        _openNewDownload(null);
+        await _openNewDownload(null);
       case 'pause_all':
         for (final d in (await engine.list()).where((d) => d.isActive || d.state == 'queued')) {
           await engine.pause(d.id);
@@ -281,10 +298,111 @@ class Desktop with TrayListener, WindowListener {
 
   /// Back from the tray: show the window and resume UI updates.
   Future<void> showWindow() async {
+    if (_popup) {
+      // the window is showing a popup right now: open the main window when it closes
+      _showAfterPopup = true;
+      return;
+    }
     await windowManager.show();
     if (await windowManager.isMinimized()) await windowManager.restore();
+    if (_maximizeOnShow) {
+      _maximizeOnShow = false;
+      await windowManager.maximize();
+    }
     await windowManager.focus();
     _leaveTray();
+  }
+
+  // ----------------------------------------------------------------- popup
+
+  /// Opens a dialog for something that came from outside (the browser, the tray, a notification, the
+  /// command line). With the main window open it opens there; with Falcon in the tray or minimized,
+  /// the window turns into a small popup that shows only that dialog, and goes back to the tray after.
+  /// One at a time: a second request waits until the first dialog closes.
+  Future<void> present(Future<void> Function(BuildContext ctx) open) {
+    final run = _popupQueue.then((_) => _present(open));
+    _popupQueue = run.catchError((_) {});
+    return run;
+  }
+
+  Future<void> _present(Future<void> Function(BuildContext ctx) open) async {
+    final mainOpen = !_inTray && !_minimized && await windowManager.isVisible();
+    if (mainOpen) {
+      await showWindow();
+      final ctx = navigatorKey.currentContext;
+      if (ctx != null && ctx.mounted) await open(ctx);
+      return;
+    }
+    final ctx = navigatorKey.currentContext;
+    if (ctx == null || !ctx.mounted) return;
+    final wasMinimized = _minimized;
+    final wasMaximized = await windowManager.isMaximized();
+    final bounds = await windowManager.getBounds();
+    _popup = true;
+    final area = win.popupWorkArea();
+    popupMaxSize = area.length == 2 ? Size(area[0], area[1]) : const Size(1000, 900);
+    popupSize.value = null;
+    popupMode.value = true; // the main content goes offstage; dialogs fill the window
+    var placed = false;
+    void follow() {
+      final s = popupSize.value;
+      if (placed && s != null) win.popupPlace(width: s.width, height: s.height, centerOnCursor: false, offscreen: false);
+    }
+
+    popupSize.addListener(follow);
+    try {
+      await windowManager.setResizable(false);
+      await windowManager.setMaximizable(false);
+      await windowManager.setMinimizable(false);
+      // measure out of sight at full size, then place it where the mouse is
+      win.popupPlace(width: popupMaxSize.width, height: popupMaxSize.height, centerOnCursor: false, offscreen: true);
+      await windowManager.show(inactive: true);
+      final c2 = navigatorKey.currentContext;
+      if (c2 == null || !c2.mounted) return;
+      final done = open(c2);
+      final size = await _firstPopupSize();
+      win.popupPlace(width: size.width, height: size.height, centerOnCursor: true, offscreen: false);
+      placed = true;
+      await windowManager.setAlwaysOnTop(true);
+      win.bringToFront();
+      await windowManager.focus();
+      // moving to a monitor with another scale makes Windows resize the window: size it again
+      Timer(const Duration(milliseconds: 200), follow);
+      await done;
+    } finally {
+      popupSize.removeListener(follow);
+      await windowManager.setAlwaysOnTop(false);
+      await windowManager.hide();
+      popupMode.value = false;
+      await windowManager.setResizable(true);
+      await windowManager.setMaximizable(true);
+      await windowManager.setMinimizable(true);
+      await windowManager.setBounds(bounds);
+      _popup = false;
+      if (wasMaximized) _maximizeOnShow = true;
+      if (_showAfterPopup) {
+        _showAfterPopup = false;
+        await showWindow();
+      } else if (wasMinimized) {
+        await windowManager.minimize();
+      }
+    }
+  }
+
+  Future<Size> _firstPopupSize() async {
+    if (popupSize.value != null) return popupSize.value!;
+    final c = Completer<Size>();
+    void got() {
+      final s = popupSize.value;
+      if (s != null && !c.isCompleted) c.complete(s);
+    }
+
+    popupSize.addListener(got);
+    try {
+      return await c.future.timeout(const Duration(milliseconds: 1500), onTimeout: () => const Size(600, 640));
+    } finally {
+      popupSize.removeListener(got);
+    }
   }
 
   void _leaveTray() {
@@ -302,18 +420,40 @@ class Desktop with TrayListener, WindowListener {
     await _stopTaskbar();
   }
 
+  /// Quit (tray menu, `--quit`, closing the window with "close to tray" off, or after an update):
+  /// running downloads are paused and saved, so they continue where they stopped, then the process ends.
   Future<void> quit() async {
-    await _stopTaskbar();
-    await _clipSub?.cancel();
-    await _eventsSub?.cancel();
-    await engine.shutdown();
-    await trayManager.destroy();
-    await windowManager.setPreventClose(false);
-    await windowManager.destroy();
+    if (_quitting) return;
+    _quitting = true;
+    // whatever below gets stuck, Falcon still ends
+    Timer(const Duration(seconds: 10), () => exit(0));
+    // Rust streams' cancels can wait for their next event (that kept Quit from closing Falcon), so
+    // they're not awaited
+    unawaited(_clipSub?.cancel());
+    unawaited(_eventsSub?.cancel());
+    try {
+      await _stopTaskbar().timeout(const Duration(seconds: 2));
+    } catch (_) {}
+    try {
+      await engine.shutdown().timeout(const Duration(seconds: 6));
+    } catch (_) {}
+    try {
+      await trayManager.destroy();
+    } catch (_) {}
+    try {
+      await windowManager.setPreventClose(false);
+      await windowManager.destroy();
+    } catch (_) {}
+    exit(0);
   }
 
   @override
   void onWindowClose() async {
+    if (_popup) {
+      // the popup's own close button: the same as Cancel
+      navigatorKey.currentState?.maybePop();
+      return;
+    }
     if (container.read(settingsProvider).minimizeToTray) {
       await hideToTray();
     } else {
@@ -323,13 +463,18 @@ class Desktop with TrayListener, WindowListener {
 
   // A second Falcon start, or Windows itself, may show the window directly.
   @override
-  void onWindowFocus() => _leaveTray();
+  void onWindowFocus() {
+    if (!_popup) _leaveTray();
+  }
 
   @override
-  void onWindowMinimize() => _minimized = true;
+  void onWindowMinimize() {
+    if (!_popup) _minimized = true;
+  }
 
   @override
   void onWindowRestore() {
+    if (_popup) return;
     _minimized = false;
     _leaveTray();
   }
@@ -352,7 +497,7 @@ class Desktop with TrayListener, WindowListener {
   }
 
   Future<void> _stopTaskbar() async {
-    await _taskbarSub?.cancel();
+    unawaited(_taskbarSub?.cancel());
     _taskbarSub = null;
     _active.clear();
     _lastPct = -1;
@@ -412,7 +557,7 @@ class Desktop with TrayListener, WindowListener {
     if (known) return;
     final visible = !_inTray && !_minimized && await windowManager.isFocused();
     if (visible) {
-      _openNewDownload(url);
+      unawaited(_openNewDownload(url));
     } else {
       final name = Uri.tryParse(url)?.pathSegments.where((p) => p.isNotEmpty).lastOrNull ?? url;
       final n = LocalNotification(
@@ -420,10 +565,7 @@ class Desktop with TrayListener, WindowListener {
         body: Uri.decodeComponent(name),
         actions: [LocalNotificationAction(text: l.downloadEllipsis)],
       );
-      Future<void> open() async {
-        await showWindow();
-        _openNewDownload(url);
-      }
+      Future<void> open() => _openNewDownload(url);
 
       n.onClick = open;
       n.onClickAction = (_) => open();
@@ -431,12 +573,5 @@ class Desktop with TrayListener, WindowListener {
     }
   }
 
-  void _openNewDownload(String? url) {
-    final ctx = navigatorKey.currentContext;
-    if (ctx == null) return;
-    showDialog<void>(
-      context: ctx,
-      builder: (_) => NewDownloadDialog(initialUrl: url),
-    );
-  }
+  Future<void> _openNewDownload(String? url) => present((ctx) => showFalconDialog<void>(context: ctx, builder: (_) => NewDownloadDialog(initialUrl: url)));
 }

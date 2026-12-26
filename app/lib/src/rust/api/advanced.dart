@@ -7,7 +7,7 @@ import '../frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `engine`, `forward`, `http`, `rt`, `update_source`
+// These functions are ignored because they are not marked as `pub`: `engine`, `forward`, `http`, `install_update_inner`, `rt`, `update_source`
 
 /// JSON list of schedules.
 Future<String> listSchedules() =>

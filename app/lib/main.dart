@@ -12,6 +12,7 @@ import 'src/engine/rust_engine.dart';
 import 'src/l10n/gen/app_localizations.dart';
 import 'src/rust/frb_generated.dart';
 import 'src/settings/app_settings.dart';
+import 'src/ui/popup.dart';
 import 'src/ui/shell.dart';
 import 'src/ui/theme.dart';
 
@@ -89,7 +90,13 @@ class FalconApp extends ConsumerWidget {
         GlobalWidgetsLocalizations.delegate,
         GlobalCupertinoLocalizations.delegate,
       ],
-      home: const MainWindow(),
+      // in popup mode (a download from the browser while Falcon is in the tray) the window shows only
+      // that dialog; the main content waits offstage
+      home: ValueListenableBuilder<bool>(
+        valueListenable: popupMode,
+        builder: (_, popup, child) => Offstage(offstage: popup, child: TickerMode(enabled: !popup, child: child!)),
+        child: const MainWindow(),
+      ),
     );
   }
 }

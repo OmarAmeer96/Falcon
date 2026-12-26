@@ -5,6 +5,8 @@ import 'package:falcon/src/browser/browser_bridge.dart';
 import 'package:falcon/src/desktop/desktop.dart' show navigatorKey;
 import 'package:falcon/src/engine/engine_api.dart';
 import 'package:falcon/src/settings/app_settings.dart';
+import 'package:falcon/src/ui/popup.dart';
+import 'package:falcon/src/ui/shell.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -153,5 +155,45 @@ void main() {
     expect(cfg['skipSites'], ['intranet.local', 'bank.example']);
     expect(cfg['videoButton'], isFalse);
     expect((cfg['types'] as List).contains('zip'), isTrue);
+  });
+
+  testWidgets('popup mode: the browser dialog fills a small window on its own and reports its size', (tester) async {
+    // what Falcon does when it's in the tray: the window shows only the dialog, not the main window
+    final fake = await pumpApp(tester);
+    final container = ProviderScope.containerOf(tester.element(find.byType(FalconApp)));
+    popupMaxSize = const Size(1200, 900);
+    popupSize.value = null;
+    popupMode.value = true;
+    addTearDown(() => popupMode.value = false);
+    await tester.pump();
+    final opened = <Future<void>>[];
+    final bridge = BrowserBridge(
+      container,
+      fake,
+      context: () => navigatorKey.currentContext,
+      show: () async => fail('the main window must not be shown'),
+      present: (open) async {
+        final f = open(navigatorKey.currentContext!);
+        opened.add(f);
+        await f;
+      },
+    );
+    bridge.handle(req('download', {'item': {'url': 'https://example.com/files/setup.exe', 'filename': 'setup.exe', 'cookies': 'sid=1', 'referrer': 'https://example.com/'}}));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('nd-from-browser')), findsOneWidget);
+    // the main window is offstage behind it
+    expect(find.byType(MainWindow), findsNothing);
+    expect(find.byType(MainWindow, skipOffstage: false), findsOneWidget);
+    final size = popupSize.value!;
+    expect(size.width, closeTo(580, 1));
+    expect(size.height, inInclusiveRange(300, 900));
+    // the dialog sits at the window's top-left corner, so the window can be exactly its size
+    final box = tester.getRect(find.byType(PopupFrame));
+    expect(box.topLeft, Offset.zero);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(opened, hasLength(1));
+    await opened.single;
+    expect(find.byKey(const Key('nd-from-browser')), findsNothing);
   });
 }
