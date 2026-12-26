@@ -21,6 +21,21 @@ fn engine() -> anyhow::Result<&'static Engine> {
     ENGINE.get().ok_or_else(|| anyhow::anyhow!("engine not started"))
 }
 
+#[flutter_rust_bridge::frb(ignore)]
+pub(crate) fn engine_ref() -> anyhow::Result<&'static Engine> {
+    engine()
+}
+
+#[flutter_rust_bridge::frb(ignore)]
+pub(crate) fn runtime() -> &'static tokio::runtime::Runtime {
+    rt()
+}
+
+#[flutter_rust_bridge::frb(ignore)]
+pub(crate) fn headers_for(referer: Option<String>, cookie: Option<String>, user_agent: Option<String>) -> Vec<(String, String)> {
+    headers(referer, cookie, user_agent)
+}
+
 #[flutter_rust_bridge::frb(init)]
 pub fn init_app() {
     flutter_rust_bridge::setup_default_user_utils();

@@ -39,7 +39,7 @@ jobs:
           if ("${{ github.ref }}" -like "refs/tags/v*") { $tag = "${{ github.ref_name }}" }
           elseif ($env:MSG -match '\[release (v\d+\.\d+\.\d+[0-9A-Za-z.\-]*)\]') { $tag = $Matches[1] }
           "RELEASE_TAG=$tag" | Add-Content $env:GITHUB_ENV
-          $ver = "0.3.0"
+          $ver = "0.4.0"
           if ($tag -match '^v(\d+\.\d+\.\d+)') { $ver = $Matches[1] }
           "APP_VERSION=$ver" | Add-Content $env:GITHUB_ENV
           "release tag: '$tag', version $ver"
@@ -98,7 +98,7 @@ jobs:
       - name: Build Windows app (release)
         working-directory: app
         run: |
-          flutter build windows --release *>&1 | Tee-Object -FilePath ../ci-out/build.txt
+          flutter build windows --release "--dart-define=FALCON_VERSION=$env:APP_VERSION" *>&1 | Tee-Object -FilePath ../ci-out/build.txt
           if ($LASTEXITCODE -ne 0) { exit 1 }
           $rel = "build/windows/x64/runner/Release"
           foreach ($d in "msvcp140.dll","vcruntime140.dll","vcruntime140_1.dll") { Copy-Item "C:/Windows/System32/$d" $rel -ErrorAction Continue }

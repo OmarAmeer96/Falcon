@@ -7,7 +7,7 @@ import '../frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `add_request`, `engine`, `file_name_of`, `headers`, `item_view`, `queue_view`, `rt`, `view`
+// These functions are ignored because they are not marked as `pub`: `add_request`, `engine_ref`, `engine`, `file_name_of`, `headers_for`, `headers`, `item_view`, `queue_view`, `rt`, `runtime`, `view`
 
 /// Opens the engine with its SQLite file. Safe to call more than once.
 Future<void> startEngine({required String dbPath, required int connections}) =>

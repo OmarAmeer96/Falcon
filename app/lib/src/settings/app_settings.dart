@@ -37,6 +37,15 @@ class AppSettings {
     this.browserAsk = true,
     this.videoButton = true,
     this.ffmpegPath = '',
+    this.proxyMode = 'system',
+    this.proxyHttp = '',
+    this.proxyHttps = '',
+    this.proxySocks = '',
+    this.proxyBypass = '',
+    this.scanOn = false,
+    this.scanProgram = '',
+    this.scanArgs = '{file}',
+    this.autoUpdate = true,
   });
 
   /// 'dark' (default), 'light' or 'system'.
@@ -100,6 +109,30 @@ class AppSettings {
   /// FFmpeg file or folder for joining video and sound ('' = find it).
   final String ffmpegPath;
 
+  /// Proxy: 'none', 'system' (Windows' settings) or 'manual'.
+  final String proxyMode;
+  final String proxyHttp;
+  final String proxyHttps;
+  final String proxySocks;
+  final String proxyBypass;
+  final bool scanOn;
+  final String scanProgram;
+  final String scanArgs;
+  final bool autoUpdate;
+
+  /// The proxy settings as the engine reads them.
+  Map<String, Object?> proxyConfig() => switch (proxyMode) {
+    'none' => {'mode': 'none'},
+    'manual' => {
+      'mode': 'manual',
+      'http': proxyHttp.trim().isEmpty ? null : proxyHttp.trim(),
+      'https': proxyHttps.trim().isEmpty ? null : proxyHttps.trim(),
+      'socks': proxySocks.trim().isEmpty ? null : proxySocks.trim(),
+      'bypass': [for (final b in proxyBypass.split(RegExp(r'[;,\s]+'))) if (b.isNotEmpty) b],
+    },
+    _ => {'mode': 'system'},
+  };
+
   static const defaultTakeoverTypes =
       '3gp 7z aac ace aif apk arj asf avi bin bz2 deb dmg exe flac flv gz gzip img iso jar lzh m4a m4v mkv mov mp3 mp4 mpeg mpg msi msix msu ogg ogv opus pdf pkg ppt pptx rar rpm sit tar tgz wav webm wma wmv xz z zip zst';
 
@@ -162,6 +195,15 @@ class AppSettings {
     bool? browserAsk,
     bool? videoButton,
     String? ffmpegPath,
+    String? proxyMode,
+    String? proxyHttp,
+    String? proxyHttps,
+    String? proxySocks,
+    String? proxyBypass,
+    bool? scanOn,
+    String? scanProgram,
+    String? scanArgs,
+    bool? autoUpdate,
   }) => AppSettings(
     theme: theme ?? this.theme,
     locale: locale ?? this.locale,
@@ -196,6 +238,15 @@ class AppSettings {
     browserAsk: browserAsk ?? this.browserAsk,
     videoButton: videoButton ?? this.videoButton,
     ffmpegPath: ffmpegPath ?? this.ffmpegPath,
+    proxyMode: proxyMode ?? this.proxyMode,
+    proxyHttp: proxyHttp ?? this.proxyHttp,
+    proxyHttps: proxyHttps ?? this.proxyHttps,
+    proxySocks: proxySocks ?? this.proxySocks,
+    proxyBypass: proxyBypass ?? this.proxyBypass,
+    scanOn: scanOn ?? this.scanOn,
+    scanProgram: scanProgram ?? this.scanProgram,
+    scanArgs: scanArgs ?? this.scanArgs,
+    autoUpdate: autoUpdate ?? this.autoUpdate,
   );
 
   Map<String, Object?> toJson() => {
@@ -232,6 +283,15 @@ class AppSettings {
     'browserAsk': browserAsk,
     'videoButton': videoButton,
     'ffmpegPath': ffmpegPath,
+    'proxyMode': proxyMode,
+    'proxyHttp': proxyHttp,
+    'proxyHttps': proxyHttps,
+    'proxySocks': proxySocks,
+    'proxyBypass': proxyBypass,
+    'scanOn': scanOn,
+    'scanProgram': scanProgram,
+    'scanArgs': scanArgs,
+    'autoUpdate': autoUpdate,
   };
 
   String encode() => jsonEncode(toJson());
@@ -292,6 +352,15 @@ class AppSettings {
         browserAsk: get('browserAsk', d.browserAsk),
         videoButton: get('videoButton', d.videoButton),
         ffmpegPath: get('ffmpegPath', d.ffmpegPath),
+        proxyMode: get('proxyMode', d.proxyMode),
+        proxyHttp: get('proxyHttp', d.proxyHttp),
+        proxyHttps: get('proxyHttps', d.proxyHttps),
+        proxySocks: get('proxySocks', d.proxySocks),
+        proxyBypass: get('proxyBypass', d.proxyBypass),
+        scanOn: get('scanOn', d.scanOn),
+        scanProgram: get('scanProgram', d.scanProgram),
+        scanArgs: get('scanArgs', d.scanArgs),
+        autoUpdate: get('autoUpdate', d.autoUpdate),
       );
     } catch (_) {
       return const AppSettings();
