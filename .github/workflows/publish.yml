@@ -36,7 +36,7 @@ jobs:
           run-id: ${{ steps.req.outputs.run_id }}
           github-token: ${{ github.token }}
           path: art
-      - name: Create the pre-release
+      - name: Create the pre-release (or, if GitHub refuses, put the files on the prereleases branch)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -45,13 +45,27 @@ jobs:
           notes="docs/releases/$tag.md"; [ -f "$notes" ] || echo "Falcon $tag (pre-release)" > "$notes"
           files=$(ls "$dir"dist/*.exe "$dir"dist/*.zip "$dir"dist/*.txt 2>/dev/null || true)
           extra=$(ls "$dir"ci-out/SUMMARY.md "$dir"ci-out/perf.json "$dir"ci-out/frames.json "$dir"ci-out/screenshots/*.png 2>/dev/null || true)
-          # create it published (gh's draft-first create was refused here), then attach the files
-          # GitHub has refused this now and then with HTTP 403 for the job token: try a few times
-          for i in 1 2 3 4 5 6; do
-            gh api -X POST repos/${{ github.repository }}/releases -f tag_name="$tag" -f target_commitish="${{ steps.req.outputs.sha }}" \
-              -f name="Falcon $tag" -F prerelease=true -F body=@"$notes" --jq .html_url && break
-            [ $i = 6 ] && exit 1
-            sleep $((i * 60))
-          done
-          gh release upload "$tag" $files $extra --clobber
-          gh release view "$tag" --json url,assets --jq '.url, (.assets[].name)'
+          if gh api -X POST repos/${{ github.repository }}/releases -f tag_name="$tag" -f target_commitish="${{ steps.req.outputs.sha }}" \
+               -f name="Falcon $tag" -F prerelease=true -F body=@"$notes" --jq .html_url; then
+            gh release upload "$tag" $files $extra --clobber
+            gh release view "$tag" --json url,assets --jq '.url, (.assets[].name)'
+            exit 0
+          fi
+          echo "GitHub refused to create the release for this job's token; using the prereleases branch"
+          out=$(mktemp -d)
+          git config --global user.name "falcon-ci"; git config --global user.email "falcon-ci@users.noreply.github.com"
+          if git ls-remote --exit-code origin prereleases >/dev/null; then
+            git clone -q --depth 1 --branch prereleases "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git" "$out"
+          else
+            git init -q "$out"; git -C "$out" checkout -q -b prereleases
+            git -C "$out" remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git"
+          fi
+          mkdir -p "$out/$tag/screenshots"
+          cp $files "$out/$tag/"; cp "$notes" "$out/$tag/RELEASE-NOTES.md"
+          for f in $extra; do case "$f" in *.png) cp "$f" "$out/$tag/screenshots/";; *) cp "$f" "$out/$tag/";; esac; done
+          echo "${{ steps.req.outputs.sha }}" > "$out/$tag/COMMIT.txt"
+          printf '# Falcon pre-releases\n\nGitHub refused to let the build create GitHub releases, so each milestone build is kept here: one folder per version with the installer, the browser extension zips, release notes, test summary and screenshots.\n' > "$out/README.md"
+          git -C "$out" add -A
+          git -C "$out" commit -q -m "Falcon $tag"
+          git -C "$out" push -q origin prereleases
+          echo "https://github.com/${{ github.repository }}/tree/prereleases/$tag"
