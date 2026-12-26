@@ -18,6 +18,13 @@ Got dependencies!
 Try `flutter pub outdated` for more information.
 
 ::group::✅ Passing tests
+✅ D:/a/IDM-Plus/IDM-Plus/app/test/advanced_test.dart: scheduler: weekdays 02:00 to 07:00, shut down when done, check daily
+✅ D:/a/IDM-Plus/IDM-Plus/app/test/advanced_test.dart: when the queue is done: countdown, cancel keeps the computer on
+✅ D:/a/IDM-Plus/IDM-Plus/app/test/advanced_test.dart: network: manual proxy reaches the engine, logins are added
+✅ D:/a/IDM-Plus/IDM-Plus/app/test/advanced_test.dart: safety: scan on with Windows Security
+✅ D:/a/IDM-Plus/IDM-Plus/app/test/advanced_test.dart: updates: a newer version can be installed
+✅ D:/a/IDM-Plus/IDM-Plus/app/test/advanced_test.dart: grabber: new project, run, progress shown
+✅ D:/a/IDM-Plus/IDM-Plus/app/test/advanced_test.dart: ZIP preview: pick files from a remote zip and download only those
 ✅ D:/a/IDM-Plus/IDM-Plus/app/test/browser_test.dart: a browser download opens the dialog and keeps its cookies and referrer
 ✅ D:/a/IDM-Plus/IDM-Plus/app/test/browser_test.dart: with "ask for each download" off, files start without a dialog
 ✅ D:/a/IDM-Plus/IDM-Plus/app/test/browser_test.dart: a page video: choose a quality, download as HLS
@@ -38,4 +45,4 @@ Try `flutter pub outdated` for more information.
 ✅ D:/a/IDM-Plus/IDM-Plus/app/test/widget_test.dart: Arabic: translated, right to left, sidebar on the right
 ::endgroup::
 
-🎉 18 tests passed.
+🎉 25 tests passed.

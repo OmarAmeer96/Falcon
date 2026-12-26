@@ -26,12 +26,13 @@ _symlinks.ps1:25 char:17
     + CategoryInfo          : ObjectNotFound: (C:\Users\runneradmin\AppData:String) [Get-Item], IOException
     + FullyQualifiedErrorId : ItemNotFound,Microsoft.PowerShell.Commands.GetItemCommand
 
-Building Windows application...                                   372.9s
+Building Windows application...                                   367.8s
 √ Built build\windows\x64\runner\Debug\falcon.exe
 ::group::✅ Passing tests
 ✅ new download, live segments, pause, resume, finish (real engine)
 ✅ batch into a queue that runs two at a time; reorder; light theme
 ✅ browser hand-off through the real native host: a file with cookies, then an HLS video
+✅ M4: scheduler, saved logins, power action, site grabber, ZIP preview and updates (real engine)
 ::endgroup::
 
-🎉 3 tests passed.
+🎉 4 tests passed.

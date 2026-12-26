@@ -1,6 +1,6 @@
-# Windows CI run 51893996673
+# Windows CI run 51897189869
 
-Commit: 2e6b7f6fb18fcca53b95bf0599095a5acc711786  Ref: refs/heads/m3-browser
+Commit: e88779fb06c815ea9d7b69be29b778dad462b99f  Ref: refs/heads/m4-advanced
 
 - rust: success
 - kill: success
@@ -8,34 +8,34 @@ Commit: 2e6b7f6fb18fcca53b95bf0599095a5acc711786  Ref: refs/heads/m3-browser
 - integration: success
 - frames: success
 - perf: success
-- install: success
+- install: cancelled
 
 ```
 {
   "cold_start_ms_runs": [
-    839.0,
-    233.0,
-    260.0,
-    305.0
+    611.0,
+    239.0,
+    227.0,
+    269.0
   ],
-  "cold_start_ms_first": 839.0,
-  "cold_start_ms_median": 305.0,
-  "idle_working_set_mb": 140.3,
-  "idle_private_mb": 112.2,
+  "cold_start_ms_first": 611.0,
+  "cold_start_ms_median": 269.0,
+  "idle_working_set_mb": 144.3,
+  "idle_private_mb": 112.7,
   "idle_cpu_pct_machine": 0.18,
   "idle_cpu_pct_one_core": 0.36,
   "cores": 2,
   "with_1000_downloads": {
-    "start_ms": 315.0,
-    "working_set_mb": 152.5,
-    "private_mb": 128.2,
+    "start_ms": 314.0,
+    "working_set_mb": 159.5,
+    "private_mb": 131.2,
     "idle_cpu_pct_machine": 0.21
   },
   "in_tray": {
     "window_visible": false,
-    "working_set_mb": 139.0,
-    "private_mb": 121.0,
-    "idle_cpu_pct_machine": 0.08
+    "working_set_mb": 150.7,
+    "private_mb": 129.0,
+    "idle_cpu_pct_machine": 0.16
   }
 }
 ```
@@ -44,15 +44,15 @@ Commit: 2e6b7f6fb18fcca53b95bf0599095a5acc711786  Ref: refs/heads/m3-browser
 ```
 {
   "scroll_1000": {
-    "average_frame_build_time_millis": 2.045,
-    "90th_percentile_frame_build_time_millis": 6.464,
-    "99th_percentile_frame_build_time_millis": 24.614,
-    "worst_frame_build_time_millis": 31.104,
-    "missed_frame_build_budget_count": 72,
+    "average_frame_build_time_millis": 1.846,
+    "90th_percentile_frame_build_time_millis": 6.091,
+    "99th_percentile_frame_build_time_millis": 23.395,
+    "worst_frame_build_time_millis": 31.681,
+    "missed_frame_build_budget_count": 69,
     "average_frame_rasterizer_time_millis": 0.0,
     "90th_percentile_frame_rasterizer_time_millis": 0.001,
     "99th_percentile_frame_rasterizer_time_millis": 0.001,
-    "worst_frame_rasterizer_time_millis": 0.042,
+    "worst_frame_rasterizer_time_millis": 0.036,
     "average_layer_cache_count": 0.0,
     "90th_percentile_layer_cache_count": 0,
     "99th_percentile_layer_cache_count": 0,
@@ -72,53 +72,61 @@ Commit: 2e6b7f6fb18fcca53b95bf0599095a5acc711786  Ref: refs/heads/m3-browser
     "missed_frame_rasterizer_budget_count": 0,
     "frame_count": 2596,
     "frame_build_times": [
-      10031,
-      6346,
-      1626,
-      232,
-      1357,
-      284,
-      2054,
-      214,
-      1232,
-      213,
-      1816,
-      204,
-      1198,
-      215,
-      8050,
-      206,
-      1375,
+      9720,
+      5638,
+      1531,
+      209,
+      927,
+      210,
+      2427,
+      216,
+      1111,
+      194,
+      1672,
+      207,
+      1135,
+      131,
+      7993,
       241,
-      1826,
-      204,
-      1261,
-      139,
-      2139,
-      166,
-      1336,
-      70,
-      1894,
-      6744,
-      1299,
-      138,
+      1534,
+      220,
+      1800,
+      190,
+      1062,
+      127,
+      1714,
+      143,
+      1213,
+      54,
+      7752,
+      125,
+      1080,
+      133,
 ```
 
 ## rust-tests.txt
 ```
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 test kill_mid_download_then_resume_gives_matching_checksum ... ok
-test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 7.64s
-test result: ok. 22 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.51s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 7.75s
+test result: ok. 34 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.52s
 test checksum_is_verified ... ok
 test adaptive_download_matches_checksum_and_uses_several_connections ... ok
-test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.24s
-test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.68s
-test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.07s
-test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.86s
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.04s
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.60s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.19s
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.00s
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.28s
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.87s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.30s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.53s
+test checksum_list_is_used_without_a_digest ... ok
+test private_repo_needs_the_token_and_checksum_is_checked ... ok
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.92s
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
-test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.11s
-test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.13s
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.11s
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
@@ -128,19 +136,19 @@ test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 
 ## kill-test.txt
 ```
-killed at 414 MB of 1024 MB after 2.3s
-resume fetched 752 MB
-checksum OK (f21381152d54c22d761086d40b943e9d522801b0fa3d83ad0fc9b17c37d5474c), total 10.1s
+killed at 427 MB of 1024 MB after 2.9s
+resume fetched 600 MB
+checksum OK (f21381152d54c22d761086d40b943e9d522801b0fa3d83ad0fc9b17c37d5474c), total 9.3s
 test kill_mid_download_then_resume_gives_matching_checksum ... ok
-test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 10.18s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.38s
 ```
 
 ## widget-tests.txt
 ```
-🎉 18 tests passed.
+🎉 25 tests passed.
 ```
 
 ## integration-test.txt
 ```
-🎉 3 tests passed.
+🎉 4 tests passed.
 ```
