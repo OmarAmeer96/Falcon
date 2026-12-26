@@ -28,7 +28,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           tag=${{ steps.req.outputs.tag }}
-          if gh api repos/${{ github.repository }}/releases/tags/$tag >/dev/null 2>&1 || gh api "repos/${{ github.repository }}/contents/$tag?ref=prereleases" >/dev/null 2>&1; then
+          # (a copy on the prereleases branch doesn't count: a later try may still make the real release)
+          if gh api repos/${{ github.repository }}/releases/tags/$tag >/dev/null 2>&1; then
             echo "already=true" >> "$GITHUB_OUTPUT"; echo "$tag is already published"
           fi
       - name: Check that the run passed every test
@@ -64,6 +65,7 @@ jobs:
             exit 0
           fi
           echo "GitHub refused to create the release for this job's token; using the prereleases branch"
+          if gh api "repos/${{ github.repository }}/contents/$tag?ref=prereleases" >/dev/null 2>&1; then echo "already on the prereleases branch"; exit 1; fi
           out=$(mktemp -d)
           git config --global user.name "falcon-ci"; git config --global user.email "falcon-ci@users.noreply.github.com"
           if git ls-remote --exit-code origin prereleases >/dev/null; then

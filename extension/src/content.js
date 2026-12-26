@@ -6,11 +6,12 @@
   if (window.__falconLoaded) return;
   window.__falconLoaded = true;
 
-  const send = (msg) => {
+  // a message can fail while the extension's worker restarts: treat that as no answer
+  const send = async (msg) => {
     try {
-      return api.runtime.sendMessage(msg);
+      return await api.runtime.sendMessage(msg);
     } catch (_) {
-      return Promise.resolve(null);
+      return null;
     }
   };
 
