@@ -18,23 +18,23 @@ Got dependencies!
 Try `flutter pub outdated` for more information.
 Building Windows application...                                 
 Get-Item : Could not find item C:\Users\runneradmin\AppData.
-At D:\a\IDM-Plus\IDM-Plus\app\windows\flutter\ephemeral\.plugin_symlinks\super_native_extensions\cargokit\cmake\resolve
-_symlinks.ps1:25 char:17
+At D:\a\Falcon\Falcon\app\windows\flutter\ephemeral\.plugin_symlinks\super_native_extensions\cargokit\cmake\resolve_sym
+links.ps1:25 char:17
 +         $item = Get-Item $realPath
 +                 ~~~~~~~~~~~~~~~~~~
     + CategoryInfo          : ObjectNotFound: (C:\Users\runneradmin\AppData:String) [Get-Item], IOException
     + FullyQualifiedErrorId : ItemNotFound,Microsoft.PowerShell.Commands.GetItemCommand
 
-Building Windows application...                                   143.8s
+Building Windows application...                                   114.3s
 √ Built build\windows\x64\runner\Profile\falcon.exe
-VMServiceFlutterDriver: Connecting to Flutter application at http://127.0.0.1:63496/GSUheX69FHE=/
-VMServiceFlutterDriver: Isolate found with number: 1470491933643843
-VMServiceFlutterDriver: Isolate 1470491933643843 is runnable.
+VMServiceFlutterDriver: Connecting to Flutter application at http://127.0.0.1:65501/k9nlIFzLFVc=/
+VMServiceFlutterDriver: Isolate found with number: 2669627604684391
+VMServiceFlutterDriver: Isolate 2669627604684391 is runnable.
 VMServiceFlutterDriver: Isolate is paused at start.
 VMServiceFlutterDriver: Attempting to resume isolate
 00:00 +0: scrolling 1,000 downloads while 4 are running
 VMServiceFlutterDriver: Connected to Flutter application.
-01:05 +1: (tearDownAll)
+01:04 +1: (tearDownAll)
 Warning: integration_test plugin was not detected.
 
 If you're running the tests with `flutter drive`, please make sure your tests
@@ -47,5 +47,5 @@ how to set up the integration_test plugin:
 
 https://docs.flutter.dev/testing/integration-tests
 
-01:05 +2: All tests passed!
+01:04 +2: All tests passed!
 All tests passed.

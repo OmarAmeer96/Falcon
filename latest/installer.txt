@@ -63,73 +63,73 @@ Compiling [Code] section
 Creating setup files
    Verification successful
    Updating icons (Setup.exe)
-   Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\dev.falcon.host.chromium.json
-   Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\dev.falcon.host.firefox.json
-   Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\falcon-host.exe
-   Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\falcon.exe
-   Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\falcon_bridge.dll
-   Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\file_selector_windows_plugin.dll
-   Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\flutter_windows.dll
-   Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\irondash_engine_context_plugin.dll
-   Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\local_notifier_plugin.dll
-   Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\msvcp140.dll
-   Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\screen_retriever_windows_plugin.dll
-   Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\super_native_extensions.dll
-   Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\super_native_extensions_plugin.dll
-   Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\tray_manager_plugin.dll
-   Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\vcruntime140.dll
-   Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\vcruntime140_1.dll
-   Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\windows_taskbar_plugin.dll
-   Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\window_manager_plugin.dll
-   Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\data\app.so
-   Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\data\icudtl.dat
-   Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\data\flutter_assets\AssetManifest.bin
-   Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\data\flutter_assets\FontManifest.json
-   Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\data\flutter_assets\NativeAssetsManifest.json
-   Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\data\flutter_assets\NOTICES.Z
-   Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\data\flutter_assets\assets\tray.ico
-   Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\data\flutter_assets\assets\fonts\GeistMono.ttf
-   Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\data\flutter_assets\assets\fonts\ReadexPro.ttf
-   Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\data\flutter_assets\fonts\MaterialIcons-Regular.otf
-   Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\data\flutter_assets\packages\cupertino_icons\assets\CupertinoIcons.ttf
-   Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\data\flutter_assets\packages\material_ui\shaders\ink_sparkle.frag
-   Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\data\flutter_assets\shaders\ink_sparkle.frag
-   Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\data\flutter_assets\shaders\stretch_effect.frag
-   Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\extension\chromium\background.js
-   Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\extension\chromium\content.js
-   Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\extension\chromium\manifest.json
-   Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\extension\chromium\popup.css
-   Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\extension\chromium\popup.html
-   Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\extension\chromium\popup.js
-   Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\extension\chromium\rules.js
-   Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\extension\chromium\icons\icon128.png
-   Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\extension\chromium\icons\icon16.png
-   Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\extension\chromium\icons\icon32.png
-   Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\extension\chromium\icons\icon48.png
-   Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\extension\firefox\background.js
-   Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\extension\firefox\content.js
-   Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\extension\firefox\manifest.json
-   Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\extension\firefox\popup.css
-   Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\extension\firefox\popup.html
-   Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\extension\firefox\popup.js
-   Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\extension\firefox\rules.js
-   Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\extension\firefox\icons\icon128.png
-   Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\extension\firefox\icons\icon16.png
-   Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\extension\firefox\icons\icon32.png
-   Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\extension\firefox\icons\icon48.png
+   Compressing: D:\a\Falcon\Falcon\installer\..\app\build\windows\x64\runner\Release\dev.falcon.host.chromium.json
+   Compressing: D:\a\Falcon\Falcon\installer\..\app\build\windows\x64\runner\Release\dev.falcon.host.firefox.json
+   Compressing: D:\a\Falcon\Falcon\installer\..\app\build\windows\x64\runner\Release\falcon-host.exe
+   Compressing: D:\a\Falcon\Falcon\installer\..\app\build\windows\x64\runner\Release\falcon.exe
+   Compressing: D:\a\Falcon\Falcon\installer\..\app\build\windows\x64\runner\Release\falcon_bridge.dll
+   Compressing: D:\a\Falcon\Falcon\installer\..\app\build\windows\x64\runner\Release\file_selector_windows_plugin.dll
+   Compressing: D:\a\Falcon\Falcon\installer\..\app\build\windows\x64\runner\Release\flutter_windows.dll
+   Compressing: D:\a\Falcon\Falcon\installer\..\app\build\windows\x64\runner\Release\irondash_engine_context_plugin.dll
+   Compressing: D:\a\Falcon\Falcon\installer\..\app\build\windows\x64\runner\Release\local_notifier_plugin.dll
+   Compressing: D:\a\Falcon\Falcon\installer\..\app\build\windows\x64\runner\Release\msvcp140.dll
+   Compressing: D:\a\Falcon\Falcon\installer\..\app\build\windows\x64\runner\Release\screen_retriever_windows_plugin.dll
+   Compressing: D:\a\Falcon\Falcon\installer\..\app\build\windows\x64\runner\Release\super_native_extensions.dll
+   Compressing: D:\a\Falcon\Falcon\installer\..\app\build\windows\x64\runner\Release\super_native_extensions_plugin.dll
+   Compressing: D:\a\Falcon\Falcon\installer\..\app\build\windows\x64\runner\Release\tray_manager_plugin.dll
+   Compressing: D:\a\Falcon\Falcon\installer\..\app\build\windows\x64\runner\Release\vcruntime140.dll
+   Compressing: D:\a\Falcon\Falcon\installer\..\app\build\windows\x64\runner\Release\vcruntime140_1.dll
+   Compressing: D:\a\Falcon\Falcon\installer\..\app\build\windows\x64\runner\Release\windows_taskbar_plugin.dll
+   Compressing: D:\a\Falcon\Falcon\installer\..\app\build\windows\x64\runner\Release\window_manager_plugin.dll
+   Compressing: D:\a\Falcon\Falcon\installer\..\app\build\windows\x64\runner\Release\data\app.so
+   Compressing: D:\a\Falcon\Falcon\installer\..\app\build\windows\x64\runner\Release\data\icudtl.dat
+   Compressing: D:\a\Falcon\Falcon\installer\..\app\build\windows\x64\runner\Release\data\flutter_assets\AssetManifest.bin
+   Compressing: D:\a\Falcon\Falcon\installer\..\app\build\windows\x64\runner\Release\data\flutter_assets\FontManifest.json
+   Compressing: D:\a\Falcon\Falcon\installer\..\app\build\windows\x64\runner\Release\data\flutter_assets\NativeAssetsManifest.json
+   Compressing: D:\a\Falcon\Falcon\installer\..\app\build\windows\x64\runner\Release\data\flutter_assets\NOTICES.Z
+   Compressing: D:\a\Falcon\Falcon\installer\..\app\build\windows\x64\runner\Release\data\flutter_assets\assets\tray.ico
+   Compressing: D:\a\Falcon\Falcon\installer\..\app\build\windows\x64\runner\Release\data\flutter_assets\assets\fonts\GeistMono.ttf
+   Compressing: D:\a\Falcon\Falcon\installer\..\app\build\windows\x64\runner\Release\data\flutter_assets\assets\fonts\ReadexPro.ttf
+   Compressing: D:\a\Falcon\Falcon\installer\..\app\build\windows\x64\runner\Release\data\flutter_assets\fonts\MaterialIcons-Regular.otf
+   Compressing: D:\a\Falcon\Falcon\installer\..\app\build\windows\x64\runner\Release\data\flutter_assets\packages\cupertino_icons\assets\CupertinoIcons.ttf
+   Compressing: D:\a\Falcon\Falcon\installer\..\app\build\windows\x64\runner\Release\data\flutter_assets\packages\material_ui\shaders\ink_sparkle.frag
+   Compressing: D:\a\Falcon\Falcon\installer\..\app\build\windows\x64\runner\Release\data\flutter_assets\shaders\ink_sparkle.frag
+   Compressing: D:\a\Falcon\Falcon\installer\..\app\build\windows\x64\runner\Release\data\flutter_assets\shaders\stretch_effect.frag
+   Compressing: D:\a\Falcon\Falcon\installer\..\app\build\windows\x64\runner\Release\extension\chromium\background.js
+   Compressing: D:\a\Falcon\Falcon\installer\..\app\build\windows\x64\runner\Release\extension\chromium\content.js
+   Compressing: D:\a\Falcon\Falcon\installer\..\app\build\windows\x64\runner\Release\extension\chromium\manifest.json
+   Compressing: D:\a\Falcon\Falcon\installer\..\app\build\windows\x64\runner\Release\extension\chromium\popup.css
+   Compressing: D:\a\Falcon\Falcon\installer\..\app\build\windows\x64\runner\Release\extension\chromium\popup.html
+   Compressing: D:\a\Falcon\Falcon\installer\..\app\build\windows\x64\runner\Release\extension\chromium\popup.js
+   Compressing: D:\a\Falcon\Falcon\installer\..\app\build\windows\x64\runner\Release\extension\chromium\rules.js
+   Compressing: D:\a\Falcon\Falcon\installer\..\app\build\windows\x64\runner\Release\extension\chromium\icons\icon128.png
+   Compressing: D:\a\Falcon\Falcon\installer\..\app\build\windows\x64\runner\Release\extension\chromium\icons\icon16.png
+   Compressing: D:\a\Falcon\Falcon\installer\..\app\build\windows\x64\runner\Release\extension\chromium\icons\icon32.png
+   Compressing: D:\a\Falcon\Falcon\installer\..\app\build\windows\x64\runner\Release\extension\chromium\icons\icon48.png
+   Compressing: D:\a\Falcon\Falcon\installer\..\app\build\windows\x64\runner\Release\extension\firefox\background.js
+   Compressing: D:\a\Falcon\Falcon\installer\..\app\build\windows\x64\runner\Release\extension\firefox\content.js
+   Compressing: D:\a\Falcon\Falcon\installer\..\app\build\windows\x64\runner\Release\extension\firefox\manifest.json
+   Compressing: D:\a\Falcon\Falcon\installer\..\app\build\windows\x64\runner\Release\extension\firefox\popup.css
+   Compressing: D:\a\Falcon\Falcon\installer\..\app\build\windows\x64\runner\Release\extension\firefox\popup.html
+   Compressing: D:\a\Falcon\Falcon\installer\..\app\build\windows\x64\runner\Release\extension\firefox\popup.js
+   Compressing: D:\a\Falcon\Falcon\installer\..\app\build\windows\x64\runner\Release\extension\firefox\rules.js
+   Compressing: D:\a\Falcon\Falcon\installer\..\app\build\windows\x64\runner\Release\extension\firefox\icons\icon128.png
+   Compressing: D:\a\Falcon\Falcon\installer\..\app\build\windows\x64\runner\Release\extension\firefox\icons\icon16.png
+   Compressing: D:\a\Falcon\Falcon\installer\..\app\build\windows\x64\runner\Release\extension\firefox\icons\icon32.png
+   Compressing: D:\a\Falcon\Falcon\installer\..\app\build\windows\x64\runner\Release\extension\firefox\icons\icon48.png
    Compressing Setup program executable
    Updating version info (Setup.exe)
    Updating manifest (Setup.exe)
 
 
-Successful compile (15.656 sec). Resulting Setup program filename is:
-D:\a\IDM-Plus\IDM-Plus\dist\Falcon-0.4.0-setup.exe
+Successful compile (15.078 sec). Resulting Setup program filename is:
+D:\a\Falcon\Falcon\dist\Falcon-0.4.1-setup.exe
 
 Name                               Length
 ----                               ------
-Falcon-0.4.0-setup.exe           15306501
-falcon-extension-chrome-edge.zip    20989
-falcon-extension-firefox.zip        20720
+Falcon-0.4.1-setup.exe           15322240
+falcon-extension-chrome-edge.zip    21034
+falcon-extension-firefox.zip        20765
 SHA256SUMS.txt                        286
 
 

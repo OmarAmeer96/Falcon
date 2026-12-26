@@ -19,14 +19,14 @@ Try `flutter pub outdated` for more information.
 
 Building Windows application...                                 
 Get-Item : Could not find item C:\Users\runneradmin\AppData.
-At D:\a\IDM-Plus\IDM-Plus\app\windows\flutter\ephemeral\.plugin_symlinks\super_native_extensions\cargokit\cmake\resolve
-_symlinks.ps1:25 char:17
+At D:\a\Falcon\Falcon\app\windows\flutter\ephemeral\.plugin_symlinks\super_native_extensions\cargokit\cmake\resolve_sym
+links.ps1:25 char:17
 +         $item = Get-Item $realPath
 +                 ~~~~~~~~~~~~~~~~~~
     + CategoryInfo          : ObjectNotFound: (C:\Users\runneradmin\AppData:String) [Get-Item], IOException
     + FullyQualifiedErrorId : ItemNotFound,Microsoft.PowerShell.Commands.GetItemCommand
 
-Building Windows application...                                   345.3s
+Building Windows application...                                   179.4s
 √ Built build\windows\x64\runner\Debug\falcon.exe
 ::group::✅ Passing tests
 ✅ new download, live segments, pause, resume, finish (real engine)
@@ -34,5 +34,33 @@ Building Windows application...                                   345.3s
 ✅ browser hand-off through the real native host: a file with cookies, then an HLS video
 ✅ M4: scheduler, saved logins, power action, site grabber, ZIP preview and updates (real engine)
 ::endgroup::
+::group::❌ the tray menu follows Falcon's theme (real Windows menu, screen capture) (failed)
+tray menu near-white pixels: light theme 11564, dark theme 10231
+══╡ EXCEPTION CAUGHT BY FLUTTER TEST FRAMEWORK ╞════════════════════════════════════════════════════
+The following TestFailure was thrown running a test:
+Expected: a value less than <2891>
+  Actual: <10231>
+   Which: is not a value less than <2891>
+the dark menu should have few white pixels
 
-🎉 4 tests passed.
+When the exception was thrown, this was the stack:
+#4      main.<anonymous closure> (file:///D:/a/Falcon/Falcon/app/integration_test/app_test.dart:386:5)
+<asynchronous suspension>
+#5      testWidgets.<anonymous closure>.<anonymous closure> (package:flutter_test/src/widget_tester.dart:192:15)
+<asynchronous suspension>
+#6      TestWidgetsFlutterBinding._runTestBody (package:flutter_test/src/binding.dart:1968:5)
+<asynchronous suspension>
+<asynchronous suspension>
+(elided one frame from package:stack_trace)
+
+This was caught by the test expectation on the following line:
+  file:///D:/a/Falcon/Falcon/app/integration_test/app_test.dart line 386
+The test description was:
+  the tray menu follows Falcon's theme (real Windows menu, screen capture)
+════════════════════════════════════════════════════════════════════════════════════════════════════
+Test failed. See exception logs above.
+The test description was: the tray menu follows Falcon's theme (real Windows menu, screen capture)
+
+::endgroup::
+
+::error::4 tests passed, 1 failed.

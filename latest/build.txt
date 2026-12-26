@@ -18,12 +18,12 @@ Got dependencies!
 Try `flutter pub outdated` for more information.
 Building Windows application...                                 
 Get-Item : Could not find item C:\Users\runneradmin\AppData.
-At D:\a\IDM-Plus\IDM-Plus\app\windows\flutter\ephemeral\.plugin_symlinks\super_native_extensions\cargokit\cmake\resolve
-_symlinks.ps1:25 char:17
+At D:\a\Falcon\Falcon\app\windows\flutter\ephemeral\.plugin_symlinks\super_native_extensions\cargokit\cmake\resolve_sym
+links.ps1:25 char:17
 +         $item = Get-Item $realPath
 +                 ~~~~~~~~~~~~~~~~~~
     + CategoryInfo          : ObjectNotFound: (C:\Users\runneradmin\AppData:String) [Get-Item], IOException
     + FullyQualifiedErrorId : ItemNotFound,Microsoft.PowerShell.Commands.GetItemCommand
 
-Building Windows application...                                   530.1s
+Building Windows application...                                   327.2s
 √ Built build\windows\x64\runner\Release\falcon.exe
