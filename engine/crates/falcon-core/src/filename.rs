@@ -160,6 +160,13 @@ fn truncate_keep_ext(s: &str, max_bytes: usize) -> String {
 
 /// Returns `dir/name`, or `dir/name (1).ext`, `(2)`… if it already exists.
 pub fn unique_path(dir: &Path, name: &str) -> PathBuf {
+    unique_path_avoiding(dir, name, |_| false)
+}
+
+/// Like `unique_path`, also skipping names `taken` says another download already uses
+/// (downloads that haven't created their file yet).
+pub fn unique_path_avoiding(dir: &Path, name: &str, taken: impl Fn(&Path) -> bool) -> PathBuf {
+    let exists = |p: &Path| exists(p) || taken(p);
     let p = dir.join(name);
     if !exists(&p) {
         return p;
