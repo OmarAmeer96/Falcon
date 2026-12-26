@@ -39,7 +39,7 @@ jobs:
           if ("${{ github.ref }}" -like "refs/tags/v*") { $tag = "${{ github.ref_name }}" }
           elseif ($env:MSG -match '\[release (v\d+\.\d+\.\d+[0-9A-Za-z.\-]*)\]') { $tag = $Matches[1] }
           "RELEASE_TAG=$tag" | Add-Content $env:GITHUB_ENV
-          $ver = "0.4.0"
+          $ver = "0.4.1"
           if ($tag -match '^v(\d+\.\d+\.\d+)') { $ver = $Matches[1] }
           "APP_VERSION=$ver" | Add-Content $env:GITHUB_ENV
           "release tag: '$tag', version $ver"
@@ -236,6 +236,74 @@ jobs:
           $answer = $hp.StandardOutput.ReadToEnd(); $hp.WaitForExit(10000) | Out-Null
           "installed host answered: $($answer.Substring([Math]::Min(4, $answer.Length)))" | Add-Content $log
           if ($answer -notmatch '"ok":true') { "FAIL: host did not answer" | Add-Content $log; exit 1 }
+          # ---- a download from the browser while Falcon is in the tray: only a small window, no main window
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          Add-Type @'
+          using System; using System.Runtime.InteropServices; using System.Text;
+          public static class FW {
+            public delegate bool EnumProc(IntPtr h, IntPtr l);
+            [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc f, IntPtr l);
+            [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+            [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+            [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+            [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; }
+            [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+            [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+            [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
+            public static IntPtr Find(uint pid) {
+              IntPtr found = IntPtr.Zero;
+              EnumWindows((h, l) => { uint p; GetWindowThreadProcessId(h, out p); var sb = new StringBuilder(64); GetClassName(h, sb, 64);
+                if (p == pid && sb.ToString() == "FLUTTER_RUNNER_WIN32_WINDOW") { found = h; return false; } return true; }, IntPtr.Zero);
+              return found;
+            }
+          }
+          '@
+          function Shot($name) {
+            $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+            [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+            $bmp.Save("ci-out/screenshots/$name.png", [System.Drawing.Imaging.ImageFormat]::Png)
+          }
+          function ViaHost($json) {
+            $body = [Text.Encoding]::UTF8.GetBytes($json)
+            $msg = [byte[]]([BitConverter]::GetBytes([int]$body.Length) + $body)
+            $psi = New-Object Diagnostics.ProcessStartInfo "$env:LOCALAPPDATA/Programs/Falcon/falcon-host.exe"
+            $psi.Arguments = 'chrome-extension://leejehnkfakjpcfhdhlapdooegecfcaf/'
+            $psi.RedirectStandardInput = $true; $psi.RedirectStandardOutput = $true; $psi.UseShellExecute = $false
+            $hp = [Diagnostics.Process]::Start($psi)
+            $hp.StandardInput.BaseStream.Write($msg, 0, $msg.Length); $hp.StandardInput.Close()
+            $a = $hp.StandardOutput.ReadToEnd(); $hp.WaitForExit(10000) | Out-Null
+            return $a
+          }
+          $p = Start-Process -FilePath $app -ArgumentList '--minimized' -PassThru
+          Start-Sleep -Seconds 8
+          $h = [FW]::Find([uint32]$p.Id)
+          if ($h -eq [IntPtr]::Zero) { "FAIL: no Falcon window found" | Add-Content $log; exit 1 }
+          if ([FW]::IsWindowVisible($h)) { "FAIL: Falcon started with --minimized but its window is visible" | Add-Content $log; exit 1 }
+          $a = ViaHost '{"type":"download","item":{"url":"http://127.0.0.1:8099/file/popup-test.bin?size=5000000&name=popup-test.bin","filename":"popup-test.bin","referrer":"https://example.test/","cookies":"a=1"}}'
+          if ($a -notmatch '"ok":true') { "FAIL: host did not pass the download on: $a" | Add-Content $log; exit 1 }
+          Start-Sleep -Seconds 5
+          $r = New-Object FW+RECT; [FW]::GetWindowRect($h, [ref]$r) | Out-Null
+          $w = $r.R - $r.L; $hh = $r.B - $r.T
+          $front = ([FW]::GetForegroundWindow() -eq $h)
+          Shot '21-browser-popup-desktop'
+          "browser download while in the tray: window visible $([FW]::IsWindowVisible($h)), size ${w}x${hh}, in front $front" | Add-Content $log
+          if (-not [FW]::IsWindowVisible($h)) { "FAIL: no popup for the browser download" | Add-Content $log; exit 1 }
+          if ($w -gt 760 -or $hh -gt 1000) { "FAIL: the window is ${w}x${hh}: the main window came up, not the small popup" | Add-Content $log; exit 1 }
+          # the popup's close button (WM_CLOSE) is Cancel: the window goes back to the tray, the main window stays hidden
+          [FW]::PostMessage($h, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
+          Start-Sleep -Seconds 3
+          Shot '22-after-popup-closed'
+          if ([FW]::IsWindowVisible($h)) { "FAIL: after closing the popup a Falcon window is still showing" | Add-Content $log; exit 1 }
+          if ($p.HasExited) { "FAIL: closing the popup ended Falcon" | Add-Content $log; exit 1 }
+          "popup closed: Falcon back in the tray, main window never shown" | Add-Content $log
+          # ---- Quit (falcon.exe --quit runs the tray menu's Quit): the process ends and stays gone
+          Start-Process -FilePath $app -ArgumentList '--quit' | Out-Null
+          if (-not $p.WaitForExit(20000)) { "FAIL: Falcon still running 20 s after Quit" | Add-Content $log; exit 1 }
+          Start-Sleep -Seconds 10
+          $still = @(Get-Process -Name falcon -ErrorAction SilentlyContinue).Count
+          if ($still -ne 0) { "FAIL: $still Falcon processes running 10 s after Quit" | Add-Content $log; exit 1 }
+          "Quit ended Falcon, and it stayed closed" | Add-Content $log
           # an update from inside Falcon: quiet install over the old one, then Falcon starts again
           # (not -Wait: that also waits for the Falcon the installer starts, which keeps running)
           $u = Start-Process -FilePath $setup -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/CURRENTUSER','/CLOSEAPPLICATIONS','/UPDATE=1' -PassThru

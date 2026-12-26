@@ -3,7 +3,7 @@ description: "Falcon download manager"
 publish_to: 'none'
 
 # Shown in Windows file properties as the product and file version.
-version: 0.4.0+4
+version: 0.4.1+5
 
 environment:
   sdk: ^3.14.4

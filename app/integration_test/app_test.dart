@@ -12,12 +12,14 @@ import 'package:falcon/src/engine/advanced_api.dart';
 import 'package:falcon/src/engine/engine_api.dart';
 import 'package:falcon/src/engine/providers.dart';
 import 'package:falcon/src/engine/rust_advanced.dart';
+import 'package:falcon/src/rust/api/window.dart' as win;
 import 'package:falcon/src/settings/app_settings.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
+import 'package:tray_manager/tray_manager.dart';
 
 const testUrl = String.fromEnvironment('FALCON_TEST_URL', defaultValue: 'http://127.0.0.1:8099');
 const shotDir = String.fromEnvironment('FALCON_SHOT_DIR');
@@ -333,5 +335,55 @@ void main() {
     await waitFor(tester, find.byKey(const Key('zip-done')), timeout: const Duration(seconds: 60));
     final out = Directory(downloads.path).listSync(recursive: true).whereType<File>().where((f) => f.path.endsWith('big.bin')).toList();
     expect(out.single.lengthSync(), 3000000);
+  });
+
+  testWidgets('the tray menu follows Falcon\'s theme (real Windows menu, screen capture)', (tester) async {
+    if (!Platform.isWindows) return;
+    await pumpFalcon(tester, AppSettings(downloadDir: downloads.path));
+    await tester.runAsync(() async {
+      await trayManager.setIcon('assets/tray.ico');
+      await trayManager.setContextMenu(
+        Menu(items: [MenuItem(key: 'show', label: 'Show Falcon'), MenuItem(key: 'new', label: 'New download'), MenuItem.separator(), MenuItem(key: 'pause', label: 'Pause all'), MenuItem(key: 'resume', label: 'Resume all'), MenuItem.separator(), MenuItem(key: 'quit', label: 'Quit Falcon')]),
+      );
+    });
+    // Opens the menu at the middle of the screen, captures the area under it from another process,
+    // counts near-white pixels, then closes the menu with Escape.
+    Future<int> capture(String name) async {
+      final out = shotDir.isEmpty ? Directory.systemTemp.path : shotDir;
+      final script = '''
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+\$b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+Start-Sleep -Milliseconds 1500
+\$x = [int](\$b.Width / 2); \$y = [int](\$b.Height / 2)
+\$bmp = New-Object System.Drawing.Bitmap 520, 360
+\$g = [System.Drawing.Graphics]::FromImage(\$bmp)
+\$g.CopyFromScreen((\$x - 260), (\$y - 180), 0, 0, \$bmp.Size)
+\$bmp.Save("$out\\$name.png", [System.Drawing.Imaging.ImageFormat]::Png)
+\$white = 0
+for (\$i = 0; \$i -lt 520; \$i += 4) { for (\$j = 0; \$j -lt 360; \$j += 4) { \$c = \$bmp.GetPixel(\$i, \$j); if ((\$c.R + \$c.G + \$c.B) -gt 690) { \$white++ } } }
+"white=\$white"
+[System.Windows.Forms.SendKeys]::SendWait("{ESC}")
+''';
+      final r = await tester.runAsync(() async {
+        await Process.run('powershell', ['-NoProfile', '-Command', 'Add-Type -AssemblyName System.Windows.Forms; \$b=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds; [System.Windows.Forms.Cursor]::Position = New-Object System.Drawing.Point ([int](\$b.Width/2)), ([int](\$b.Height/2))']);
+        final shooter = Process.run('powershell', ['-NoProfile', '-Command', script]);
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+        await trayManager.popUpContextMenu();
+        return shooter;
+      });
+      final res = await r!;
+      final m = RegExp(r'white=(\d+)').firstMatch('${res.stdout}');
+      expect(m, isNotNull, reason: 'capture script: ${res.stdout} ${res.stderr}');
+      return int.parse(m!.group(1)!);
+    }
+
+    win.setMenuTheme(mode: 2);
+    final light = await capture('19-tray-menu-light');
+    win.setMenuTheme(mode: 1);
+    final dark = await capture('20-tray-menu-dark');
+    debugPrint('tray menu near-white pixels: light theme $light, dark theme $dark');
+    expect(light, greaterThan(200), reason: 'the light menu should show up as a white area');
+    expect(dark, lessThan(light ~/ 4), reason: 'the dark menu should have few white pixels');
+    await tester.runAsync(() => trayManager.destroy());
   });
 }

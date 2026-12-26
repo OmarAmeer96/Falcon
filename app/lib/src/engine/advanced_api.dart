@@ -233,4 +233,4 @@ class UpdateInfo {
 }
 
 /// The version this build was made as (set by CI).
-const appVersion = String.fromEnvironment('FALCON_VERSION', defaultValue: '0.4.0');
+const appVersion = String.fromEnvironment('FALCON_VERSION', defaultValue: '0.4.1');
