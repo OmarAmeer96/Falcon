@@ -16,6 +16,15 @@ Last updated: 2026-12-26
 - M4 run 51903344262: 79 engine tests, 25 screen tests, 4 app tests with the real engine, install test (quiet
   update, saved-login cleanup) all passed. Extension browser test 8 of 8 (runs 51910742326, 51911506258).
 
+## 0.4.1 (2026-12-26, after Omar's first test on a real PC)
+- Browser downloads while Falcon is in the tray open a small popup window with only the dialog
+  (lib/src/ui/popup.dart, Desktop.present; native sizing in app/rust/src/winutil.rs). The host calls
+  AllowSetForegroundWindow so the popup can come to the front.
+- Tray Quit hung on awaiting Rust stream cancels; quit() no longer awaits them, times the engine
+  shutdown and exits. `falcon.exe --quit` runs the same code (used by the install test).
+- Tray menu theme via uxtheme SetPreferredAppMode; tested by a screen capture in the integration test.
+- Repo renamed to Falcon (updater default repo changed); stray root Flutter project removed.
+
 ## Waiting on
 - Omar: merging PRs #1 to #4 in order, and the hand tests. Omar asked on 2026-12-26 to run M2 → M3 → M4 without pausing and to leave merging the PRs to him.
 - Publishing the extension in the Chrome Web Store, Edge Add-ons or Mozilla's add-on site needs his OK
