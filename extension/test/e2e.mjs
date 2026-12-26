@@ -141,12 +141,27 @@ await check('the video button sends the page HLS stream', async () => {
   await v.goto(`${base}/static/video.html`);
   await sleep(1500); // the page fetches its playlist
   const box = await v.locator('#v').boundingBox();
-  await v.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-  await sleep(400);
-  await v.screenshot({ path: join(out, 'e2e-video-button.png') });
-  await v.mouse.move(box.x + box.width - 10 - 80, box.y + 25);
-  await v.mouse.click(box.x + box.width - 10 - 80, box.y + 25);
-  const r = await waitFor((x) => x.type === 'media');
+  let r = null;
+  // hover the video until the button shows, then click the button where it is (up to 3 tries)
+  for (let i = 0; i < 3 && !r; i++) {
+    await v.mouse.move(box.x + box.width / 2 + i, box.y + box.height / 2);
+    await v.waitForFunction(
+      () => [...document.documentElement.children].some((e) => e.style && e.style.zIndex === '2147483647' && e.style.display === 'block'),
+      null,
+      { timeout: 4000 },
+    ).catch(() => {});
+    if (i === 0) await v.screenshot({ path: join(out, 'e2e-video-button.png') });
+    const at = await v.evaluate(() => {
+      const h = [...document.documentElement.children].find((e) => e.style && e.style.zIndex === '2147483647' && e.style.display === 'block');
+      if (!h) return null;
+      const b = h.getBoundingClientRect();
+      return { x: b.left + b.width / 2, y: b.top + b.height / 2 };
+    });
+    if (!at) continue;
+    await v.mouse.move(at.x, at.y);
+    await v.mouse.click(at.x, at.y);
+    r = await waitFor((x) => x.type === 'media', 4000);
+  }
   assert(r, 'no media request');
   assert(r.items[0].kind === 'hls' && String(r.items[0].url).includes('master.m3u8'), JSON.stringify(r.items[0]));
   assert(String(r.page).includes('video.html'), `page ${r.page}`);
