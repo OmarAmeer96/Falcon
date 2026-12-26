@@ -932,7 +932,7 @@ abstract class S {
   /// No description provided for @setGeneralSub.
   ///
   /// In en, this message translates to:
-  /// **'Look, folders and the details panel.'**
+  /// **'Look, language, folders and how Falcon runs with Windows.'**
   String get setGeneralSub;
 
   /// No description provided for @setSpeed.
@@ -1174,6 +1174,120 @@ abstract class S {
   /// In en, this message translates to:
   /// **'Yesterday'**
   String get yesterday;
+
+  /// No description provided for @trayShow.
+  ///
+  /// In en, this message translates to:
+  /// **'Show Falcon'**
+  String get trayShow;
+
+  /// No description provided for @trayPauseAll.
+  ///
+  /// In en, this message translates to:
+  /// **'Pause all'**
+  String get trayPauseAll;
+
+  /// No description provided for @trayResumeAll.
+  ///
+  /// In en, this message translates to:
+  /// **'Resume all'**
+  String get trayResumeAll;
+
+  /// No description provided for @trayQuit.
+  ///
+  /// In en, this message translates to:
+  /// **'Quit Falcon'**
+  String get trayQuit;
+
+  /// No description provided for @notifyDone.
+  ///
+  /// In en, this message translates to:
+  /// **'Download complete'**
+  String get notifyDone;
+
+  /// No description provided for @notifyFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'{name} stopped'**
+  String notifyFailed(String name);
+
+  /// No description provided for @notifyLinkCopied.
+  ///
+  /// In en, this message translates to:
+  /// **'Download link copied'**
+  String get notifyLinkCopied;
+
+  /// No description provided for @downloadEllipsis.
+  ///
+  /// In en, this message translates to:
+  /// **'Download…'**
+  String get downloadEllipsis;
+
+  /// No description provided for @dropHere.
+  ///
+  /// In en, this message translates to:
+  /// **'Drop links here to download'**
+  String get dropHere;
+
+  /// No description provided for @language.
+  ///
+  /// In en, this message translates to:
+  /// **'Language'**
+  String get language;
+
+  /// No description provided for @clipboardWatch.
+  ///
+  /// In en, this message translates to:
+  /// **'Watch the clipboard'**
+  String get clipboardWatch;
+
+  /// No description provided for @clipboardWatchSub.
+  ///
+  /// In en, this message translates to:
+  /// **'When you copy a download link, Falcon offers to download it.'**
+  String get clipboardWatchSub;
+
+  /// No description provided for @closeToTray.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep running in the tray'**
+  String get closeToTray;
+
+  /// No description provided for @closeToTraySub.
+  ///
+  /// In en, this message translates to:
+  /// **'Closing the window hides Falcon next to the clock; downloads continue.'**
+  String get closeToTraySub;
+
+  /// No description provided for @startWithWindows.
+  ///
+  /// In en, this message translates to:
+  /// **'Start with Windows'**
+  String get startWithWindows;
+
+  /// No description provided for @startWithWindowsSub.
+  ///
+  /// In en, this message translates to:
+  /// **'Falcon starts in the tray when you sign in, and its queues run.'**
+  String get startWithWindowsSub;
+
+  /// No description provided for @notifyComplete.
+  ///
+  /// In en, this message translates to:
+  /// **'Notify when a download finishes'**
+  String get notifyComplete;
+
+  /// No description provided for @notifyError.
+  ///
+  /// In en, this message translates to:
+  /// **'Notify when a download stops with a problem'**
+  String get notifyError;
+
+  /// No description provided for @playSound.
+  ///
+  /// In en, this message translates to:
+  /// **'Play a sound when a download finishes'**
+  String get playSound;
 }
 
 class _SDelegate extends LocalizationsDelegate<S> {

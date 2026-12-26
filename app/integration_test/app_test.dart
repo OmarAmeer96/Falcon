@@ -143,5 +143,19 @@ void main() {
     await tester.tap(find.byIcon(Icons.close_rounded).last);
     await tester.pumpAndSettle();
     await shot(tester, '08-main-light');
+
+    // Arabic, right to left
+    await tester.tap(find.byKey(const Key('tb-settings')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('العربية'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Dark').evaluate().isEmpty ? find.text('داكن') : find.text('Dark'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.close_rounded).last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('side-all')));
+    await tester.pumpAndSettle();
+    await shot(tester, '09-main-arabic-rtl');
+    expect(find.text('كل التنزيلات'), findsOneWidget);
   });
 }

@@ -119,6 +119,16 @@ pub struct ProgressBatch {
     pub items: Vec<Progress>,
 }
 
+/// Sent once when a download stops (finished, failed, paused...). Cheap: no timer behind it,
+/// so the app can keep listening while its window is hidden (notifications, tray).
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct JobEvent {
+    pub id: i64,
+    pub state: State,
+    pub file_path: String,
+    pub error: Option<String>,
+}
+
 #[derive(Clone, Copy, Debug)]
 struct Seg {
     start: u64,
@@ -225,6 +235,7 @@ struct Inner {
     limiter: Arc<RateLimiter>,
     jobs: Mutex<HashMap<i64, Arc<Job>>>,
     progress_tx: broadcast::Sender<ProgressBatch>,
+    events_tx: broadcast::Sender<JobEvent>,
     shutdown: CancellationToken,
     quota: Arc<Quota>,
     max_active_total: AtomicU32,
@@ -247,6 +258,7 @@ impl Engine {
         };
         let client = build_client(&cfg.user_agent, cfg.connect_timeout);
         let (progress_tx, _) = broadcast::channel(64);
+        let (events_tx, _) = broadcast::channel(256);
         let inner = Arc::new(Inner {
             limiter: Arc::new(RateLimiter::new(cfg.speed_limit)),
             quota: Arc::new(Quota::new(cfg.hourly_quota)),
@@ -258,6 +270,7 @@ impl Engine {
             client,
             jobs: Mutex::new(HashMap::new()),
             progress_tx,
+            events_tx,
             shutdown: CancellationToken::new(),
         });
         for mut rec in inner.store.all()? {
@@ -281,6 +294,11 @@ impl Engine {
     /// Receives batched progress (at most every `progress_interval`, only changed downloads).
     pub fn subscribe(&self) -> broadcast::Receiver<ProgressBatch> {
         self.inner.progress_tx.subscribe()
+    }
+
+    /// Receives one event each time a download stops (completed, failed, paused...).
+    pub fn events(&self) -> broadcast::Receiver<JobEvent> {
+        self.inner.events_tx.subscribe()
     }
 
     pub fn set_speed_limit(&self, bytes_per_sec: u64) {
@@ -384,6 +402,7 @@ impl Engine {
         if job.running.load(Ordering::SeqCst) || job.state.lock().unwrap().is_finished() {
             return Ok(());
         }
+        job.finished.send_replace(None);
         job.set_state(State::Queued, None);
         self.inner.store.set_state(id, State::Queued, None)?;
         self.pump();
@@ -534,6 +553,7 @@ impl Engine {
             job.quota_wait.store(false, Ordering::Relaxed);
             job.running.store(false, Ordering::SeqCst);
             job.finished.send_replace(Some(state));
+            let _ = inner.events_tx.send(JobEvent { id: job.id, state, file_path: job.file_path.lock().unwrap().clone(), error: err });
             eng.pump();
         });
         Ok(())
@@ -546,6 +566,7 @@ impl Engine {
             if !job.running.load(Ordering::SeqCst) && *job.state.lock().unwrap() == State::Queued {
                 job.set_state(State::Paused, None);
                 self.inner.store.set_state(id, State::Paused, None)?;
+                job.finished.send_replace(Some(State::Paused));
                 return Ok(());
             }
             let token = job.cancel.lock().unwrap().clone();
@@ -570,8 +591,10 @@ impl Engine {
             if let Some(s) = *rx.borrow() {
                 return Ok(s);
             }
-            if !job.running.load(Ordering::SeqCst) {
-                return Ok(*job.state.lock().unwrap());
+            // A download waiting in its queue isn't finished: keep waiting until it runs and stops.
+            let st = *job.state.lock().unwrap();
+            if !job.running.load(Ordering::SeqCst) && st != State::Queued {
+                return Ok(st);
             }
             if rx.changed().await.is_err() {
                 return Ok(*job.state.lock().unwrap());

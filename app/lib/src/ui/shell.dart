@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:super_drag_and_drop/super_drag_and_drop.dart';
+
+import 'drop_links.dart';
 
 import '../engine/providers.dart';
 import 'actions.dart';
@@ -22,6 +25,7 @@ class MainWindow extends ConsumerStatefulWidget {
 class _MainWindowState extends ConsumerState<MainWindow> {
   final _searchFocus = FocusNode();
   final _listFocus = FocusNode();
+  bool _dropping = false;
 
   @override
   void dispose() {
@@ -58,26 +62,42 @@ class _MainWindowState extends ConsumerState<MainWindow> {
         autofocus: true,
         child: Scaffold(
           backgroundColor: c.bg,
-          body: Column(
-            children: [
-              Expanded(
-                child: Row(
+          body: DropRegion(
+            formats: const [Formats.uri, Formats.fileUri, Formats.plainText],
+            hitTestBehavior: HitTestBehavior.opaque,
+            onDropOver: (e) => DropOperation.copy,
+            onDropEnter: (_) => setState(() => _dropping = true),
+            onDropLeave: (_) => setState(() => _dropping = false),
+            onPerformDrop: (e) async {
+              setState(() => _dropping = false);
+              await handleDrop(context, ref, e.session.items);
+            },
+            child: Stack(
+              children: [
+                Column(
                   children: [
-                    const Sidebar(),
                     Expanded(
-                      child: Column(
+                      child: Row(
                         children: [
-                          FalconToolbar(searchFocus: _searchFocus),
-                          const Expanded(child: DownloadTable()),
-                          if (showDetails && hasFocused) const DetailsPanel(),
+                          const Sidebar(),
+                          Expanded(
+                            child: Column(
+                              children: [
+                                FalconToolbar(searchFocus: _searchFocus),
+                                const Expanded(child: DownloadTable()),
+                                if (showDetails && hasFocused) const DetailsPanel(),
+                              ],
+                            ),
+                          ),
                         ],
                       ),
                     ),
+                    const FalconStatusBar(),
                   ],
                 ),
-              ),
-              const FalconStatusBar(),
-            ],
+                if (_dropping) const DropOverlay(),
+              ],
+            ),
           ),
         ),
       ),

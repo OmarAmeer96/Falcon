@@ -97,6 +97,16 @@ Future<List<DownloadView>> listDownloads() => RustLib.instance.api.crateApiFalco
 /// When Dart cancels the subscription (window hidden in the tray), the engine stops building updates.
 Stream<List<DownloadView>> watchProgress() => RustLib.instance.api.crateApiFalconWatchProgress();
 
+/// One event each time a download stops (completed, failed...). Costs nothing while idle,
+/// so the app keeps it open even when the window is in the tray (notifications).
+Stream<StopEvent> watchEvents() => RustLib.instance.api.crateApiFalconWatchEvents();
+
+/// Watches the clipboard for download links (only file types Falcon knows, when `only_known_types`).
+/// Sends each new link once. Calling it again replaces the previous watcher.
+Stream<String> watchClipboard({required bool onlyKnownTypes}) => RustLib.instance.api.crateApiFalconWatchClipboard(onlyKnownTypes: onlyKnownTypes);
+
+Future<void> stopClipboardWatch() => RustLib.instance.api.crateApiFalconStopClipboardWatch();
+
 /// Flushes and stops everything before the app exits.
 Future<void> shutdownEngine() => RustLib.instance.api.crateApiFalconShutdownEngine();
 
@@ -403,4 +413,28 @@ class SegmentView {
   bool operator ==(Object other) =>
       identical(this, other) ||
       other is SegmentView && runtimeType == other.runtimeType && start == other.start && end == other.end && pos == other.pos && speed == other.speed;
+}
+
+class StopEvent {
+  final PlatformInt64 id;
+  final String state;
+  final String fileName;
+  final String filePath;
+  final String? error;
+
+  const StopEvent({required this.id, required this.state, required this.fileName, required this.filePath, this.error});
+
+  @override
+  int get hashCode => id.hashCode ^ state.hashCode ^ fileName.hashCode ^ filePath.hashCode ^ error.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is StopEvent &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          state == other.state &&
+          fileName == other.fileName &&
+          filePath == other.filePath &&
+          error == other.error;
 }

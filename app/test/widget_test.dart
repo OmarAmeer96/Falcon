@@ -223,4 +223,20 @@ void main() {
     );
     expect(find.text('file-0001.zip'), findsOneWidget); // oldest is last when newest first
   });
+
+  testWidgets('Arabic: translated, right to left, sidebar on the right', (tester) async {
+    final fake = FakeEngine();
+    fake.items[1] = fake.make(1, name: 'محاضرة.pdf', done: 400, category: 'documents');
+    await pumpApp(tester, engine: fake, settings: const AppSettings(downloadDir: '/dl', locale: 'ar'));
+    expect(find.text('كل التنزيلات'), findsOneWidget);
+    expect(find.text('تنزيل جديد'), findsOneWidget);
+    final dir = Directionality.of(tester.element(find.byKey(const Key('download-list'))));
+    expect(dir, TextDirection.rtl);
+    final sidebarX = tester.getCenter(find.byKey(const Key('side-all'))).dx;
+    final listX = tester.getCenter(find.byKey(const Key('download-list'))).dx;
+    expect(sidebarX, greaterThan(listX));
+    await tester.tap(find.byKey(const Key('row-1')));
+    await tester.pumpAndSettle();
+    expect(find.text('قيد التنزيل'), findsWidgets);
+  });
 }

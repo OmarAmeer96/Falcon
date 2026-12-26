@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'src/desktop/desktop.dart';
 import 'src/engine/engine_api.dart';
 import 'src/engine/providers.dart';
 import 'src/engine/rust_engine.dart';
@@ -59,6 +60,7 @@ class FalconApp extends ConsumerWidget {
     final locale = ref.watch(settingsProvider.select((s) => s.locale));
     return MaterialApp(
       title: 'Falcon',
+      navigatorKey: navigatorKey,
       debugShowCheckedModeBanner: false,
       themeMode: switch (theme) {
         'light' => ThemeMode.light,

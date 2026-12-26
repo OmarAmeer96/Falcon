@@ -299,7 +299,7 @@
  "setConnections": "Connections",
  "setConnectionsSub": "How Falcon splits and retries each download.",
  "setGeneral": "General",
- "setGeneralSub": "Look, folders and the details panel.",
+ "setGeneralSub": "Look, language, folders and how Falcon runs with Windows.",
  "setSpeed": "Speed and quota",
  "setSpeedSub": "Keep some bandwidth for everything else.",
  "settings": "Settings",
@@ -353,5 +353,31 @@
   }
  },
  "validatorChecked": "ETag checked",
- "yesterday": "Yesterday"
+ "yesterday": "Yesterday",
+ "trayShow": "Show Falcon",
+ "trayPauseAll": "Pause all",
+ "trayResumeAll": "Resume all",
+ "trayQuit": "Quit Falcon",
+ "notifyDone": "Download complete",
+ "notifyFailed": "{name} stopped",
+ "@notifyFailed": {
+  "placeholders": {
+   "name": {
+    "type": "String"
+   }
+  }
+ },
+ "notifyLinkCopied": "Download link copied",
+ "downloadEllipsis": "Download…",
+ "dropHere": "Drop links here to download",
+ "language": "Language",
+ "clipboardWatch": "Watch the clipboard",
+ "clipboardWatchSub": "When you copy a download link, Falcon offers to download it.",
+ "closeToTray": "Keep running in the tray",
+ "closeToTraySub": "Closing the window hides Falcon next to the clock; downloads continue.",
+ "startWithWindows": "Start with Windows",
+ "startWithWindowsSub": "Falcon starts in the tray when you sign in, and its queues run.",
+ "notifyComplete": "Notify when a download finishes",
+ "notifyError": "Notify when a download stops with a problem",
+ "playSound": "Play a sound when a download finishes"
 }

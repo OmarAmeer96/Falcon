@@ -62,5 +62,21 @@ if ($Cli -ne "") {
   }
   Stop-Process -Id $p.Id -Force
 }
+# Started with --minimized (as at Windows sign-in): Falcon lives in the tray, no window, no UI updates.
+$env:FALCON_DATA_DIR = if ($Cli -ne "") { Join-Path $bench "data1000" } else { Join-Path $bench "data" }
+$p = Start-Process -FilePath $Exe -ArgumentList '--minimized' -PassThru
+Start-Sleep -Seconds 12
+$proc = Get-Process -Id $p.Id
+$c0 = $proc.TotalProcessorTime.TotalMilliseconds
+Start-Sleep -Seconds 30
+$proc.Refresh()
+$c1 = $proc.TotalProcessorTime.TotalMilliseconds
+$res["in_tray"] = [ordered]@{
+  window_visible   = ($proc.MainWindowHandle -ne 0)
+  working_set_mb   = [math]::Round($proc.WorkingSet64 / 1MB, 1)
+  private_mb       = [math]::Round($proc.PrivateMemorySize64 / 1MB, 1)
+  idle_cpu_pct_machine = [math]::Round(($c1 - $c0) / (30000 * $cores) * 100, 2)
+}
+Stop-Process -Id $p.Id -Force
 $res | ConvertTo-Json -Depth 4 | Set-Content (Join-Path $OutDir "perf.json")
 $res | ConvertTo-Json -Depth 4

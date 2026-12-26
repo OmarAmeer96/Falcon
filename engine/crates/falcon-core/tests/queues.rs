@@ -218,3 +218,22 @@ async fn batch_adds_without_probing_then_learns_the_file() {
         assert_eq!(falcon_core::checksum::hash_file(std::path::Path::new(&rec.file_path), falcon_core::HashAlgo::Sha256).unwrap(), expected_sha256(300000, 70));
     }
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn stop_events_for_notifications() {
+    let srv = TestServer::start().await.unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let engine = Engine::open(cfg(None)).await.unwrap();
+    let mut ev = engine.events();
+    let ok = engine.add(AddRequest { url: srv.url("/file?size=200000&seed=3"), dir: dir.path().into(), start: true, ..Default::default() }).await.unwrap();
+    let e = tokio::time::timeout(Duration::from_secs(20), ev.recv()).await.unwrap().unwrap();
+    assert_eq!((e.id, e.state), (ok, State::Completed));
+    assert!(e.file_path.ends_with(".bin") || !e.file_path.is_empty());
+    let bad = engine.add(AddRequest { url: srv.url("/file?size=200000&seed=3&expire_after=1"), dir: dir.path().into(), start: true, ..Default::default() }).await;
+    if let Ok(id) = bad {
+        let e = tokio::time::timeout(Duration::from_secs(20), ev.recv()).await.unwrap().unwrap();
+        assert_eq!(e.id, id);
+        assert_ne!(e.state, State::Completed);
+        assert!(e.error.is_some());
+    }
+}

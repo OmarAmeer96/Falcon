@@ -22,7 +22,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   AnyhowException dco_decode_AnyhowException(dynamic raw);
 
   @protected
+  RustStreamSink<String> dco_decode_StreamSink_String_Sse(dynamic raw);
+
+  @protected
   RustStreamSink<List<DownloadView>> dco_decode_StreamSink_list_download_view_Sse(dynamic raw);
+
+  @protected
+  RustStreamSink<StopEvent> dco_decode_StreamSink_stop_event_Sse(dynamic raw);
 
   @protected
   String dco_decode_String(dynamic raw);
@@ -106,6 +112,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SegmentView dco_decode_segment_view(dynamic raw);
 
   @protected
+  StopEvent dco_decode_stop_event(dynamic raw);
+
+  @protected
   int dco_decode_u_32(dynamic raw);
 
   @protected
@@ -121,7 +130,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   AnyhowException sse_decode_AnyhowException(SseDeserializer deserializer);
 
   @protected
+  RustStreamSink<String> sse_decode_StreamSink_String_Sse(SseDeserializer deserializer);
+
+  @protected
   RustStreamSink<List<DownloadView>> sse_decode_StreamSink_list_download_view_Sse(SseDeserializer deserializer);
+
+  @protected
+  RustStreamSink<StopEvent> sse_decode_StreamSink_stop_event_Sse(SseDeserializer deserializer);
 
   @protected
   String sse_decode_String(SseDeserializer deserializer);
@@ -205,6 +220,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SegmentView sse_decode_segment_view(SseDeserializer deserializer);
 
   @protected
+  StopEvent sse_decode_stop_event(SseDeserializer deserializer);
+
+  @protected
   int sse_decode_u_32(SseDeserializer deserializer);
 
   @protected
@@ -223,7 +241,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_AnyhowException(AnyhowException self, SseSerializer serializer);
 
   @protected
+  void sse_encode_StreamSink_String_Sse(RustStreamSink<String> self, SseSerializer serializer);
+
+  @protected
   void sse_encode_StreamSink_list_download_view_Sse(RustStreamSink<List<DownloadView>> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_StreamSink_stop_event_Sse(RustStreamSink<StopEvent> self, SseSerializer serializer);
 
   @protected
   void sse_encode_String(String self, SseSerializer serializer);
@@ -305,6 +329,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_segment_view(SegmentView self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_stop_event(StopEvent self, SseSerializer serializer);
 
   @protected
   void sse_encode_u_32(int self, SseSerializer serializer);

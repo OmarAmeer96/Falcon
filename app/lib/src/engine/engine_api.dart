@@ -39,6 +39,13 @@ abstract class EngineApi {
   Future<List<ListItem>> parseList(String text);
   Future<String> exportList(List<int> ids, String format);
 
+  /// One event per download that stops (completed, failed...): cheap, kept open in the tray.
+  Stream<StopInfo> stopEvents();
+
+  /// New download links copied to the clipboard (Windows).
+  Stream<String> clipboardLinks();
+  Future<void> stopClipboard();
+
   Future<String?> getSetting(String key);
   Future<void> setSetting(String key, String value);
   Future<int> diskFree(String path);
@@ -73,6 +80,15 @@ class AddArgs {
   final String? cookie;
   final String? userAgent;
   final bool deferProbe;
+}
+
+class StopInfo {
+  const StopInfo({required this.id, required this.state, required this.fileName, required this.filePath, this.error});
+  final int id;
+  final String state;
+  final String fileName;
+  final String filePath;
+  final String? error;
 }
 
 class ProbeInfo {

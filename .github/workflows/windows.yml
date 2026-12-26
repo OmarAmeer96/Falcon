@@ -174,10 +174,18 @@ jobs:
           while (-not (Test-Path "$env:FALCON_BENCH_DIR/first_frame.txt") -and $sw.Elapsed.TotalSeconds -lt 30) { Start-Sleep -Milliseconds 100 }
           if (-not (Test-Path "$env:FALCON_BENCH_DIR/first_frame.txt")) { "FAIL: installed app did not show its window" | Add-Content $log; exit 1 }
           "installed app started and drew its first frame in $([math]::Round($sw.Elapsed.TotalMilliseconds)) ms" | Add-Content $log
+          # a second start must not open a second Falcon
+          Start-Process -FilePath $app | Out-Null
+          Start-Sleep -Seconds 5
+          $count = @(Get-Process -Name falcon -ErrorAction SilentlyContinue).Count
+          "Falcon processes after starting it a second time: $count" | Add-Content $log
+          if ($count -ne 1) { "FAIL: second instance stayed open" | Add-Content $log; exit 1 }
           Stop-Process -Id $p.Id -Force; Start-Sleep -Seconds 2
+          if (Test-Path "$env:APPDATA/Microsoft/Windows/Start Menu/Programs/Falcon.lnk") { "start menu shortcut: present" | Add-Content $log } else { "FAIL: no start menu shortcut" | Add-Content $log; exit 1 }
           Start-Process -FilePath "$env:LOCALAPPDATA/Programs/Falcon/unins000.exe" -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES' -Wait
           Start-Sleep -Seconds 3
           if (Test-Path "$env:LOCALAPPDATA/Programs/Falcon") { "FAIL: program folder left after uninstall" | Add-Content $log; exit 1 }
+          if (Test-Path "$env:APPDATA/Microsoft/Windows/Start Menu/Programs/Falcon.lnk") { "FAIL: start menu shortcut left" | Add-Content $log; exit 1 }
           "uninstalled cleanly (program folder removed)" | Add-Content $log
 
       - name: Summary
@@ -233,6 +241,19 @@ jobs:
           $extra = @(); if (Test-Path ci-out/frames.json) { $extra += (Resolve-Path ci-out/frames.json).Path }
           gh release create $tag (Get-ChildItem dist/*.exe).FullName ci-out/SUMMARY.md ci-out/perf.json @extra @shots --prerelease --target "${{ github.sha }}" --title "Falcon $tag" --notes-file $notes
           gh release view $tag --json url,assets --jq '.url, (.assets[].name)' | Tee-Object -FilePath ci-out/release.txt
+
+      # M1 was published under the tag "vX" by mistake; give it its proper name once.
+      - name: Rename the M1 pre-release (vX to v0.1.0-m1)
+        if: env.RELEASE_TAG == 'v0.2.0-m2'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view vX --json tagName 2>$null
+          if ($LASTEXITCODE -eq 0) {
+            gh release edit vX --tag v0.1.0-m1 --title "Falcon v0.1.0-m1" --notes-file docs/releases/v0.1.0-m1.md *>&1 | Tee-Object -FilePath ci-out/rename-m1.txt
+            if ($LASTEXITCODE -eq 0) { gh api -X DELETE "repos/${{ github.repository }}/git/refs/tags/vX" *>&1 | Add-Content ci-out/rename-m1.txt }
+          }
 
       - name: Fail if any test failed
         if: always()

@@ -474,7 +474,7 @@ class SEn extends S {
   String get setGeneral => 'General';
 
   @override
-  String get setGeneralSub => 'Look, folders and the details panel.';
+  String get setGeneralSub => 'Look, language, folders and how Falcon runs with Windows.';
 
   @override
   String get setSpeed => 'Speed and quota';
@@ -599,4 +599,63 @@ class SEn extends S {
 
   @override
   String get yesterday => 'Yesterday';
+
+  @override
+  String get trayShow => 'Show Falcon';
+
+  @override
+  String get trayPauseAll => 'Pause all';
+
+  @override
+  String get trayResumeAll => 'Resume all';
+
+  @override
+  String get trayQuit => 'Quit Falcon';
+
+  @override
+  String get notifyDone => 'Download complete';
+
+  @override
+  String notifyFailed(String name) {
+    return '$name stopped';
+  }
+
+  @override
+  String get notifyLinkCopied => 'Download link copied';
+
+  @override
+  String get downloadEllipsis => 'Download…';
+
+  @override
+  String get dropHere => 'Drop links here to download';
+
+  @override
+  String get language => 'Language';
+
+  @override
+  String get clipboardWatch => 'Watch the clipboard';
+
+  @override
+  String get clipboardWatchSub => 'When you copy a download link, Falcon offers to download it.';
+
+  @override
+  String get closeToTray => 'Keep running in the tray';
+
+  @override
+  String get closeToTraySub => 'Closing the window hides Falcon next to the clock; downloads continue.';
+
+  @override
+  String get startWithWindows => 'Start with Windows';
+
+  @override
+  String get startWithWindowsSub => 'Falcon starts in the tray when you sign in, and its queues run.';
+
+  @override
+  String get notifyComplete => 'Notify when a download finishes';
+
+  @override
+  String get notifyError => 'Notify when a download stops with a problem';
+
+  @override
+  String get playSound => 'Play a sound when a download finishes';
 }

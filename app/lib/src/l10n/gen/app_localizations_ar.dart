@@ -13,590 +13,658 @@ class SAr extends S {
   String get appTitle => 'فالكون';
 
   @override
-  String get adaptive => 'Adaptive connections';
+  String get adaptive => 'اتصالات تكيّفية';
 
   @override
-  String get adaptiveHint => 'Falcon adds a connection only while it makes the download faster.';
+  String get adaptiveHint => 'يضيف فالكون اتصالًا فقط ما دام يسرّع التنزيل.';
 
   @override
-  String get adaptiveSub => 'Add a connection only while it raises the total speed. Turn off to always open the maximum.';
+  String get adaptiveSub => 'أضف اتصالًا فقط ما دام يرفع السرعة الكلية. أوقفه لفتح الحد الأقصى دائمًا.';
 
   @override
-  String get addToQueue => 'Add to queue';
+  String get addToQueue => 'أضف إلى قائمة الانتظار';
 
   @override
-  String get address => 'Address';
+  String get address => 'العنوان';
 
   @override
   String get addressHint => 'https://example.com/file.zip';
 
   @override
-  String get atOnce => 'Downloads at the same time';
+  String get atOnce => 'التنزيلات في الوقت نفسه';
 
   @override
-  String get atOnceSub => 'Across all queues. Others wait in their queue.';
+  String get atOnceSub => 'عبر كل قوائم الانتظار. البقية تنتظر دورها.';
 
   @override
   String autoUpTo(int n) {
-    return 'Auto · up to $n';
+    return 'تلقائي · حتى $n';
   }
 
   @override
-  String get batch => 'Batch';
+  String get batch => 'دفعة';
 
   @override
   String batchAddN(int n) {
-    return 'Add $n';
+    return 'أضف $n';
   }
 
   @override
   String batchAdded(int n) {
-    return 'Added $n downloads to the queue.';
+    return 'أُضيف $n تنزيل إلى قائمة الانتظار.';
   }
 
   @override
   String batchCount(int n) {
-    String _temp0 = intl.Intl.pluralLogic(n, locale: localeName, other: '$n addresses', one: '1 address', zero: 'No addresses yet');
+    String _temp0 = intl.Intl.pluralLogic(
+      n,
+      locale: localeName,
+      other: '$n عنوان',
+      many: '$n عنوانًا',
+      few: '$n عناوين',
+      two: 'عنوانان',
+      one: 'عنوان واحد',
+      zero: 'لا عناوين بعد',
+    );
     return '$_temp0';
   }
 
   @override
-  String get batchFolderHint => 'Files go to their category folders unless you choose another folder.';
+  String get batchFolderHint => 'تُحفظ الملفات في مجلدات فئاتها ما لم تختر مجلدًا آخر.';
 
   @override
-  String get batchListHint => 'Paste text with links, one or many per line.';
+  String get batchListHint => 'الصق نصًا فيه روابط، رابط أو أكثر في كل سطر.';
 
   @override
-  String get batchListTab => 'List of links';
+  String get batchListTab => 'قائمة روابط';
 
   @override
-  String get batchPatternHint => 'Use [1-50] or [001-120] for numbers and [a-z] for letters. Several ranges are allowed.';
+  String get batchPatternHint => 'استخدم ‎[1-50]‎ أو ‎[001-120]‎ للأرقام و‎[a-z]‎ للحروف. يمكن استخدام أكثر من نطاق.';
 
   @override
-  String get batchPatternTab => 'Pattern';
+  String get batchPatternTab => 'نمط';
 
   @override
-  String get batchStartQueue => 'Start the queue';
+  String get batchStartQueue => 'ابدأ قائمة الانتظار';
 
   @override
-  String get batchTitle => 'Batch download';
+  String get batchTitle => 'تنزيل دفعة';
 
   @override
-  String get browse => 'Browse';
+  String get browse => 'تصفّح';
 
   @override
-  String get cancel => 'Cancel';
+  String get cancel => 'إلغاء';
 
   @override
-  String get catCompressed => 'Compressed';
+  String get catCompressed => 'مضغوطة';
 
   @override
-  String get catDocuments => 'Documents';
+  String get catDocuments => 'مستندات';
 
   @override
-  String get catGeneral => 'General';
+  String get catGeneral => 'عام';
 
   @override
-  String get catMusic => 'Music';
+  String get catMusic => 'صوتيات';
 
   @override
-  String get catPrograms => 'Programs';
+  String get catPrograms => 'برامج';
 
   @override
-  String get catVideo => 'Video';
+  String get catVideo => 'فيديو';
 
   @override
-  String get category => 'Category';
+  String get category => 'الفئة';
 
   @override
-  String get categoryFolders => 'Category folders';
+  String get categoryFolders => 'مجلدات الفئات';
 
   @override
-  String get categoryFoldersSub => 'Save each file type in its own folder inside the downloads folder.';
+  String get categoryFoldersSub => 'احفظ كل نوع من الملفات في مجلده داخل مجلد التنزيلات.';
 
   @override
-  String get change => 'Change';
+  String get change => 'تغيير';
 
   @override
-  String get changesApply => 'Changes apply right away.';
+  String get changesApply => 'تُطبَّق التغييرات فورًا.';
 
   @override
-  String get checksumHint => 'Paste the MD5, SHA-1 or SHA-256 from the website';
+  String get checksumHint => 'الصق قيمة MD5 أو SHA-1 أو SHA-256 من الموقع';
 
   @override
-  String get checksumOptional => 'Checksum (optional)';
+  String get checksumOptional => 'بصمة التحقق (اختيارية)';
 
   @override
-  String get colAdded => 'Added';
+  String get colAdded => 'أُضيف';
 
   @override
-  String get colCategory => 'Category';
+  String get colCategory => 'الفئة';
 
   @override
-  String get colConnections => 'Connections';
+  String get colConnections => 'الاتصالات';
 
   @override
-  String get colEta => 'Time left';
+  String get colEta => 'الوقت المتبقي';
 
   @override
-  String get colFolder => 'Folder';
+  String get colFolder => 'المجلد';
 
   @override
-  String get colName => 'Name';
+  String get colName => 'الاسم';
 
   @override
-  String get colProgress => 'Progress';
+  String get colProgress => 'التقدّم';
 
   @override
-  String get colSize => 'Size';
+  String get colSize => 'الحجم';
 
   @override
-  String get colSpeed => 'Speed';
+  String get colSpeed => 'السرعة';
 
   @override
-  String get colStatus => 'Status';
+  String get colStatus => 'الحالة';
 
   @override
-  String get connections => 'Connections';
+  String get connections => 'الاتصالات';
 
   @override
-  String get copyAddress => 'Copy address';
+  String get copyAddress => 'انسخ العنوان';
 
   @override
-  String get delete => 'Delete';
+  String get delete => 'حذف';
 
   @override
-  String get deleteBody => 'They leave the list. Finished files stay on your disk unless you tick the box.';
+  String get deleteBody => 'ستُزال من القائمة. تبقى الملفات المكتملة على القرص ما لم تحدد المربع.';
 
   @override
-  String get deleteFilesToo => 'Also delete the files from disk';
+  String get deleteFilesToo => 'احذف الملفات من القرص أيضًا';
 
   @override
   String deleteManyTitle(int n) {
-    return 'Delete $n downloads?';
+    return 'حذف $n تنزيلات؟';
   }
 
   @override
   String deleteOneTitle(String name) {
-    return 'Delete $name?';
+    return 'حذف $name؟';
   }
 
   @override
-  String get done => 'Done';
+  String get done => 'اكتمل';
 
   @override
-  String get downloadFolder => 'Downloads folder';
+  String get downloadFolder => 'مجلد التنزيلات';
 
   @override
-  String get downloadNow => 'Download now';
+  String get downloadNow => 'نزّل الآن';
 
   @override
-  String get emptyBody => 'Paste a link, drop one here, or press Ctrl+N.';
+  String get emptyBody => 'الصق رابطًا، أو أفلته هنا، أو اضغط Ctrl+N.';
 
   @override
-  String get emptyTitle => 'Nothing here yet';
+  String get emptyTitle => 'لا شيء هنا بعد';
 
   @override
   String exactly(int n) {
-    return 'Exactly $n';
+    return '$n بالضبط';
   }
 
   @override
-  String get expiredLinks => 'Expired links';
+  String get expiredLinks => 'الروابط المنتهية';
 
   @override
-  String get expiredLinksSub => 'When a link stops working, give Falcon a fresh one and it continues the same parts.';
+  String get expiredLinksSub => 'إذا توقف رابط عن العمل، أعطِ فالكون رابطًا جديدًا فيكمل الأجزاء نفسها.';
 
   @override
   String exportDone(int n) {
-    return 'Exported $n downloads.';
+    return 'صُدّر $n تنزيل.';
   }
 
   @override
-  String get exportEf2 => 'EF2 list (other download managers)';
+  String get exportEf2 => 'قائمة EF2 (برامج تنزيل أخرى)';
 
   @override
-  String get exportJson => 'Falcon list (JSON)';
+  String get exportJson => 'قائمة فالكون (JSON)';
 
   @override
-  String get exportList => 'Export';
+  String get exportList => 'تصدير';
 
   @override
-  String get exportTxt => 'Text file (one address per line)';
+  String get exportTxt => 'ملف نصي (عنوان في كل سطر)';
 
   @override
-  String get fixedHint => 'Falcon always opens this many connections.';
+  String get fixedHint => 'يفتح فالكون هذا العدد من الاتصالات دائمًا.';
 
   @override
-  String get folder => 'Folder';
+  String get folder => 'المجلد';
 
   @override
-  String get forgetAll => 'Forget all';
+  String get forgetAll => 'انسَ الكل';
 
   @override
   String freeSpace(String drive, String size) {
-    return '$drive $size free';
+    return '$drive متاح $size';
   }
 
   @override
   String importDone(int n) {
-    return 'Added $n downloads from the list.';
+    return 'أُضيف $n تنزيل من القائمة.';
   }
 
   @override
-  String get importFromFile => 'Import from a file…';
+  String get importFromFile => 'استيراد من ملف…';
 
   @override
-  String get importList => 'Import';
+  String get importList => 'استيراد';
 
   @override
-  String get importNone => 'No download links found in that file.';
+  String get importNone => 'لم تُعثر على روابط تنزيل في هذا الملف.';
 
   @override
   String importPartly(int n, String error) {
-    return 'Added $n. Some failed: $error';
+    return 'أُضيف $n. تعذّر بعضها: $error';
   }
 
   @override
-  String get importTypes => 'Download lists';
+  String get importTypes => 'قوائم التنزيل';
 
   @override
-  String get limitThis => 'Limit this download\'s speed…';
+  String get limitThis => 'حدّد سرعة هذا التنزيل…';
 
   @override
-  String get limitThisTitle => 'Speed limit for this download';
+  String get limitThisTitle => 'حد السرعة لهذا التنزيل';
 
   @override
-  String get limitValue => 'Limit';
+  String get limitValue => 'الحد';
 
   @override
   String limitedTo(String speed) {
-    return 'limited to $speed';
+    return 'محدود بـ $speed';
   }
 
   @override
-  String get listColumns => 'List columns';
+  String get listColumns => 'أعمدة القائمة';
 
   @override
-  String get mbPerHour => 'MB per hour';
+  String get mbPerHour => 'م.ب في الساعة';
 
   @override
-  String get monthsShort => 'Jan,Feb,Mar,Apr,May,Jun,Jul,Aug,Sep,Oct,Nov,Dec';
+  String get monthsShort => 'يناير,فبراير,مارس,أبريل,مايو,يونيو,يوليو,أغسطس,سبتمبر,أكتوبر,نوفمبر,ديسمبر';
 
   @override
-  String get mostConnections => 'Most connections per download';
+  String get mostConnections => 'أقصى عدد اتصالات لكل تنزيل';
 
   @override
-  String get mostConnectionsSub => 'From 1 to 32. Some servers limit connections per visitor, and Falcon backs off when that happens.';
+  String get mostConnectionsSub => 'من 1 إلى 32. بعض الخوادم تحدّ الاتصالات لكل زائر، ويتراجع فالكون عندها.';
 
   @override
   String moveToQueue(String queue) {
-    return 'Move to $queue';
+    return 'انقل إلى $queue';
   }
 
   @override
   String nActive(int n) {
-    return '$n active';
+    return '$n نشط';
   }
 
   @override
   String nConnections(int n) {
-    String _temp0 = intl.Intl.pluralLogic(n, locale: localeName, other: '$n connections', one: '1 connection');
+    String _temp0 = intl.Intl.pluralLogic(n, locale: localeName, other: '$n اتصال', many: '$n اتصالًا', few: '$n اتصالات', two: 'اتصالان', one: 'اتصال واحد');
     return '$_temp0';
   }
 
   @override
-  String get newDownload => 'New download';
+  String get newDownload => 'تنزيل جديد';
 
   @override
-  String get noLimit => 'No limit';
+  String get noLimit => 'بلا حد';
 
   @override
-  String get noLimitShort => 'No limit';
+  String get noLimitShort => 'بلا حد';
 
   @override
-  String get noMatches => 'No downloads match your search';
+  String get noMatches => 'لا تنزيلات تطابق بحثك';
 
   @override
-  String get noQuota => 'no quota';
+  String get noQuota => 'بلا حصة';
 
   @override
-  String get notResumable => 'Can\'t resume';
+  String get notResumable => 'لا يمكن الاستكمال';
 
   @override
-  String get off => 'Off';
+  String get off => 'متوقف';
 
   @override
-  String get openFile => 'Open file';
+  String get openFile => 'افتح الملف';
 
   @override
-  String get openFolder => 'Open folder';
+  String get openFolder => 'افتح المجلد';
 
   @override
-  String get pause => 'Pause';
+  String get pause => 'إيقاف مؤقت';
 
   @override
-  String get queue => 'Queue';
+  String get queue => 'قائمة الانتظار';
 
   @override
-  String get queueAdd => 'New queue';
+  String get queueAdd => 'قائمة انتظار جديدة';
 
   @override
-  String get queueAtOnce => 'Downloads at the same time';
+  String get queueAtOnce => 'التنزيلات في الوقت نفسه';
 
   @override
-  String get queueAtOnceHint => 'The rest wait their turn in this queue\'s order.';
+  String get queueAtOnceHint => 'البقية تنتظر دورها بترتيب هذه القائمة.';
 
   @override
-  String get queueDefaultName => 'New queue';
+  String get queueDefaultName => 'قائمة انتظار جديدة';
 
   @override
-  String get queueDelete => 'Delete queue';
+  String get queueDelete => 'احذف القائمة';
 
   @override
-  String get queueDeleteBody => 'Its downloads move to the main queue. No files are deleted.';
+  String get queueDeleteBody => 'تنتقل تنزيلاتها إلى القائمة الرئيسية. لا تُحذف أي ملفات.';
 
   @override
   String queueDeleteTitle(String name) {
-    return 'Delete $name?';
+    return 'حذف $name؟';
   }
 
   @override
-  String get queueEdit => 'Edit queue';
+  String get queueEdit => 'عدّل القائمة';
 
   @override
-  String get queueName => 'Name';
+  String get queueName => 'الاسم';
 
   @override
   String queueRunning(String names, int n) {
-    return 'Queue: $names · $n waiting';
+    return 'قائمة الانتظار: $names · $n بانتظار';
   }
 
   @override
-  String get queueStart => 'Start queue';
+  String get queueStart => 'ابدأ القائمة';
 
   @override
-  String get queueStop => 'Stop queue';
+  String get queueStop => 'أوقف القائمة';
 
   @override
   String queuesStopped(int n) {
-    return 'Queues stopped · $n waiting';
+    return 'قوائم الانتظار متوقفة · $n بانتظار';
   }
 
   @override
-  String get quota => 'Hourly quota';
+  String get quota => 'الحصة بالساعة';
 
   @override
   String quotaLine(String used, String limit) {
-    return 'Quota $used of $limit this hour';
+    return 'الحصة $used من $limit هذه الساعة';
   }
 
   @override
-  String get quotaSub => 'Falcon pauses downloads once this much is used in an hour, and continues when the hour resets.';
+  String get quotaSub => 'يوقف فالكون التنزيلات حين يُستهلك هذا القدر في ساعة، ويستأنف مع بداية الساعة التالية.';
 
   @override
-  String get quotaValue => 'Allowance';
+  String get quotaValue => 'المسموح';
 
   @override
-  String get rangesOk => 'Ranges OK';
+  String get rangesOk => 'يدعم الأجزاء';
 
   @override
   String refreshBody(String name) {
-    return 'Paste a fresh link to $name. Falcon checks it\'s the same file and continues where it stopped.';
+    return 'الصق رابطًا جديدًا لـ $name. يتأكد فالكون أنه الملف نفسه ويكمل من حيث توقف.';
   }
 
   @override
-  String get refreshContinue => 'Continue';
+  String get refreshContinue => 'تابِع';
 
   @override
-  String get refreshLink => 'Refresh link';
+  String get refreshLink => 'حدّث الرابط';
 
   @override
-  String get refreshTitle => 'Give a fresh link';
+  String get refreshTitle => 'أعطِ رابطًا جديدًا';
 
   @override
   String rememberForSite(String host) {
-    return 'Remember category and folder for $host';
+    return 'تذكّر الفئة والمجلد لـ $host';
   }
 
   @override
-  String get removeLimit => 'Remove limit';
+  String get removeLimit => 'أزل الحد';
 
   @override
-  String get reset => 'Reset';
+  String get reset => 'إعادة';
 
   @override
-  String get restoreDefaults => 'Restore defaults';
+  String get restoreDefaults => 'استعد الافتراضي';
 
   @override
-  String get resumable => 'Resumable';
+  String get resumable => 'قابل للاستكمال';
 
   @override
-  String get resume => 'Resume';
+  String get resume => 'استئناف';
 
   @override
-  String get retries => 'Retries';
+  String get retries => 'إعادة المحاولة';
 
   @override
-  String get retriesSub => 'Falcon waits longer after each failed try.';
+  String get retriesSub => 'ينتظر فالكون مدة أطول بعد كل محاولة فاشلة.';
 
   @override
-  String get retriesValue => '10 tries, from 1 s, doubling';
+  String get retriesValue => '10 محاولات، من ثانية واحدة وتتضاعف';
 
   @override
-  String get save => 'Save';
+  String get save => 'حفظ';
 
   @override
-  String get saveAs => 'Save as';
+  String get saveAs => 'احفظ باسم';
 
   @override
-  String get search => 'Search';
+  String get search => 'بحث';
 
   @override
-  String get setAppearance => 'Toolbar and columns';
+  String get setAppearance => 'شريط الأدوات والأعمدة';
 
   @override
-  String get setAppearanceSub => 'Choose the toolbar buttons and the columns in the list.';
+  String get setAppearanceSub => 'اختر أزرار شريط الأدوات وأعمدة القائمة.';
 
   @override
-  String get setCategories => 'Categories';
+  String get setCategories => 'الفئات';
 
   @override
-  String get setCategoriesSub => 'Where each type of file is saved.';
+  String get setCategoriesSub => 'أين يُحفظ كل نوع من الملفات.';
 
   @override
-  String get setConnections => 'Connections';
+  String get setConnections => 'الاتصالات';
 
   @override
-  String get setConnectionsSub => 'How Falcon splits and retries each download.';
+  String get setConnectionsSub => 'كيف يقسّم فالكون كل تنزيل ويعيد المحاولة.';
 
   @override
-  String get setGeneral => 'General';
+  String get setGeneral => 'عام';
 
   @override
-  String get setGeneralSub => 'Look, folders and the details panel.';
+  String get setGeneralSub => 'المظهر واللغة والمجلدات وعمل فالكون مع ويندوز.';
 
   @override
-  String get setSpeed => 'Speed and quota';
+  String get setSpeed => 'السرعة والحصة';
 
   @override
-  String get setSpeedSub => 'Keep some bandwidth for everything else.';
+  String get setSpeedSub => 'احتفظ ببعض سرعة الإنترنت لبقية الأشياء.';
 
   @override
-  String get settings => 'Settings';
+  String get settings => 'الإعدادات';
 
   @override
-  String get showDetails => 'Details panel';
+  String get showDetails => 'لوحة التفاصيل';
 
   @override
-  String get showDetailsSub => 'Show connections and the segment map for the selected download.';
+  String get showDetailsSub => 'اعرض الاتصالات وخريطة الأجزاء للتنزيل المحدد.';
 
   @override
-  String get sideAll => 'All downloads';
+  String get sideAll => 'كل التنزيلات';
 
   @override
-  String get sideCategories => 'Categories';
+  String get sideCategories => 'الفئات';
 
   @override
-  String get sideCompleted => 'Completed';
+  String get sideCompleted => 'المكتملة';
 
   @override
-  String get sideDownloading => 'Downloading';
+  String get sideDownloading => 'قيد التنزيل';
 
   @override
-  String get sideDownloads => 'Downloads';
+  String get sideDownloads => 'التنزيلات';
 
   @override
-  String get sideFailed => 'Failed';
+  String get sideFailed => 'المتعثرة';
 
   @override
-  String get sideQueues => 'Queues';
+  String get sideQueues => 'قوائم الانتظار';
 
   @override
-  String get sideUnfinished => 'Unfinished';
+  String get sideUnfinished => 'غير المكتملة';
 
   @override
-  String get siteRules => 'Remembered sites';
+  String get siteRules => 'المواقع المحفوظة';
 
   @override
-  String get sizeUnknown => 'Size unknown';
+  String get sizeUnknown => 'الحجم غير معروف';
 
   @override
-  String get speedLimit => 'Speed limit';
+  String get speedLimit => 'حد السرعة';
 
   @override
-  String get speedLimitSub => 'The most all downloads may use together.';
+  String get speedLimitSub => 'أقصى ما تستخدمه كل التنزيلات معًا.';
 
   @override
-  String get stChanged => 'File changed';
+  String get stChanged => 'تغيّر الملف';
 
   @override
-  String get stChecksum => 'Checksum mismatch';
+  String get stChecksum => 'البصمة لا تطابق';
 
   @override
-  String get stCompleted => 'Completed';
+  String get stCompleted => 'مكتمل';
 
   @override
-  String get stDiskFull => 'Disk full';
+  String get stDiskFull => 'القرص ممتلئ';
 
   @override
-  String get stDownloading => 'Downloading';
+  String get stDownloading => 'قيد التنزيل';
 
   @override
-  String get stFailed => 'Failed';
+  String get stFailed => 'متعثّر';
 
   @override
-  String get stNeedsLink => 'Needs new link';
+  String get stNeedsLink => 'يحتاج رابطًا جديدًا';
 
   @override
-  String get stPaused => 'Paused';
+  String get stPaused => 'متوقف مؤقتًا';
 
   @override
-  String get stQueued => 'Queued';
+  String get stQueued => 'في الانتظار';
 
   @override
-  String get stQuota => 'Waiting for quota';
+  String get stQuota => 'بانتظار الحصة';
 
   @override
-  String get stVerifying => 'Verifying';
+  String get stVerifying => 'يتحقق';
 
   @override
-  String get startQueue => 'Start queue';
+  String get startQueue => 'ابدأ القائمة';
 
   @override
-  String get stopAll => 'Stop all';
+  String get stopAll => 'أوقف الكل';
 
   @override
-  String get stopQueue => 'Stop queue';
+  String get stopQueue => 'أوقف القائمة';
 
   @override
-  String get theme => 'Theme';
+  String get theme => 'المظهر';
 
   @override
-  String get themeDark => 'Dark';
+  String get themeDark => 'داكن';
 
   @override
-  String get themeLight => 'Light';
+  String get themeLight => 'فاتح';
 
   @override
-  String get themeSystem => 'Windows setting';
+  String get themeSystem => 'حسب ويندوز';
 
   @override
   String todayAt(String time) {
-    return 'Today $time';
+    return 'اليوم $time';
   }
 
   @override
-  String get toolbarButtons => 'Toolbar buttons';
+  String get toolbarButtons => 'أزرار شريط الأدوات';
 
   @override
   String upToConnections(int n) {
-    return 'up to $n connections';
+    return 'حتى $n اتصال';
   }
 
   @override
-  String get validatorChecked => 'ETag checked';
+  String get validatorChecked => 'تم التحقق من ETag';
 
   @override
-  String get yesterday => 'Yesterday';
+  String get yesterday => 'أمس';
+
+  @override
+  String get trayShow => 'اعرض فالكون';
+
+  @override
+  String get trayPauseAll => 'أوقف الكل مؤقتًا';
+
+  @override
+  String get trayResumeAll => 'استأنف الكل';
+
+  @override
+  String get trayQuit => 'أغلق فالكون';
+
+  @override
+  String get notifyDone => 'اكتمل التنزيل';
+
+  @override
+  String notifyFailed(String name) {
+    return 'توقف $name';
+  }
+
+  @override
+  String get notifyLinkCopied => 'نُسخ رابط تنزيل';
+
+  @override
+  String get downloadEllipsis => 'تنزيل…';
+
+  @override
+  String get dropHere => 'أفلت الروابط هنا لتنزيلها';
+
+  @override
+  String get language => 'اللغة';
+
+  @override
+  String get clipboardWatch => 'راقب الحافظة';
+
+  @override
+  String get clipboardWatchSub => 'حين تنسخ رابط تنزيل، يعرض فالكون تنزيله.';
+
+  @override
+  String get closeToTray => 'استمر في العمل من شريط المهام';
+
+  @override
+  String get closeToTraySub => 'إغلاق النافذة يخفي فالكون بجوار الساعة، والتنزيلات تستمر.';
+
+  @override
+  String get startWithWindows => 'ابدأ مع ويندوز';
+
+  @override
+  String get startWithWindowsSub => 'يبدأ فالكون بجوار الساعة عند تسجيل الدخول، وتعمل قوائم الانتظار.';
+
+  @override
+  String get notifyComplete => 'أخبرني حين يكتمل تنزيل';
+
+  @override
+  String get notifyError => 'أخبرني حين يتوقف تنزيل بسبب مشكلة';
+
+  @override
+  String get playSound => 'شغّل صوتًا حين يكتمل تنزيل';
 }

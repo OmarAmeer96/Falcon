@@ -16,19 +16,25 @@ class SegmentBar extends StatelessWidget {
       child: SizedBox(
         height: height,
         width: double.infinity,
-        child: CustomPaint(painter: _SegPainter(item, c)),
+        child: CustomPaint(painter: _SegPainter(item, c, Directionality.of(context) == TextDirection.rtl)),
       ),
     );
   }
 }
 
 class _SegPainter extends CustomPainter {
-  _SegPainter(this.item, this.c);
+  _SegPainter(this.item, this.c, this.rtl);
   final DownloadItem item;
   final FalconColors c;
+  final bool rtl;
 
   @override
   void paint(Canvas canvas, Size size) {
+    if (rtl) {
+      // Arabic layout: the file starts on the right
+      canvas.translate(size.width, 0);
+      canvas.scale(-1, 1);
+    }
     final track = Paint()..color = c.track;
     final r = Radius.circular(size.height / 2);
     canvas.drawRRect(RRect.fromRectAndRadius(Offset.zero & size, r), track);
@@ -49,5 +55,5 @@ class _SegPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_SegPainter old) => old.item != item;
+  bool shouldRepaint(_SegPainter old) => old.item != item || old.rtl != rtl;
 }

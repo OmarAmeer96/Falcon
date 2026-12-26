@@ -2,7 +2,7 @@
 ; Build: iscc /DAppVersion=0.1.0 /DSourceDir=..\app\build\windows\x64\runner\Release installer\falcon.iss
 
 #ifndef AppVersion
-  #define AppVersion "0.1.0"
+  #define AppVersion "0.2.0"
 #endif
 #ifndef SourceDir
   #define SourceDir "..\app\build\windows\x64\runner\Release"
@@ -37,11 +37,21 @@ Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription:
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{group}\Falcon"; Filename: "{app}\falcon.exe"
+; Start menu shortcut with the AppUserModelID "Falcon", which Windows notifications need.
+Name: "{userprograms}\Falcon"; Filename: "{app}\falcon.exe"; AppUserModelID: "Falcon"
 Name: "{autodesktop}\Falcon"; Filename: "{app}\falcon.exe"; Tasks: desktopicon
 
 [Run]
 Filename: "{app}\falcon.exe"; Description: "Start Falcon"; Flags: nowait postinstall skipifsilent
+
+[Registry]
+; "Start with Windows" writes this value; remove it on uninstall.
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueName: "Falcon"; ValueType: none; Flags: uninsdeletevalue dontcreatekey
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"; ValueName: "Falcon"; ValueType: none; Flags: uninsdeletevalue dontcreatekey
+
+[UninstallRun]
+; stop a running Falcon (it may be in the tray) before removing files
+Filename: "{sys}\taskkill.exe"; Parameters: "/IM falcon.exe /F"; Flags: runhidden; RunOnceId: "StopFalcon"
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}"

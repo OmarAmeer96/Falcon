@@ -476,6 +476,54 @@ pub fn watch_progress(sink: StreamSink<Vec<DownloadView>>) -> anyhow::Result<()>
     Ok(())
 }
 
+pub struct StopEvent {
+    pub id: i64,
+    pub state: String,
+    pub file_name: String,
+    pub file_path: String,
+    pub error: Option<String>,
+}
+
+/// One event each time a download stops (completed, failed...). Costs nothing while idle,
+/// so the app keeps it open even when the window is in the tray (notifications).
+pub fn watch_events(sink: StreamSink<StopEvent>) -> anyhow::Result<()> {
+    let mut rx = engine()?.events();
+    rt().spawn(async move {
+        loop {
+            match rx.recv().await {
+                Ok(e) => {
+                    let ev = StopEvent { id: e.id, state: e.state.as_str().to_string(), file_name: file_name_of(&e.file_path), file_path: e.file_path, error: e.error };
+                    if sink.add(ev).is_err() {
+                        break;
+                    }
+                }
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                Err(_) => break,
+            }
+        }
+    });
+    Ok(())
+}
+
+/// Watches the clipboard for download links (only file types Falcon knows, when `only_known_types`).
+/// Sends each new link once. Calling it again replaces the previous watcher.
+pub fn watch_clipboard(sink: StreamSink<String>, only_known_types: bool) -> anyhow::Result<()> {
+    let exts = if only_known_types { links::default_watch_extensions() } else { vec![] };
+    crate::clipboard::watch(move |text| {
+        for l in links::find_links(&text, &exts).into_iter().take(20) {
+            if sink.add(l).is_err() {
+                return false;
+            }
+        }
+        true
+    });
+    Ok(())
+}
+
+pub fn stop_clipboard_watch() {
+    crate::clipboard::stop();
+}
+
 /// Flushes and stops everything before the app exits.
 pub fn shutdown_engine() {
     if let Some(e) = ENGINE.get() {

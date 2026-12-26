@@ -28,6 +28,7 @@ class AppSettings {
     this.minimizeToTray = true,
     this.startWithWindows = false,
     this.startMinimized = false,
+    this.playSound = false,
   });
 
   /// 'dark' (default), 'light' or 'system'.
@@ -65,6 +66,7 @@ class AppSettings {
   final bool minimizeToTray;
   final bool startWithWindows;
   final bool startMinimized;
+  final bool playSound;
 
   static const defaultToolbar = ['resume', 'pause', 'stopAll', 'delete', '|', 'startQueue', 'batch', '|', 'settings'];
   static const allToolbar = ['resume', 'pause', 'stopAll', 'delete', 'startQueue', 'stopQueue', 'batch', 'import', 'export', 'openFolder', 'settings'];
@@ -106,6 +108,7 @@ class AppSettings {
     bool? minimizeToTray,
     bool? startWithWindows,
     bool? startMinimized,
+    bool? playSound,
   }) => AppSettings(
     theme: theme ?? this.theme,
     locale: locale ?? this.locale,
@@ -131,6 +134,7 @@ class AppSettings {
     minimizeToTray: minimizeToTray ?? this.minimizeToTray,
     startWithWindows: startWithWindows ?? this.startWithWindows,
     startMinimized: startMinimized ?? this.startMinimized,
+    playSound: playSound ?? this.playSound,
   );
 
   Map<String, Object?> toJson() => {
@@ -158,6 +162,7 @@ class AppSettings {
     'minimizeToTray': minimizeToTray,
     'startWithWindows': startWithWindows,
     'startMinimized': startMinimized,
+    'playSound': playSound,
   };
 
   String encode() => jsonEncode(toJson());
@@ -209,6 +214,7 @@ class AppSettings {
         minimizeToTray: get('minimizeToTray', d.minimizeToTray),
         startWithWindows: get('startWithWindows', d.startWithWindows),
         startMinimized: get('startMinimized', d.startMinimized),
+        playSound: get('playSound', d.playSound),
       );
     } catch (_) {
       return const AppSettings();

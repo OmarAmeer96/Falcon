@@ -190,6 +190,18 @@ class FakeEngine implements EngineApi {
   @override
   Future<String> exportList(List<int> ids, String format) async => '';
 
+  final stopCtl = StreamController<StopInfo>.broadcast();
+  final clipCtl = StreamController<String>.broadcast();
+
+  @override
+  Stream<StopInfo> stopEvents() => stopCtl.stream;
+
+  @override
+  Stream<String> clipboardLinks() => clipCtl.stream;
+
+  @override
+  Future<void> stopClipboard() async {}
+
   @override
   Future<String?> getSetting(String key) async => settings[key];
 

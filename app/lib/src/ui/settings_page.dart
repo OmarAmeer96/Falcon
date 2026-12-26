@@ -263,6 +263,46 @@ class _General extends ConsumerWidget with _Upd {
             onChanged: (v) => upd(ref, (s) => s.copyWith(showDetails: v)),
           ),
         ),
+        _Row(
+          title: l.clipboardWatch,
+          subtitle: l.clipboardWatchSub,
+          control: Switch(
+            key: const Key('set-clipboard'),
+            value: s.clipboardWatch,
+            onChanged: (v) => upd(ref, (s) => s.copyWith(clipboardWatch: v)),
+          ),
+        ),
+        _Row(
+          title: l.closeToTray,
+          subtitle: l.closeToTraySub,
+          control: Switch(
+            value: s.minimizeToTray,
+            onChanged: (v) => upd(ref, (s) => s.copyWith(minimizeToTray: v)),
+          ),
+        ),
+        _Row(
+          title: l.startWithWindows,
+          subtitle: l.startWithWindowsSub,
+          control: Switch(
+            key: const Key('set-startup'),
+            value: s.startWithWindows,
+            onChanged: (v) => upd(ref, (s) => s.copyWith(startWithWindows: v)),
+          ),
+        ),
+        _Row(
+          title: l.notifyComplete,
+          control: Switch(
+            value: s.notifyOnComplete,
+            onChanged: (v) => upd(ref, (s) => s.copyWith(notifyOnComplete: v)),
+          ),
+        ),
+        _Row(
+          title: l.notifyError,
+          control: Switch(
+            value: s.notifyOnError,
+            onChanged: (v) => upd(ref, (s) => s.copyWith(notifyOnError: v)),
+          ),
+        ),
         if (s.siteRules.isNotEmpty)
           _Row(
             title: l.siteRules,

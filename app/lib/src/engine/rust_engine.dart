@@ -164,6 +164,16 @@ class RustEngine implements EngineApi {
   Future<String> exportList(List<int> ids, String format) => rust.exportList(ids: _i64(ids), format: format);
 
   @override
+  Stream<StopInfo> stopEvents() =>
+      rust.watchEvents().map((e) => StopInfo(id: e.id.toInt(), state: e.state, fileName: e.fileName, filePath: e.filePath, error: e.error));
+
+  @override
+  Stream<String> clipboardLinks() => rust.watchClipboard(onlyKnownTypes: true);
+
+  @override
+  Future<void> stopClipboard() => rust.stopClipboardWatch();
+
+  @override
   Future<String?> getSetting(String key) => rust.getSetting(key: key);
 
   @override
