@@ -1,0 +1,27 @@
+{
+  "cold_start_ms_runs": [
+    490.0,
+    226.0,
+    292.0,
+    227.0
+  ],
+  "cold_start_ms_first": 490.0,
+  "cold_start_ms_median": 292.0,
+  "idle_working_set_mb": 143.9,
+  "idle_private_mb": 111.1,
+  "idle_cpu_pct_machine": 0.26,
+  "idle_cpu_pct_one_core": 0.52,
+  "cores": 2,
+  "with_1000_downloads": {
+    "start_ms": 234.0,
+    "working_set_mb": 163.4,
+    "private_mb": 136.8,
+    "idle_cpu_pct_machine": 0.23
+  },
+  "in_tray": {
+    "window_visible": false,
+    "working_set_mb": 150.4,
+    "private_mb": 128.6,
+    "idle_cpu_pct_machine": 0.23
+  }
+}
