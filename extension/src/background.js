@@ -1,0 +1,288 @@
+// Falcon's browser extension: hands downloads, links and videos to the Falcon app through its
+// native messaging host. Nothing leaves the computer: the host talks only to Falcon.
+'use strict';
+
+if (typeof shouldTakeOver === 'undefined' && typeof importScripts === 'function') {
+  importScripts('rules.js'); // Chrome service worker; Firefox loads rules.js from the manifest
+}
+
+const api = globalThis.browser ?? globalThis.chrome;
+
+// ------------------------------------------------------------------ talking to Falcon
+
+async function native(msg) {
+  try {
+    return await api.runtime.sendNativeMessage(FALCON_HOST, msg);
+  } catch (e) {
+    return { ok: false, error: String((e && e.message) || e) };
+  }
+}
+
+let config = null;
+let configAt = 0;
+
+/** Falcon's rules: fresh while Falcon runs, otherwise the last ones it gave. */
+async function currentConfig() {
+  if (config && Date.now() - configAt < 30000) return config;
+  const r = await native({ type: 'get_config' });
+  if (r && r.ok && r.data && typeof r.data === 'object' && 'enabled' in r.data) {
+    config = r.data;
+    configAt = Date.now();
+    api.storage.local.set({ config });
+    return config;
+  }
+  const saved = await api.storage.local.get('config');
+  config = saved.config || null;
+  configAt = Date.now();
+  return config;
+}
+
+async function cookieHeader(url, incognito) {
+  if (incognito) return null;
+  try {
+    const list = await api.cookies.getAll({ url });
+    return list.length ? list.map((c) => `${c.name}=${c.value}`).join('; ') : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+function baseName(p) {
+  return String(p || '').split(/[\\/]/).pop() || null;
+}
+
+// ------------------------------------------------------------------ download takeover
+
+let altUntil = 0; // an Alt+click on a link lets the browser keep that download
+
+async function takeOver(item) {
+  if (item.byExtensionId && item.byExtensionId === api.runtime.id) return false;
+  const url = item.finalUrl || item.url;
+  const cfg = await currentConfig();
+  const size = item.totalBytes > 0 ? item.totalBytes : item.fileSize > 0 ? item.fileSize : null;
+  const d = { url, filename: baseName(item.filename), mime: item.mime, size, incognito: item.incognito };
+  if (!shouldTakeOver(d, cfg, { altHeld: Date.now() < altUntil }).take) return false;
+  const cookies = await cookieHeader(url, item.incognito);
+  const r = await native({
+    type: 'download',
+    item: {
+      url: item.url,
+      final_url: item.finalUrl && item.finalUrl !== item.url ? item.finalUrl : undefined,
+      filename: d.filename || undefined,
+      referrer: item.referrer || undefined,
+      cookies: cookies || undefined,
+      user_agent: navigator.userAgent,
+      mime: item.mime || undefined,
+      size: size || undefined,
+    },
+  });
+  if (!r || !r.ok) return false; // Falcon not there: the browser keeps the download
+  try {
+    await api.downloads.cancel(item.id);
+    await api.downloads.erase({ id: item.id });
+  } catch (_) {}
+  return true;
+}
+
+if (api.downloads.onDeterminingFilename) {
+  // Chrome and Edge: the file name and type are known here, before anything is saved.
+  api.downloads.onDeterminingFilename.addListener((item, suggest) => {
+    takeOver(item).then(
+      (taken) => {
+        if (!taken) suggest();
+      },
+      () => suggest(),
+    );
+    return true;
+  });
+} else {
+  // Firefox
+  api.downloads.onCreated.addListener((item) => {
+    takeOver(item);
+  });
+}
+
+// ------------------------------------------------------------------ videos found on pages
+
+const found = new Map(); // tabId -> [{ url, kind, mime, size, at }]
+
+function addFound(tabId, entry) {
+  if (tabId < 0) return;
+  const list = found.get(tabId) || [];
+  if (list.some((x) => x.url === entry.url)) return;
+  list.push(entry);
+  if (list.length > 30) list.shift();
+  found.set(tabId, list);
+  api.action.setBadgeText({ tabId, text: String(list.length) }).catch(() => {});
+  api.action.setBadgeBackgroundColor({ tabId, color: '#2F6BFF' }).catch(() => {});
+}
+
+function header(headers, name) {
+  const h = (headers || []).find((x) => x.name.toLowerCase() === name);
+  return h ? h.value : '';
+}
+
+api.webRequest.onHeadersReceived.addListener(
+  (det) => {
+    if (det.statusCode < 200 || det.statusCode >= 300 || det.tabId < 0) return;
+    const mime = header(det.responseHeaders, 'content-type').toLowerCase();
+    const kind = mediaKind(det.url, mime);
+    if (kind === 'hls' || kind === 'dash') {
+      addFound(det.tabId, { url: det.url, kind, mime, at: Date.now() });
+    } else if (det.type === 'media' && /^(video|audio)\//.test(mime)) {
+      // a plain video file played by the page (not pieces of a stream)
+      const len = parseInt(header(det.responseHeaders, 'content-length') || '0', 10);
+      const range = header(det.responseHeaders, 'content-range');
+      const total = range ? parseInt(range.split('/').pop(), 10) : len;
+      if (!total || total > 512 * 1024) addFound(det.tabId, { url: det.url, kind: 'file', mime, size: total || null, at: Date.now() });
+    }
+  },
+  { urls: ['<all_urls>'], types: ['xmlhttprequest', 'media', 'other'] },
+  ['responseHeaders'],
+);
+
+api.tabs.onUpdated.addListener((tabId, change) => {
+  if (change.status === 'loading' && change.url) {
+    found.delete(tabId);
+    api.action.setBadgeText({ tabId, text: '' }).catch(() => {});
+  }
+});
+api.tabs.onRemoved.addListener((tabId) => found.delete(tabId));
+
+/** The stream to offer for a tab: the first playlist seen (usually the master playlist). */
+function bestFound(tabId) {
+  const list = found.get(tabId) || [];
+  return list.find((x) => x.kind === 'hls' || x.kind === 'dash') || list[list.length - 1] || null;
+}
+
+async function sendMedia(entry, tab) {
+  const cookies = await cookieHeader(entry.url, tab && tab.incognito);
+  return native({
+    type: 'media',
+    page: tab && tab.url,
+    items: [
+      {
+        url: entry.url,
+        kind: entry.kind,
+        referrer: (tab && tab.url) || undefined,
+        cookies: cookies || undefined,
+        user_agent: navigator.userAgent,
+        title: (tab && tab.title) || undefined,
+        mime: entry.mime || undefined,
+        size: entry.size || undefined,
+      },
+    ],
+  });
+}
+
+// ------------------------------------------------------------------ right-click menu
+
+function menus() {
+  api.contextMenus.removeAll(() => {
+    api.contextMenus.create({ id: 'falcon-link', title: 'Download with Falcon', contexts: ['link'] });
+    api.contextMenus.create({ id: 'falcon-all', title: 'Download all links with Falcon', contexts: ['page', 'selection'] });
+    api.contextMenus.create({ id: 'falcon-media', title: 'Download video with Falcon', contexts: ['video', 'audio'] });
+  });
+}
+api.runtime.onInstalled.addListener(menus);
+if (api.runtime.onStartup) api.runtime.onStartup.addListener(menus);
+
+/** Runs in the page: the links on it (or in the selection). */
+function collectLinks(onlySelection) {
+  const out = [];
+  const seen = new Set();
+  let anchors = Array.from(document.querySelectorAll('a[href]'));
+  const sel = window.getSelection();
+  if (onlySelection && sel && !sel.isCollapsed) anchors = anchors.filter((a) => sel.containsNode(a, true));
+  for (const a of anchors) {
+    const href = a.href;
+    if (!/^(https?|ftp):/i.test(href) || seen.has(href)) continue;
+    seen.add(href);
+    out.push({ url: href, title: (a.textContent || '').trim().slice(0, 200) });
+    if (out.length >= 5000) break;
+  }
+  return out;
+}
+
+async function downloadAllLinks(tab, onlySelection) {
+  let links = [];
+  try {
+    const res = await api.scripting.executeScript({ target: { tabId: tab.id, allFrames: false }, func: collectLinks, args: [!!onlySelection] });
+    links = (res && res[0] && res[0].result) || [];
+  } catch (_) {
+    return { ok: false, error: "This page can't be read" };
+  }
+  if (!links.length) return { ok: false, error: 'No links on this page' };
+  const ua = navigator.userAgent;
+  const cookieCache = new Map();
+  for (const l of links) {
+    const host = hostOf(l.url);
+    if (!cookieCache.has(host) && cookieCache.size < 30) cookieCache.set(host, await cookieHeader(l.url, tab.incognito));
+    l.cookies = cookieCache.get(host) || undefined;
+    l.referrer = tab.url;
+    l.user_agent = ua;
+  }
+  return native({ type: 'links', page: tab.url, items: links });
+}
+
+api.contextMenus.onClicked.addListener(async (info, tab) => {
+  if (info.menuItemId === 'falcon-link' && info.linkUrl) {
+    const cookies = await cookieHeader(info.linkUrl, tab && tab.incognito);
+    await native({
+      type: 'download',
+      item: { url: info.linkUrl, referrer: info.pageUrl || undefined, cookies: cookies || undefined, user_agent: navigator.userAgent, title: info.linkText || undefined },
+    });
+  } else if (info.menuItemId === 'falcon-all' && tab) {
+    await downloadAllLinks(tab, !!info.selectionText);
+  } else if (info.menuItemId === 'falcon-media' && tab) {
+    const src = info.srcUrl || '';
+    if (/^(https?):/i.test(src)) await sendMedia({ url: src, kind: mediaKind(src, '') }, tab);
+    else {
+      const best = bestFound(tab.id);
+      if (best) await sendMedia(best, tab);
+    }
+  }
+});
+
+// ------------------------------------------------------------------ messages from the page button and the popup
+
+api.runtime.onMessage.addListener((msg, sender, reply) => {
+  if (sender.id !== api.runtime.id || !msg || typeof msg !== 'object') return false;
+  (async () => {
+    const tab = sender.tab;
+    switch (msg.cmd) {
+      case 'alt':
+        altUntil = Date.now() + 4000;
+        return { ok: true };
+      case 'state': {
+        const cfg = await currentConfig();
+        return { videoButton: !cfg || cfg.videoButton !== false, found: tab ? (found.get(tab.id) || []).length : 0 };
+      }
+      case 'video': {
+        if (!tab) return { ok: false };
+        const src = typeof msg.src === 'string' ? msg.src : '';
+        if (/^https?:/i.test(src)) return sendMedia({ url: src, kind: mediaKind(src, '') }, tab);
+        const best = bestFound(tab.id);
+        return best ? sendMedia(best, tab) : { ok: false, error: 'No video found yet. Start playing it, then try again.' };
+      }
+      // popup (no sender.tab): it passes the tab it shows
+      case 'popup-state': {
+        const ping = await native({ type: 'ping' });
+        const running = !!(ping && ping.ok && ping.data && ping.data.running);
+        return { running, installed: !!(ping && ping.ok), found: found.get(msg.tabId) || [] };
+      }
+      case 'popup-media': {
+        const t = await api.tabs.get(msg.tabId);
+        const entry = (found.get(msg.tabId) || [])[msg.index];
+        return entry ? sendMedia(entry, t) : { ok: false };
+      }
+      case 'popup-links': {
+        const t = await api.tabs.get(msg.tabId);
+        return downloadAllLinks(t, false);
+      }
+      default:
+        return { ok: false };
+    }
+  })().then(reply, (e) => reply({ ok: false, error: String(e) }));
+  return true;
+});

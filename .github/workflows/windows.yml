@@ -39,7 +39,7 @@ jobs:
           if ("${{ github.ref }}" -like "refs/tags/v*") { $tag = "${{ github.ref_name }}" }
           elseif ($env:MSG -match '\[release (v\d+\.\d+\.\d+[0-9A-Za-z.\-]*)\]') { $tag = $Matches[1] }
           "RELEASE_TAG=$tag" | Add-Content $env:GITHUB_ENV
-          $ver = "0.2.0"
+          $ver = "0.3.0"
           if ($tag -match '^v(\d+\.\d+\.\d+)') { $ver = $Matches[1] }
           "APP_VERSION=$ver" | Add-Content $env:GITHUB_ENV
           "release tag: '$tag', version $ver"
@@ -84,7 +84,7 @@ jobs:
 
       - name: Build test server and CLI
         working-directory: engine
-        run: cargo build --release -p falcon-testserver -p falcon-cli
+        run: cargo build --release -p falcon-testserver -p falcon-cli -p falcon-host
 
       - name: Flutter widget tests
         id: widget_tests
@@ -102,6 +102,16 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit 1 }
           $rel = "build/windows/x64/runner/Release"
           foreach ($d in "msvcp140.dll","vcruntime140.dll","vcruntime140_1.dll") { Copy-Item "C:/Windows/System32/$d" $rel -ErrorAction Continue }
+          # browser extension: the native host, its manifests and the extension folders
+          node ../extension/build.mjs
+          Copy-Item ../engine/target/release/falcon-host.exe $rel
+          Copy-Item ../extension/build/host/*.json $rel
+          New-Item -ItemType Directory -Force "$rel/extension" | Out-Null
+          Copy-Item -Recurse -Force ../extension/build/chromium "$rel/extension/chromium"
+          Copy-Item -Recurse -Force ../extension/build/firefox "$rel/extension/firefox"
+          New-Item -ItemType Directory -Force ../dist | Out-Null
+          Compress-Archive -Path ../extension/build/chromium/* -DestinationPath ../dist/falcon-extension-chrome-edge.zip -Force
+          Compress-Archive -Path ../extension/build/firefox/* -DestinationPath ../dist/falcon-extension-firefox.zip -Force
           Get-ChildItem $rel | Select-Object Name, Length | Format-Table | Out-String | Set-Content ../ci-out/release-files.txt
 
       - name: Start local test server
@@ -113,7 +123,8 @@ jobs:
         working-directory: app
         run: |
           $shots = (Resolve-Path ../ci-out/screenshots).Path
-          flutter test integration_test/app_test.dart -d windows --dart-define=FALCON_TEST_URL=http://127.0.0.1:8099 "--dart-define=FALCON_SHOT_DIR=$shots" *>&1 | Tee-Object -FilePath ../ci-out/integration-test.txt
+          $hostExe = (Resolve-Path ../engine/target/release/falcon-host.exe).Path
+          flutter test integration_test/app_test.dart -d windows --dart-define=FALCON_TEST_URL=http://127.0.0.1:8099 "--dart-define=FALCON_SHOT_DIR=$shots" "--dart-define=FALCON_HOST_EXE=$hostExe" *>&1 | Tee-Object -FilePath ../ci-out/integration-test.txt
           if ($LASTEXITCODE -ne 0) { exit 1 }
 
       - name: Frame timings with 1,000 downloads (profile build)
@@ -182,10 +193,29 @@ jobs:
           if ($count -ne 1) { "FAIL: second instance stayed open" | Add-Content $log; exit 1 }
           Stop-Process -Id $p.Id -Force; Start-Sleep -Seconds 2
           if (Test-Path "$env:APPDATA/Microsoft/Windows/Start Menu/Programs/Falcon.lnk") { "start menu shortcut: present" | Add-Content $log } else { "FAIL: no start menu shortcut" | Add-Content $log; exit 1 }
+          # browser extension host registered for Chrome, Edge and Firefox, pointing at files that exist
+          foreach ($k in "HKCU:/Software/Google/Chrome/NativeMessagingHosts/dev.falcon.host","HKCU:/Software/Microsoft/Edge/NativeMessagingHosts/dev.falcon.host","HKCU:/Software/Mozilla/NativeMessagingHosts/dev.falcon.host") {
+            $v = (Get-ItemProperty -Path $k -ErrorAction SilentlyContinue).'(default)'
+            if (-not $v -or -not (Test-Path $v)) { "FAIL: native host not registered at $k" | Add-Content $log; exit 1 }
+            "native host registered: $k -> $v" | Add-Content $log
+          }
+          if (-not (Test-Path "$env:LOCALAPPDATA/Programs/Falcon/falcon-host.exe")) { "FAIL: falcon-host.exe missing" | Add-Content $log; exit 1 }
+          if (-not (Test-Path "$env:LOCALAPPDATA/Programs/Falcon/extension/chromium/manifest.json")) { "FAIL: extension folder missing" | Add-Content $log; exit 1 }
+          # the installed host answers a ping the way Chrome sends it (Falcon is not running: it must not start it)
+          $body = [Text.Encoding]::UTF8.GetBytes('{"type":"ping"}')
+          $msg = [byte[]]([BitConverter]::GetBytes([int]$body.Length) + $body)
+          $psi = New-Object Diagnostics.ProcessStartInfo "$env:LOCALAPPDATA/Programs/Falcon/falcon-host.exe"
+          $psi.RedirectStandardInput = $true; $psi.RedirectStandardOutput = $true; $psi.UseShellExecute = $false
+          $hp = [Diagnostics.Process]::Start($psi)
+          $hp.StandardInput.BaseStream.Write($msg, 0, $msg.Length); $hp.StandardInput.Close()
+          $answer = $hp.StandardOutput.ReadToEnd(); $hp.WaitForExit(10000) | Out-Null
+          "installed host answered: $($answer.Substring([Math]::Min(4, $answer.Length)))" | Add-Content $log
+          if ($answer -notmatch '"ok":true') { "FAIL: host did not answer" | Add-Content $log; exit 1 }
           Start-Process -FilePath "$env:LOCALAPPDATA/Programs/Falcon/unins000.exe" -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES' -Wait
           Start-Sleep -Seconds 3
           if (Test-Path "$env:LOCALAPPDATA/Programs/Falcon") { "FAIL: program folder left after uninstall" | Add-Content $log; exit 1 }
           if (Test-Path "$env:APPDATA/Microsoft/Windows/Start Menu/Programs/Falcon.lnk") { "FAIL: start menu shortcut left" | Add-Content $log; exit 1 }
+          if (Test-Path "HKCU:/Software/Google/Chrome/NativeMessagingHosts/dev.falcon.host") { "FAIL: native host registration left" | Add-Content $log; exit 1 }
           "uninstalled cleanly (program folder removed)" | Add-Content $log
 
       - name: Summary
@@ -226,6 +256,7 @@ jobs:
           name: falcon-windows-${{ github.run_id }}
           path: |
             dist/*.exe
+            dist/*.zip
             ci-out/
           retention-days: 14
 
@@ -239,7 +270,7 @@ jobs:
           if (-not (Test-Path $notes)) { "Falcon $tag (pre-release)" | Set-Content $notes }
           $shots = Get-ChildItem ci-out/screenshots/*.png | ForEach-Object { $_.FullName }
           $extra = @(); if (Test-Path ci-out/frames.json) { $extra += (Resolve-Path ci-out/frames.json).Path }
-          gh release create $tag (Get-ChildItem dist/*.exe).FullName ci-out/SUMMARY.md ci-out/perf.json @extra @shots --prerelease --target "${{ github.sha }}" --title "Falcon $tag" --notes-file $notes
+          gh release create $tag (Get-ChildItem dist/*.exe).FullName (Get-ChildItem dist/*.zip).FullName ci-out/SUMMARY.md ci-out/perf.json @extra @shots --prerelease --target "${{ github.sha }}" --title "Falcon $tag" --notes-file $notes
           gh release view $tag --json url,assets --jq '.url, (.assets[].name)' | Tee-Object -FilePath ci-out/release.txt
 
       # M1 was published under the tag "vX" by mistake; give it its proper name once.

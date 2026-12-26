@@ -7,7 +7,7 @@ use std::time::Duration;
 
 #[tokio::test(flavor = "multi_thread")]
 async fn host_forwards_messages_to_falcon() {
-    let ep = std::env::temp_dir().join(format!("falcon-host-test-{}.sock", std::process::id())).to_string_lossy().into_owned();
+    let ep = falcon_ipc::test_endpoint("host");
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<Request>();
     let ep2 = ep.clone();
     tokio::spawn(async move {
@@ -61,7 +61,8 @@ async fn host_forwards_messages_to_falcon() {
 #[test]
 fn ping_without_falcon_says_not_running() {
     let mut child = Command::new(env!("CARGO_BIN_EXE_falcon-host"))
-        .env("FALCON_IPC", "/nonexistent/falcon.sock")
+        .env("FALCON_IPC", falcon_ipc::test_endpoint("nobody-listens"))
+        .env("FALCON_EXE", "/nonexistent/falcon")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()

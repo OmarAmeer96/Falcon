@@ -71,6 +71,18 @@ impl Reply {
     }
 }
 
+/// A private connection name for tests (a pipe name on Windows, a socket path elsewhere).
+pub fn test_endpoint(tag: &str) -> String {
+    #[cfg(windows)]
+    {
+        format!(r"\\.\pipe\falcon-test-{tag}-{}", std::process::id())
+    }
+    #[cfg(not(windows))]
+    {
+        std::env::temp_dir().join(format!("falcon-test-{tag}-{}.sock", std::process::id())).to_string_lossy().into_owned()
+    }
+}
+
 /// The connection name for this user.
 pub fn endpoint() -> String {
     let user = std::env::var("USERNAME").or_else(|_| std::env::var("USER")).unwrap_or_else(|_| "user".into());
@@ -231,7 +243,7 @@ mod tests {
 
     #[tokio::test]
     async fn serve_and_send() {
-        let ep = std::env::temp_dir().join(format!("falcon-ipc-test-{}.sock", std::process::id())).to_string_lossy().into_owned();
+        let ep = test_endpoint("ipc");
         let ep2 = ep.clone();
         tokio::spawn(async move {
             serve(ep2, |req| async move {

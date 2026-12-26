@@ -7,7 +7,6 @@
 //! The browser passes the extension's origin as an argument; nothing here trusts message contents
 //! beyond passing them on: Falcon itself decides what to do with them.
 
-#![cfg_attr(windows, windows_subsystem = "windows")]
 
 use falcon_ipc::{native, Reply, Request};
 use std::io::{stdin, stdout};
@@ -46,8 +45,9 @@ async fn forward(endpoint: &str, req: &Request) -> Reply {
     match falcon_ipc::send(endpoint, req, timeout).await {
         Ok(r) => r,
         Err(_) => {
-            if matches!(req, Request::Ping) {
-                // the extension only asks whether Falcon is there; don't start it for that
+            if matches!(req, Request::Ping | Request::GetConfig) {
+                // the extension only checks on Falcon or its rules: don't start Falcon for that
+                // (it keeps the rules Falcon last gave it)
                 return Reply::ok(serde_json::json!({"running": false, "installed": falcon_exe().is_some()}));
             }
             if !start_falcon() {

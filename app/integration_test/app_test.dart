@@ -1,9 +1,13 @@
 // Runs on the Windows CI runner against the real Rust engine and the local test server.
 // flutter test integration_test/app_test.dart -d windows --dart-define=FALCON_TEST_URL=http://127.0.0.1:8099 --dart-define=FALCON_SHOT_DIR=...
+import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:falcon/main.dart';
+import 'package:falcon/src/browser/browser_bridge.dart';
+import 'package:falcon/src/desktop/desktop.dart' show navigatorKey;
 import 'package:falcon/src/engine/engine_api.dart';
 import 'package:falcon/src/engine/providers.dart';
 import 'package:falcon/src/settings/app_settings.dart';
@@ -15,6 +19,7 @@ import 'package:integration_test/integration_test.dart';
 
 const testUrl = String.fromEnvironment('FALCON_TEST_URL', defaultValue: 'http://127.0.0.1:8099');
 const shotDir = String.fromEnvironment('FALCON_SHOT_DIR');
+const hostExe = String.fromEnvironment('FALCON_HOST_EXE');
 
 final _shotKey = GlobalKey();
 
@@ -157,5 +162,78 @@ void main() {
     await tester.pumpAndSettle();
     await shot(tester, '09-main-arabic-rtl');
     expect(find.text('كل التنزيلات'), findsOneWidget);
+  });
+
+  testWidgets('browser hand-off through the real native host: a file with cookies, then an HLS video', (tester) async {
+    if (hostExe.isEmpty) return;
+    final settings = AppSettings(downloadDir: downloads.path, ffmpegPath: '-'); // '-': no FFmpeg (the test video is not real video)
+    await applyToEngine(engine, settings);
+    await pumpFalcon(tester, settings);
+    final container = ProviderScope.containerOf(tester.element(find.byType(FalconApp)));
+    final bridge = BrowserBridge(container, engine, context: () => navigatorKey.currentContext, show: () async {});
+    bridge.start();
+    await tester.pump(const Duration(milliseconds: 500));
+
+    // what Chrome does: start falcon-host.exe and write length-prefixed JSON on its stdin
+    Future<String> viaHost(Map<String, Object?> msg) async {
+      final out = await tester.runAsync(() async {
+        final p = await Process.start(hostExe, ['chrome-extension://leejehnkfakjpcfhdhlapdooegecfcaf/']);
+        final body = utf8.encode(jsonEncode(msg));
+        final len = ByteData(4)..setUint32(0, body.length, Endian.little);
+        p.stdin.add(len.buffer.asUint8List());
+        p.stdin.add(body);
+        await p.stdin.close();
+        final bytes = await p.stdout.fold<List<int>>([], (a, b) => a..addAll(b));
+        await p.exitCode;
+        return bytes.length > 4 ? utf8.decode(bytes.sublist(4)) : '';
+      });
+      return out ?? '';
+    }
+
+    final ping = await viaHost({'type': 'ping'});
+    expect(ping, contains('"running":true'));
+
+    final reply = await viaHost({
+      'type': 'download',
+      'item': {
+        'url': '$testUrl/file/report.zip?size=3000000&seed=8&need_cookie=sid%3D42&need_referer=https%3A%2F%2Fexample.test%2F&name=report.zip',
+        'filename': 'report.zip',
+        'referrer': 'https://example.test/files',
+        'cookies': 'theme=dark; sid=42',
+        'user_agent': 'Mozilla/5.0 (Windows NT 10.0) Chrome/131',
+      },
+    });
+    expect(reply, contains('"ok":true'));
+    await waitFor(tester, find.byKey(const Key('nd-from-browser')));
+    await waitFor(tester, find.byKey(const Key('nd-size')));
+    await tester.pumpAndSettle();
+    await shot(tester, '10-from-browser');
+    await tester.tap(find.byKey(const Key('nd-start')));
+    await waitFor(tester, inList('Completed'));
+    final zip = File('${downloads.path}${Platform.pathSeparator}Compressed${Platform.pathSeparator}report.zip');
+    expect(zip.lengthSync(), 3000000, reason: 'the server only sends it with the browser cookie and referrer');
+
+    await viaHost({
+      'type': 'media',
+      'page': 'https://example.test/watch',
+      'items': [
+        {'url': '$testUrl/hls/master.m3u8?segs=6&seg_size=250000', 'kind': 'hls', 'title': 'Falcon test video'},
+      ],
+    });
+    await waitFor(tester, find.byKey(const Key('vd-q-0')));
+    await tester.pumpAndSettle();
+    expect(find.text('720p · 2.5 Mbit/s'), findsOneWidget);
+    await shot(tester, '11-video-quality');
+    await tester.tap(find.byKey(const Key('vd-start')));
+    await tester.pumpAndSettle();
+    final ts = File('${downloads.path}${Platform.pathSeparator}Video${Platform.pathSeparator}Falcon test video.ts');
+    final end = DateTime.now().add(const Duration(seconds: 120));
+    while (!ts.existsSync() && DateTime.now().isBefore(end)) {
+      await tester.pump(const Duration(milliseconds: 300));
+    }
+    expect(ts.existsSync(), isTrue, reason: 'HLS video saved (MPEG-TS, no FFmpeg)');
+    expect(ts.lengthSync(), 6 * 250000);
+    await shot(tester, '12-video-done');
+    await bridge.stop();
   });
 }

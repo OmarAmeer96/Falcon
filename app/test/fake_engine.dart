@@ -137,7 +137,15 @@ class FakeEngine implements EngineApi {
   Future<void> setCategory(int id, String category) async => calls.add('category $id $category');
 
   @override
-  Future<String> classify(String fileName, {String? contentType}) async => fileName.endsWith('.jpg') ? 'general' : 'compressed';
+  Future<String> classify(String fileName, {String? contentType}) async {
+    final ext = fileName.contains('.') ? fileName.split('.').last.toLowerCase() : '';
+    return switch (ext) {
+      'pdf' => 'documents',
+      'mp4' || 'mkv' => 'video',
+      '' || 'jpg' => 'general',
+      _ => 'compressed',
+    };
+  }
 
   @override
   Future<List<QueueInfo>> queues() async => queuesList;

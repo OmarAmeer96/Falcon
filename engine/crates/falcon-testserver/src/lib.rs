@@ -313,7 +313,18 @@ async fn handle(req: Request<hyper::body::Incoming>, stats: Arc<Stats>) -> Resul
         let root = stats.static_root.lock().unwrap().clone();
         let resp = match root {
             Some(root) if !rest.split('/').any(|p| p == ".." || p.is_empty()) => match std::fs::read(root.join(rest)) {
-                Ok(b) => Response::builder().status(StatusCode::OK).header("content-length", b.len().to_string()).body(Full::new(Bytes::from(b)).boxed()).unwrap(),
+                Ok(b) => {
+                    let ctype = match rest.rsplit('.').next().unwrap_or("") {
+                        "html" => "text/html; charset=utf-8",
+                        "js" => "text/javascript",
+                        "m3u8" => "application/vnd.apple.mpegurl",
+                        "mpd" => "application/dash+xml",
+                        "ts" => "video/mp2t",
+                        "mp4" => "video/mp4",
+                        _ => "application/octet-stream",
+                    };
+                    Response::builder().status(StatusCode::OK).header("content-type", ctype).header("content-length", b.len().to_string()).body(Full::new(Bytes::from(b)).boxed()).unwrap()
+                }
                 Err(_) => empty(StatusCode::NOT_FOUND),
             },
             _ => empty(StatusCode::NOT_FOUND),

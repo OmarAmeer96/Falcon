@@ -199,6 +199,7 @@ name = "falcon-cli"
 version = "0.1.0"
 dependencies = [
  "falcon-core",
+ "falcon-ipc",
  "falcon-testserver",
  "serde_json",
  "tempfile",
