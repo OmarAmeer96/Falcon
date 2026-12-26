@@ -39,7 +39,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 1637400254;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 1836679552;
 
 // Section: executor
 
@@ -1013,6 +1013,41 @@ fn wire__crate__api__falcon__set_adaptive_impl(
         },
     )
 }
+fn wire__crate__api__falcon__set_browser_config_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "set_browser_config",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_json = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, ()>((move || {
+                    let output_ok = Ok::<_, ()>({
+                        crate::api::falcon::set_browser_config(api_json);
+                    })?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
 fn wire__crate__api__falcon__set_category_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -1259,6 +1294,44 @@ fn wire__crate__api__falcon__shutdown_engine_impl(
                     })?;
                     std::result::Result::Ok(output_ok)
                 })())
+            }
+        },
+    )
+}
+fn wire__crate__api__falcon__start_browser_bridge_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "start_browser_bridge",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_sink = <StreamSink<
+                crate::api::falcon::BrowserRequest,
+                flutter_rust_bridge::for_generated::SseCodec,
+            >>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
+                    (move || {
+                        let output_ok = crate::api::falcon::start_browser_bridge(api_sink)?;
+                        std::result::Result::Ok(output_ok)
+                    })(),
+                )
             }
         },
     )
@@ -1513,6 +1586,16 @@ impl SseDecode for StreamSink<String, flutter_rust_bridge::for_generated::SseCod
 }
 
 impl SseDecode
+    for StreamSink<crate::api::falcon::BrowserRequest, flutter_rust_bridge::for_generated::SseCodec>
+{
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <String>::sse_decode(deserializer);
+        return StreamSink::deserialize(inner);
+    }
+}
+
+impl SseDecode
     for StreamSink<
         Vec<crate::api::falcon::DownloadView>,
         flutter_rust_bridge::for_generated::SseCodec,
@@ -1581,6 +1664,18 @@ impl SseDecode for bool {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         deserializer.cursor.read_u8().unwrap() != 0
+    }
+}
+
+impl SseDecode for crate::api::falcon::BrowserRequest {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_kind = <String>::sse_decode(deserializer);
+        let mut var_json = <String>::sse_decode(deserializer);
+        return crate::api::falcon::BrowserRequest {
+            kind: var_kind,
+            json: var_json,
+        };
     }
 }
 
@@ -1984,28 +2079,32 @@ fn pde_ffi_dispatcher_primary_impl(
         25 => wire__crate__api__falcon__reorder_queue_impl(port, ptr, rust_vec_len, data_len),
         26 => wire__crate__api__falcon__resume_download_impl(port, ptr, rust_vec_len, data_len),
         27 => wire__crate__api__falcon__set_adaptive_impl(port, ptr, rust_vec_len, data_len),
-        28 => wire__crate__api__falcon__set_category_impl(port, ptr, rust_vec_len, data_len),
-        29 => wire__crate__api__falcon__set_download_speed_limit_impl(
+        28 => wire__crate__api__falcon__set_browser_config_impl(port, ptr, rust_vec_len, data_len),
+        29 => wire__crate__api__falcon__set_category_impl(port, ptr, rust_vec_len, data_len),
+        30 => wire__crate__api__falcon__set_download_speed_limit_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        30 => wire__crate__api__falcon__set_hourly_quota_impl(port, ptr, rust_vec_len, data_len),
-        31 => {
+        31 => wire__crate__api__falcon__set_hourly_quota_impl(port, ptr, rust_vec_len, data_len),
+        32 => {
             wire__crate__api__falcon__set_max_active_total_impl(port, ptr, rust_vec_len, data_len)
         }
-        32 => wire__crate__api__falcon__set_setting_impl(port, ptr, rust_vec_len, data_len),
-        33 => wire__crate__api__falcon__set_speed_limit_impl(port, ptr, rust_vec_len, data_len),
-        34 => wire__crate__api__falcon__shutdown_engine_impl(port, ptr, rust_vec_len, data_len),
-        35 => wire__crate__api__falcon__start_engine_impl(port, ptr, rust_vec_len, data_len),
+        33 => wire__crate__api__falcon__set_setting_impl(port, ptr, rust_vec_len, data_len),
+        34 => wire__crate__api__falcon__set_speed_limit_impl(port, ptr, rust_vec_len, data_len),
+        35 => wire__crate__api__falcon__shutdown_engine_impl(port, ptr, rust_vec_len, data_len),
         36 => {
+            wire__crate__api__falcon__start_browser_bridge_impl(port, ptr, rust_vec_len, data_len)
+        }
+        37 => wire__crate__api__falcon__start_engine_impl(port, ptr, rust_vec_len, data_len),
+        38 => {
             wire__crate__api__falcon__stop_clipboard_watch_impl(port, ptr, rust_vec_len, data_len)
         }
-        37 => wire__crate__api__falcon__update_queue_impl(port, ptr, rust_vec_len, data_len),
-        38 => wire__crate__api__falcon__watch_clipboard_impl(port, ptr, rust_vec_len, data_len),
-        39 => wire__crate__api__falcon__watch_events_impl(port, ptr, rust_vec_len, data_len),
-        40 => wire__crate__api__falcon__watch_progress_impl(port, ptr, rust_vec_len, data_len),
+        39 => wire__crate__api__falcon__update_queue_impl(port, ptr, rust_vec_len, data_len),
+        40 => wire__crate__api__falcon__watch_clipboard_impl(port, ptr, rust_vec_len, data_len),
+        41 => wire__crate__api__falcon__watch_events_impl(port, ptr, rust_vec_len, data_len),
+        42 => wire__crate__api__falcon__watch_progress_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -2050,6 +2149,27 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::falcon::AddArgs>
     for crate::api::falcon::AddArgs
 {
     fn into_into_dart(self) -> crate::api::falcon::AddArgs {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::falcon::BrowserRequest {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.kind.into_into_dart().into_dart(),
+            self.json.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::falcon::BrowserRequest
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::falcon::BrowserRequest>
+    for crate::api::falcon::BrowserRequest
+{
+    fn into_into_dart(self) -> crate::api::falcon::BrowserRequest {
         self
     }
 }
@@ -2263,6 +2383,15 @@ impl SseEncode for StreamSink<String, flutter_rust_bridge::for_generated::SseCod
 }
 
 impl SseEncode
+    for StreamSink<crate::api::falcon::BrowserRequest, flutter_rust_bridge::for_generated::SseCodec>
+{
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        unimplemented!("")
+    }
+}
+
+impl SseEncode
     for StreamSink<
         Vec<crate::api::falcon::DownloadView>,
         flutter_rust_bridge::for_generated::SseCodec,
@@ -2313,6 +2442,14 @@ impl SseEncode for bool {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         serializer.cursor.write_u8(self as _).unwrap();
+    }
+}
+
+impl SseEncode for crate::api::falcon::BrowserRequest {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.kind, serializer);
+        <String>::sse_encode(self.json, serializer);
     }
 }
 

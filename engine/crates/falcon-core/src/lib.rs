@@ -10,6 +10,7 @@ pub mod ftp;
 pub mod import_export;
 pub mod limiter;
 pub mod links;
+pub mod media;
 pub mod platform;
 pub mod source;
 pub mod store;

@@ -1,0 +1,83 @@
+//! falcon-host: the native messaging host the browser extension talks to.
+//!
+//! The browser starts it, sends one or more messages on stdin (32-bit length + JSON), and reads the
+//! replies on stdout. Each message goes to the running Falcon app over its local pipe; when Falcon
+//! isn't running, the host starts it (in the tray) and waits for it.
+//!
+//! The browser passes the extension's origin as an argument; nothing here trusts message contents
+//! beyond passing them on: Falcon itself decides what to do with them.
+
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
+use falcon_ipc::{native, Reply, Request};
+use std::io::{stdin, stdout};
+use std::path::PathBuf;
+use std::time::Duration;
+
+/// falcon.exe sits next to falcon-host.exe in the install folder.
+fn falcon_exe() -> Option<PathBuf> {
+    if let Ok(p) = std::env::var("FALCON_EXE") {
+        return Some(PathBuf::from(p));
+    }
+    let me = std::env::current_exe().ok()?;
+    let name = if cfg!(windows) { "falcon.exe" } else { "falcon" };
+    let p = me.parent()?.join(name);
+    p.exists().then_some(p)
+}
+
+fn start_falcon() -> bool {
+    let Some(exe) = falcon_exe() else { return false };
+    let mut cmd = std::process::Command::new(exe);
+    cmd.arg("--minimized");
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const DETACHED_PROCESS: u32 = 0x0000_0008;
+        const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+        // let Falcon outlive this host (the browser ends the host after the reply)
+        cmd.creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP);
+    }
+    cmd.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+    cmd.spawn().is_ok()
+}
+
+async fn forward(endpoint: &str, req: &Request) -> Reply {
+    let timeout = Duration::from_secs(15);
+    match falcon_ipc::send(endpoint, req, timeout).await {
+        Ok(r) => r,
+        Err(_) => {
+            if matches!(req, Request::Ping) {
+                // the extension only asks whether Falcon is there; don't start it for that
+                return Reply::ok(serde_json::json!({"running": false, "installed": falcon_exe().is_some()}));
+            }
+            if !start_falcon() {
+                return Reply::err("Falcon isn't running and couldn't be started");
+            }
+            // wait for Falcon to open its pipe
+            for _ in 0..60 {
+                tokio::time::sleep(Duration::from_millis(250)).await;
+                if let Ok(r) = falcon_ipc::send(endpoint, req, timeout).await {
+                    return r;
+                }
+            }
+            Reply::err("Falcon didn't start in time")
+        }
+    }
+}
+
+#[tokio::main(flavor = "current_thread")]
+async fn main() {
+    let endpoint = falcon_ipc::endpoint();
+    let mut input = stdin().lock();
+    let mut output = stdout().lock();
+    while let Ok(Some(msg)) = native::read_message(&mut input) {
+        let reply = match serde_json::from_slice::<Request>(&msg) {
+            Ok(req) => forward(&endpoint, &req).await,
+            Err(e) => Reply::err(format!("bad message: {e}")),
+        };
+        let json = serde_json::to_vec(&reply).unwrap_or_else(|_| b"{\"ok\":false}".to_vec());
+        if native::write_message(&mut output, &json).is_err() {
+            break;
+        }
+    }
+}

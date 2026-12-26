@@ -336,12 +336,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "falcon-ipc"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "falcon_bridge"
 version = "0.1.0"
 dependencies = [
  "anyhow",
  "falcon-core",
+ "falcon-ipc",
  "flutter_rust_bridge",
+ "serde_json",
  "tokio",
  "windows-sys 0.59.0",
 ]

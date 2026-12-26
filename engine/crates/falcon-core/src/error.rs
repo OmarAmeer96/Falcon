@@ -26,6 +26,10 @@ pub enum Error {
     Invalid(String),
     #[error("timed out waiting for data")]
     Timeout,
+    #[error("this video is encrypted or protected (DRM); Falcon doesn't download protected streams")]
+    Encrypted,
+    #[error("{0}")]
+    NeedsFfmpeg(String),
 }
 
 impl Error {

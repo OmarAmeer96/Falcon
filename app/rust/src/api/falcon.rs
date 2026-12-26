@@ -524,6 +524,59 @@ pub fn stop_clipboard_watch() {
     crate::clipboard::stop();
 }
 
+// ------------------------------------------------------------- browser extension
+
+static BROWSER_CONFIG: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+
+/// A request from the browser extension (via falcon-host). `json` is the request as sent.
+pub struct BrowserRequest {
+    /// "download", "links" or "media"
+    pub kind: String,
+    pub json: String,
+}
+
+/// The rules the extension uses (file types, minimum size, sites), as JSON. The app sets it at start
+/// and whenever the settings change; the extension asks for it through the host.
+pub fn set_browser_config(json: String) {
+    *BROWSER_CONFIG.lock().unwrap() = json;
+}
+
+/// Opens the local pipe the browser host connects to, and streams the browser's requests to the app.
+/// Ping and the rules are answered here, without waking the UI.
+pub fn start_browser_bridge(sink: StreamSink<BrowserRequest>) -> anyhow::Result<()> {
+    let endpoint = falcon_ipc::endpoint();
+    let sink = std::sync::Arc::new(sink);
+    rt().spawn(async move {
+        let _ = falcon_ipc::serve(endpoint, move |req| {
+            let sink = sink.clone();
+            async move {
+                use falcon_ipc::{Reply, Request};
+                match &req {
+                    Request::Ping => Reply::ok(serde_json::json!({"running": true, "version": env!("CARGO_PKG_VERSION")})),
+                    Request::GetConfig => {
+                        let cfg = BROWSER_CONFIG.lock().unwrap().clone();
+                        Reply::ok(serde_json::from_str(&cfg).unwrap_or(serde_json::Value::Null))
+                    }
+                    Request::Download { .. } | Request::Links { .. } | Request::Media { .. } => {
+                        let kind = match &req {
+                            Request::Download { .. } => "download",
+                            Request::Links { .. } => "links",
+                            _ => "media",
+                        };
+                        let json = serde_json::to_string(&req).unwrap_or_default();
+                        match sink.add(BrowserRequest { kind: kind.to_string(), json }) {
+                            Ok(()) => Reply::ok(serde_json::json!({"accepted": true})),
+                            Err(_) => Reply::err("Falcon is closing"),
+                        }
+                    }
+                }
+            }
+        })
+        .await;
+    });
+    Ok(())
+}
+
 /// Flushes and stops everything before the app exits.
 pub fn shutdown_engine() {
     if let Some(e) = ENGINE.get() {
