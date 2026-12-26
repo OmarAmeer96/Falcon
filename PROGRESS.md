@@ -102,6 +102,32 @@ Second half done (2026-12-26): Omar asked to skip the pauses and run M2 → M3 �
   Windows integration test through the real host (cookie- and referrer-protected file, HLS stream), and a
   Playwright test in real Chromium on Linux (`extension.yml`): 8 of 8 pass (run 51884067887).
 
+## M4 status (branch `m4-advanced`, from `m3-browser`)
+- Engine: scheduler (`schedule.rs`, `engine/scheduler.rs`; schema v4 `schedules`), start/stop/sync per queue,
+  "finished" events for the when-done action; proxies (`net.rs`: none / Windows via WinHTTP incl. PAC and
+  auto-detect / manual HTTP, HTTPS, SOCKS5 with bypass); saved logins in Credential Manager (`creds.rs`, names
+  `Falcon/<host>`, Falcon's own secrets start with `~`); Basic login from saved logins; NTLM/Negotiate through
+  WinHTTP (`winhttp.rs`) with the Windows account or a saved login; ZIP preview (`zip_remote.rs`,
+  `engine/zip_preview.rs`); virus scan on completion (`scan.rs`: Defender MpCmdRun or a custom program);
+  site grabber (`grabber.rs`, `engine/grabber_run.rs`: robots.txt, depth, types, exclude, same-site, page limit,
+  offline copy with local links, repeating projects, table `grabber_projects`); updates (`update.rs`: GitHub
+  releases API, token for the private repo, SHA-256 from GitHub's digest or SHA256SUMS.txt, quiet install with
+  `/UPDATE=1` which restarts Falcon).
+- `falcon-host --uninstall-cleanup` removes every `Falcon/...` credential; the uninstaller runs it when you choose
+  to remove your data.
+- App: bridge `app/rust/src/api/advanced.rs` (settings objects travel as JSON), `power.rs` (sleep, hibernate,
+  shutdown; `FALCON_POWER_DRY_RUN` writes the action to a file instead), Dart `AdvancedApi`/`RustAdvanced`,
+  scheduler dialog with when-done countdown, Settings → Network / Safety / Updates, grabber dialog, ZIP preview,
+  desktop notifications for schedules and grabber runs, daily update check. Version comes from CI
+  (`--dart-define=FALCON_VERSION`).
+- Found and fixed (also in M2/M3): the real app never started its Windows side (tray, notifications, clipboard,
+  second-start addresses, and in M3 the browser bridge). `main()` starts it now.
+- Tests on Linux: 80+ engine tests (scheduler, proxy, logins, Windows sign-in error path, ZIP, scan with a
+  stand-in scanner, grabber against a local site, updates against a stand-in GitHub API), 24 widget tests.
+  On Windows CI: the same Rust tests with real Defender and a real SSPI server, plus an integration test for the
+  scheduler, Credential Manager, the power action (dry run), grabber, ZIP preview and updates, and an install test
+  for the quiet update and the uninstall cleanup.
+
 Earlier: M1 (the engine) after Omar's go-ahead. Regenerate bindings with `flutter_rust_bridge_codegen generate` (in `app/`) after changing `app/rust/src/api`.
 
 ## How to run

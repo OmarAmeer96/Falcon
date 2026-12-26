@@ -7,7 +7,12 @@ Falcon is a Windows 10/11 download manager with its own name, icon and design, b
 - Where the work stands: [PROGRESS.md](PROGRESS.md)
 
 ## Status
-M1 (engine), M2 (app) and M3 (browser) are done: see PROGRESS.md and the pre-releases. M4 is in progress.
+M1 (engine), M2 (app), M3 (browser) and M4 (advanced) are built: see PROGRESS.md, docs/PARITY.md and the
+pre-releases.
+
+## Updates while the repo is private
+Falcon reads new versions from this repository's releases. Until it's public, paste a fine-grained GitHub token
+with read-only "Contents" access to IDM-Plus in Settings → Updates (kept in Windows Credential Manager).
 
 ## Browser extension
 `extension/` holds one MV3 source for Chrome, Edge and Firefox. `cd extension && node build.mjs` writes
