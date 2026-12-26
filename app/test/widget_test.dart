@@ -224,6 +224,16 @@ void main() {
     expect(find.text('file-0001.zip'), findsOneWidget); // oldest is last when newest first
   });
 
+  testWidgets('language switch in settings turns the app Arabic', (tester) async {
+    await pumpApp(tester);
+    await tester.tap(find.byKey(const Key('tb-settings')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('العربية'));
+    await tester.pumpAndSettle();
+    expect(find.text('الإعدادات'), findsWidgets);
+    expect(Directionality.of(tester.element(find.byKey(const Key('language')))), TextDirection.rtl);
+  });
+
   testWidgets('Arabic: translated, right to left, sidebar on the right', (tester) async {
     final fake = FakeEngine();
     fake.items[1] = fake.make(1, name: 'محاضرة.pdf', done: 400, category: 'documents');
