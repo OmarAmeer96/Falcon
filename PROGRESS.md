@@ -76,6 +76,10 @@ Second half done (2026-12-26): Omar asked to skip the pauses and run M2 â†’ M3 â
   address path got the same file name before either existed; fixed in the engine: names are now kept free across
   waiting downloads) and the tray measurement (the script started Falcon again before the previous one had fully
   closed; it now waits). The M1 pre-release was renamed to v0.1.0-m1 in that run.
+- Found while building M4: the real app never started its Windows side (tray, notifications, taskbar progress,
+  clipboard watcher, addresses from a second start); only the tests did. `main()` now starts it, and the install
+  test checks that an address given to a second `falcon.exe` reaches the running one. Rerun 51881306516 was
+  cancelled so this went into the M2 pre-release.
 
 Earlier: M1 (the engine) after Omar's go-ahead. Regenerate bindings with `flutter_rust_bridge_codegen generate` (in `app/`) after changing `app/rust/src/api`.
 
