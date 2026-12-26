@@ -1,0 +1,40 @@
+{
+  "passed": 7,
+  "failed": 1,
+  "results": [
+    {
+      "name": "extension loads with the fixed id",
+      "ok": true
+    },
+    {
+      "name": "the host reaches Falcon (ping and rules)",
+      "ok": true
+    },
+    {
+      "name": "a zip download goes to Falcon with the cookie and referrer, and the browser drops it",
+      "ok": false,
+      "error": "no download request reached Falcon"
+    },
+    {
+      "name": "a type that is not listed (pdf) stays in the browser",
+      "ok": true
+    },
+    {
+      "name": "Alt+click keeps the download in the browser",
+      "ok": true
+    },
+    {
+      "name": "\"Download all links\" sends the page links with the referrer",
+      "ok": true
+    },
+    {
+      "name": "the video button sends the page HLS stream",
+      "ok": true
+    },
+    {
+      "name": "the popup shows the connection",
+      "ok": true
+    }
+  ],
+  "requests": 5
+}
