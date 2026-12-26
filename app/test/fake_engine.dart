@@ -202,6 +202,42 @@ class FakeEngine implements EngineApi {
   @override
   Future<void> stopClipboard() async {}
 
+  final browserCtl = StreamController<BrowserRequest>.broadcast();
+  String? browserConfig;
+  String? ffmpegPath;
+  MediaInfo media = const MediaInfo(
+    kind: 'hls',
+    variants: [
+      MediaQuality(id: 'https://v.test/720p.m3u8', label: '720p · 2.5 Mbit/s', height: 720, bandwidth: 2500000),
+      MediaQuality(id: 'https://v.test/360p.m3u8', label: '360p · 0.8 Mbit/s', height: 360, bandwidth: 800000),
+    ],
+    durationSecs: 95,
+  );
+
+  @override
+  Future<MediaInfo> probeMedia(String url, {String? referer, String? cookie, String? userAgent}) async {
+    calls.add('probeMedia $url');
+    if (url.contains('drm')) throw Exception("this video is encrypted or protected (DRM); Falcon doesn't download protected streams");
+    return media;
+  }
+
+  @override
+  Stream<BrowserRequest> browserRequests() => browserCtl.stream;
+
+  @override
+  Future<void> setBrowserConfig(String json) async => browserConfig = json;
+
+  @override
+  Future<void> setFfmpegPath(String path) async => ffmpegPath = path;
+
+  @override
+  Future<String?> ffmpegLocation() async => (ffmpegPath ?? '').isEmpty ? null : ffmpegPath;
+
+  int lastSeen = 0;
+
+  @override
+  Future<int> browserLastSeen() async => lastSeen;
+
   @override
   Future<String?> getSetting(String key) async => settings[key];
 

@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -31,6 +33,7 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
       ('general', Icons.tune_rounded, l.setGeneral),
       ('connections', Icons.bolt_outlined, l.setConnections),
       ('speed', Icons.speed_rounded, l.setSpeed),
+      ('browser', Icons.public_rounded, l.setBrowser),
       ('categories', Icons.folder_outlined, l.setCategories),
       ('appearance', Icons.view_column_outlined, l.setAppearance),
     ];
@@ -102,6 +105,7 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
                       child: switch (_section) {
                         'connections' => const _Connections(),
                         'speed' => const _Speed(),
+                        'browser' => const _Browser(),
                         'categories' => const _Categories(),
                         'appearance' => const _Appearance(),
                         _ => const _General(),
@@ -451,6 +455,194 @@ class _SpeedState extends ConsumerState<_Speed> {
           title: l.quotaValue,
           control: num(_quota, l.mbPerHour, const Key('set-quota'), (v) => upd((s) => s.copyWith(quotaMBPerHour: v.clamp(1, 100000000)))),
         ),
+      ],
+    );
+  }
+}
+
+/// Where the extension folders are: next to falcon.exe (the installer puts them there).
+String extensionFolder(String browser) {
+  final exe = File(Platform.resolvedExecutable).parent.path;
+  return '$exe${Platform.pathSeparator}extension${Platform.pathSeparator}$browser';
+}
+
+void openInShell(String target) {
+  if (Platform.isWindows) {
+    Process.start('explorer.exe', [target]);
+  }
+}
+
+class _Browser extends ConsumerStatefulWidget {
+  const _Browser();
+  @override
+  ConsumerState<_Browser> createState() => _BrowserState();
+}
+
+class _BrowserState extends ConsumerState<_Browser> {
+  late final s0 = ref.read(settingsProvider);
+  late final _types = TextEditingController(text: s0.takeoverTypes);
+  late final _min = TextEditingController(text: '${s0.takeoverMinKB}');
+  late final _skip = TextEditingController(text: s0.takeoverSkipSites.join(', '));
+  late final _always = TextEditingController(text: s0.takeoverAlwaysSites.join(', '));
+  String? _ffmpeg;
+  int _lastSeen = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _refresh();
+  }
+
+  Future<void> _refresh() async {
+    final e = ref.read(engineProvider);
+    final ff = await e.ffmpegLocation();
+    final seen = await e.browserLastSeen();
+    if (mounted) {
+      setState(() {
+        _ffmpeg = ff;
+        _lastSeen = seen;
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _types.dispose();
+    _min.dispose();
+    _skip.dispose();
+    _always.dispose();
+    super.dispose();
+  }
+
+  void upd(AppSettings Function(AppSettings) f) => ref.read(settingsProvider.notifier).update(f);
+
+  static List<String> _sites(String t) =>
+      t.split(RegExp(r'[\s,;]+')).map((e) => e.trim().toLowerCase().replaceFirst(RegExp(r'^https?://'), '').split('/').first).where((e) => e.isNotEmpty).toList();
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.fc;
+    final l = context.l;
+    final s = ref.watch(settingsProvider);
+    Widget field(TextEditingController ctl, Key key, void Function(String) set, {int lines = 1, String? hint, double width = 360}) => SizedBox(
+      width: width,
+      child: TextField(
+        key: key,
+        controller: ctl,
+        minLines: lines,
+        maxLines: lines,
+        style: mono(12.5, c.text),
+        decoration: InputDecoration(hintText: hint),
+        onSubmitted: set,
+        onTapOutside: (_) => set(ctl.text),
+      ),
+    );
+    final seen = _lastSeen == 0 ? null : DateTime.fromMillisecondsSinceEpoch(_lastSeen * 1000);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _Title(l.setBrowser, l.setBrowserSub),
+        Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(color: c.surface2, borderRadius: BorderRadius.circular(10)),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(seen == null ? Icons.link_off_rounded : Icons.link_rounded, size: 17, color: seen == null ? c.muted : c.success),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      seen == null ? l.browserNotSeen : l.browserSeen(TimeOfDay.fromDateTime(seen).format(context)),
+                      key: const Key('set-browser-seen'),
+                      style: ui(13, c.text, weight: FontWeight.w500),
+                    ),
+                  ),
+                  TextButton(onPressed: _refresh, child: Text(l.check, style: ui(12.5, c.accent))),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Text(l.installExtensionChrome, style: ui(12.5, c.muted)),
+              const SizedBox(height: 4),
+              Text(l.installExtensionFirefox, style: ui(12.5, c.muted)),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                children: [
+                  FButton(compact: true, icon: Icons.folder_open_rounded, label: l.chromeEdgeFolder, onPressed: () => openInShell(extensionFolder('chromium'))),
+                  FButton(compact: true, icon: Icons.folder_open_rounded, label: l.firefoxFolder, onPressed: () => openInShell(extensionFolder('firefox'))),
+                ],
+              ),
+            ],
+          ),
+        ),
+        _Row(
+          title: l.takeover,
+          subtitle: l.takeoverSub,
+          control: Switch(key: const Key('set-takeover'), value: s.browserTakeover, onChanged: (v) => upd((s) => s.copyWith(browserTakeover: v))),
+        ),
+        _Row(
+          title: l.askEachDownload,
+          subtitle: l.askEachDownloadSub,
+          control: Switch(key: const Key('set-browser-ask'), value: s.browserAsk, onChanged: (v) => upd((s) => s.copyWith(browserAsk: v))),
+        ),
+        _Row(
+          title: l.takeoverTypes,
+          subtitle: l.takeoverTypesSub,
+          control: field(_types, const Key('set-types'), (v) => upd((s) => s.copyWith(takeoverTypes: v.trim().isEmpty ? AppSettings.defaultTakeoverTypes : v.trim())), lines: 3),
+        ),
+        _Row(
+          title: l.takeoverMin,
+          control: field(_min, const Key('set-min-kb'), (v) => upd((s) => s.copyWith(takeoverMinKB: (int.tryParse(v.trim()) ?? 0).clamp(0, 100000000))), width: 150),
+        ),
+        _Row(
+          title: l.skipSites,
+          subtitle: l.skipSitesSub,
+          control: field(_skip, const Key('set-skip'), (v) => upd((s) => s.copyWith(takeoverSkipSites: _sites(v))), hint: 'example.com, intranet.local'),
+        ),
+        _Row(
+          title: l.alwaysSites,
+          subtitle: l.alwaysSitesSub,
+          control: field(_always, const Key('set-always'), (v) => upd((s) => s.copyWith(takeoverAlwaysSites: _sites(v))), hint: 'files.example.com'),
+        ),
+        _Row(
+          title: l.videoButton,
+          subtitle: l.videoButtonSub,
+          control: Switch(key: const Key('set-video-button'), value: s.videoButton, onChanged: (v) => upd((s) => s.copyWith(videoButton: v))),
+        ),
+        _Row(
+          title: l.ffmpeg,
+          subtitle: _ffmpeg == null ? l.ffmpegMissing : l.ffmpegFound(_ffmpeg!),
+          control: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (s.ffmpegPath.isNotEmpty)
+                TextButton(
+                  onPressed: () async {
+                    await ref.read(settingsProvider.notifier).update((s) => s.copyWith(ffmpegPath: ''));
+                    _refresh();
+                  },
+                  child: Text(l.reset, style: ui(12.5, c.muted)),
+                ),
+              FButton(
+                compact: true,
+                label: l.chooseFfmpeg,
+                onPressed: () async {
+                  final f = await openFile(acceptedTypeGroups: const [XTypeGroup(label: 'ffmpeg', extensions: ['exe'])]);
+                  if (f != null) {
+                    await ref.read(settingsProvider.notifier).update((s) => s.copyWith(ffmpegPath: f.path));
+                    _refresh();
+                  }
+                },
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 8),
+        Text(l.ffmpegWhere, style: ui(12, c.muted)),
+        const SizedBox(height: 4),
+        Text(l.noDrmNote, style: ui(12, c.muted)),
       ],
     );
   }

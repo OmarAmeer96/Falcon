@@ -379,5 +379,84 @@
  "startWithWindowsSub": "Falcon starts in the tray when you sign in, and its queues run.",
  "notifyComplete": "Notify when a download finishes",
  "notifyError": "Notify when a download stops with a problem",
- "playSound": "Play a sound when a download finishes"
+ "playSound": "Play a sound when a download finishes",
+ "fromBrowserNote": "From your browser: its cookies and referrer come along, so links that need you signed in still work.",
+ "downloadVideo": "Download video",
+ "readingVideo": "Reading the video's qualities…",
+ "quality": "Quality",
+ "needsFfmpeg": "This video's picture and sound come separately. Falcon downloads both now and joins them once FFmpeg is set up in Settings > Browser.",
+ "noDrmNote": "Protected (DRM) and live videos aren't downloaded.",
+ "linksOnPage": "{n, plural, =1{1 link on the page} other{{n} links on the page}}",
+ "@linksOnPage": {
+  "placeholders": {
+   "n": {
+    "type": "int"
+   }
+  }
+ },
+ "filterLinks": "Filter by name or address",
+ "all": "All",
+ "pickedOf": "{picked} of {total} chosen",
+ "@pickedOf": {
+  "placeholders": {
+   "picked": {
+    "type": "int"
+   },
+   "total": {
+    "type": "int"
+   }
+  }
+ },
+ "selectAll": "Select all",
+ "selectNone": "Select none",
+ "categoryFoldersHint": "Files go to their category folders unless you pick another folder.",
+ "downloadCount": "{n, plural, =0{Download} =1{Download 1} other{Download {n}}}",
+ "@downloadCount": {
+  "placeholders": {
+   "n": {
+    "type": "int"
+   }
+  }
+ },
+ "setBrowser": "Browser",
+ "setBrowserSub": "Take downloads over from Chrome, Edge and Firefox, and download videos from pages.",
+ "browserNotSeen": "The browser extension hasn't contacted Falcon since it started.",
+ "browserSeen": "The browser extension is connected (last contact {time}).",
+ "@browserSeen": {
+  "placeholders": {
+   "time": {
+    "type": "String"
+   }
+  }
+ },
+ "check": "Check",
+ "installExtensionChrome": "Chrome or Edge: open the extensions page, turn on Developer mode, choose Load unpacked, and pick the Chrome and Edge folder below.",
+ "installExtensionFirefox": "Firefox: open about:debugging, choose This Firefox, then Load Temporary Add-on, and pick manifest.json in the Firefox folder. Firefox removes it when it closes until the add-on is signed.",
+ "chromeEdgeFolder": "Chrome and Edge folder",
+ "firefoxFolder": "Firefox folder",
+ "takeover": "Take over browser downloads",
+ "takeoverSub": "When Falcon is running, files of the types below download in Falcon instead of the browser. Hold Alt while clicking a link to let the browser download it.",
+ "askEachDownload": "Ask for each download",
+ "askEachDownloadSub": "Show the download window for each file. Turn off to start files right away.",
+ "takeoverTypes": "File types",
+ "takeoverTypesSub": "Extensions, separated by spaces.",
+ "takeoverMin": "Leave files smaller than this to the browser (KB)",
+ "skipSites": "Sites to leave alone",
+ "skipSitesSub": "Their downloads stay in the browser.",
+ "alwaysSites": "Always take over from these sites",
+ "alwaysSitesSub": "Any file type from these sites comes to Falcon.",
+ "videoButton": "Video download button",
+ "videoButtonSub": "Show a button on pages with video, and list the videos found in the extension's menu.",
+ "ffmpeg": "FFmpeg (joins video and sound)",
+ "ffmpegMissing": "Not found. Videos whose picture and sound come separately wait until it's set up.",
+ "ffmpegFound": "Using {path}",
+ "@ffmpegFound": {
+  "placeholders": {
+   "path": {
+    "type": "String"
+   }
+  }
+ },
+ "chooseFfmpeg": "Choose ffmpeg.exe",
+ "ffmpegWhere": "Falcon doesn't include FFmpeg. Windows builds are listed on ffmpeg.org: unzip one and choose its ffmpeg.exe here, or put ffmpeg.exe next to falcon.exe."
 }

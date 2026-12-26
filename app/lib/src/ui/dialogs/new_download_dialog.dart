@@ -18,9 +18,23 @@ Future<void> showNewDownloadDialog(BuildContext context, WidgetRef ref, {String?
   builder: (_) => NewDownloadDialog(initialUrl: initialUrl),
 );
 
+/// The same dialog for a download handed over by the browser, with the browser's cookies,
+/// referrer and user agent (so links that need a signed-in session work).
+Future<void> showBrowserDownloadDialog(BuildContext context, {required String url, String? fileName, String? referer, String? cookie, String? userAgent}) =>
+    showDialog<void>(
+      context: context,
+      builder: (_) => NewDownloadDialog(initialUrl: url, suggestedName: fileName, referer: referer, cookie: cookie, userAgent: userAgent),
+    );
+
 class NewDownloadDialog extends ConsumerStatefulWidget {
-  const NewDownloadDialog({super.key, this.initialUrl});
+  const NewDownloadDialog({super.key, this.initialUrl, this.suggestedName, this.referer, this.cookie, this.userAgent});
   final String? initialUrl;
+  final String? suggestedName;
+  final String? referer;
+  final String? cookie;
+  final String? userAgent;
+
+  bool get fromBrowser => referer != null || cookie != null || userAgent != null;
 
   @override
   ConsumerState<NewDownloadDialog> createState() => _NewDownloadDialogState();
@@ -28,12 +42,12 @@ class NewDownloadDialog extends ConsumerStatefulWidget {
 
 class _NewDownloadDialogState extends ConsumerState<NewDownloadDialog> {
   late final TextEditingController _url = TextEditingController(text: widget.initialUrl ?? '');
-  final _name = TextEditingController();
+  late final _name = TextEditingController(text: widget.suggestedName ?? '');
   final _sum = TextEditingController();
   final _folder = TextEditingController();
   String _category = 'general';
   bool _folderTouched = false;
-  bool _nameTouched = false;
+  late bool _nameTouched = (widget.suggestedName ?? '').isNotEmpty;
   late int _connections = ref.read(settingsProvider).connections;
   bool _remember = false;
   ProbeInfo? _info;
@@ -109,7 +123,7 @@ class _NewDownloadDialogState extends ConsumerState<NewDownloadDialog> {
       _error = null;
     });
     try {
-      final info = await ref.read(engineProvider).probe(u);
+      final info = await ref.read(engineProvider).probe(u, referer: widget.referer, cookie: widget.cookie, userAgent: widget.userAgent);
       if (!mounted || seq != _probeSeq) return;
       final rule = ref.read(settingsProvider).siteRules[_host];
       setState(() {
@@ -174,6 +188,9 @@ class _NewDownloadDialogState extends ConsumerState<NewDownloadDialog> {
           start: start,
           category: _category,
           queueId: start ? null : _queueForAdd(),
+          referer: widget.referer,
+          cookie: widget.cookie,
+          userAgent: widget.userAgent,
         ),
       );
       await ref.read(downloadsProvider.notifier).reload();
@@ -253,6 +270,16 @@ class _NewDownloadDialogState extends ConsumerState<NewDownloadDialog> {
                             : null,
                       ),
                     ),
+                    if (widget.fromBrowser) ...[
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          Icon(Icons.public_rounded, size: 15, color: c.muted),
+                          const SizedBox(width: 6),
+                          Expanded(child: Text(l.fromBrowserNote, key: const Key('nd-from-browser'), style: ui(12, c.muted))),
+                        ],
+                      ),
+                    ],
                     if (info != null) ...[
                       const SizedBox(height: 12),
                       Container(

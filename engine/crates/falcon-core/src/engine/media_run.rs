@@ -444,3 +444,30 @@ impl Engine {
         Ok(p)
     }
 }
+
+impl Engine {
+    /// Reads a playlist or manifest and lists its qualities (for the video dialog). A plain HLS
+    /// media playlist comes back as one quality.
+    pub async fn probe_media(&self, url: &str, headers: &[(String, String)]) -> Result<media::MediaInfo> {
+        let h = header_map(headers);
+        let text = fetch_text(&self.inner.client, url, &h).await?;
+        let t = text.trim_start();
+        if t.starts_with("#EXTM3U") {
+            if let Some(info) = media::parse_hls_master(url, &text)? {
+                return Ok(info);
+            }
+            let (plan, duration) = media::parse_hls_media(url, &text)?;
+            let _ = plan;
+            return Ok(media::MediaInfo {
+                kind: MediaKind::Hls,
+                variants: vec![media::Variant { id: "v0".into(), bandwidth: 0, width: None, height: None, codecs: None, uri: url.to_string(), audio_group: None, name: None }],
+                audio: vec![],
+                duration_secs: Some(duration),
+            });
+        }
+        if t.contains("<MPD") {
+            return media::parse_dash(url, &text);
+        }
+        Err(Error::Invalid("this address isn't an HLS playlist or a DASH manifest".into()))
+    }
+}

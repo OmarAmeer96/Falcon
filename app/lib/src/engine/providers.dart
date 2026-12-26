@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
@@ -37,6 +38,9 @@ Future<void> applyToEngine(EngineApi engine, AppSettings s, {AppSettings? old}) 
   }
   if (old == null || old.maxActive != s.maxActive) await engine.setMaxActiveTotal(s.maxActive);
   if (old == null || old.adaptive != s.adaptive) await engine.setAdaptive(s.adaptive);
+  final cfg = jsonEncode(s.browserConfig());
+  if (old == null || jsonEncode(old.browserConfig()) != cfg) await engine.setBrowserConfig(cfg);
+  if (old == null || old.ffmpegPath != s.ffmpegPath) await engine.setFfmpegPath(s.ffmpegPath);
 }
 
 final settingsProvider = NotifierProvider<SettingsNotifier, AppSettings>(SettingsNotifier.new);

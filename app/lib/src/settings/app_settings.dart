@@ -29,6 +29,14 @@ class AppSettings {
     this.startWithWindows = false,
     this.startMinimized = false,
     this.playSound = false,
+    this.browserTakeover = true,
+    this.takeoverTypes = defaultTakeoverTypes,
+    this.takeoverMinKB = 0,
+    this.takeoverSkipSites = const [],
+    this.takeoverAlwaysSites = const [],
+    this.browserAsk = true,
+    this.videoButton = true,
+    this.ffmpegPath = '',
   });
 
   /// 'dark' (default), 'light' or 'system'.
@@ -67,6 +75,43 @@ class AppSettings {
   final bool startWithWindows;
   final bool startMinimized;
   final bool playSound;
+
+  /// Browser: take downloads away from the browser (when Falcon is running).
+  final bool browserTakeover;
+
+  /// Space-separated file extensions to take over ("zip mp4 r0*").
+  final String takeoverTypes;
+
+  /// Leave files smaller than this to the browser (0 = any size).
+  final int takeoverMinKB;
+
+  /// Sites whose downloads stay in the browser.
+  final List<String> takeoverSkipSites;
+
+  /// Sites whose downloads always come to Falcon, whatever the file type.
+  final List<String> takeoverAlwaysSites;
+
+  /// Show the download dialog for each file from the browser (otherwise start right away).
+  final bool browserAsk;
+
+  /// Show the "Download this video" button on pages with video.
+  final bool videoButton;
+
+  /// FFmpeg file or folder for joining video and sound ('' = find it).
+  final String ffmpegPath;
+
+  static const defaultTakeoverTypes =
+      '3gp 7z aac ace aif apk arj asf avi bin bz2 deb dmg exe flac flv gz gzip img iso jar lzh m4a m4v mkv mov mp3 mp4 mpeg mpg msi msix msu ogg ogv opus pdf pkg ppt pptx rar rpm sit tar tgz wav webm wma wmv xz z zip zst';
+
+  /// Rules for the browser extension (sent through the native host).
+  Map<String, Object?> browserConfig() => {
+    'enabled': browserTakeover,
+    'types': takeoverTypes.split(RegExp(r'[\s,;]+')).map((e) => e.trim().toLowerCase().replaceFirst(RegExp(r'^\.'), '')).where((e) => e.isNotEmpty).toList(),
+    'minSize': takeoverMinKB * 1024,
+    'skipSites': takeoverSkipSites,
+    'alwaysSites': takeoverAlwaysSites,
+    'videoButton': videoButton,
+  };
 
   static const defaultToolbar = ['resume', 'pause', 'stopAll', 'delete', '|', 'startQueue', 'batch', '|', 'settings'];
   static const allToolbar = ['resume', 'pause', 'stopAll', 'delete', 'startQueue', 'stopQueue', 'batch', 'import', 'export', 'openFolder', 'settings'];
@@ -109,6 +154,14 @@ class AppSettings {
     bool? startWithWindows,
     bool? startMinimized,
     bool? playSound,
+    bool? browserTakeover,
+    String? takeoverTypes,
+    int? takeoverMinKB,
+    List<String>? takeoverSkipSites,
+    List<String>? takeoverAlwaysSites,
+    bool? browserAsk,
+    bool? videoButton,
+    String? ffmpegPath,
   }) => AppSettings(
     theme: theme ?? this.theme,
     locale: locale ?? this.locale,
@@ -135,6 +188,14 @@ class AppSettings {
     startWithWindows: startWithWindows ?? this.startWithWindows,
     startMinimized: startMinimized ?? this.startMinimized,
     playSound: playSound ?? this.playSound,
+    browserTakeover: browserTakeover ?? this.browserTakeover,
+    takeoverTypes: takeoverTypes ?? this.takeoverTypes,
+    takeoverMinKB: takeoverMinKB ?? this.takeoverMinKB,
+    takeoverSkipSites: takeoverSkipSites ?? this.takeoverSkipSites,
+    takeoverAlwaysSites: takeoverAlwaysSites ?? this.takeoverAlwaysSites,
+    browserAsk: browserAsk ?? this.browserAsk,
+    videoButton: videoButton ?? this.videoButton,
+    ffmpegPath: ffmpegPath ?? this.ffmpegPath,
   );
 
   Map<String, Object?> toJson() => {
@@ -163,6 +224,14 @@ class AppSettings {
     'startWithWindows': startWithWindows,
     'startMinimized': startMinimized,
     'playSound': playSound,
+    'browserTakeover': browserTakeover,
+    'takeoverTypes': takeoverTypes,
+    'takeoverMinKB': takeoverMinKB,
+    'takeoverSkipSites': takeoverSkipSites,
+    'takeoverAlwaysSites': takeoverAlwaysSites,
+    'browserAsk': browserAsk,
+    'videoButton': videoButton,
+    'ffmpegPath': ffmpegPath,
   };
 
   String encode() => jsonEncode(toJson());
@@ -215,6 +284,14 @@ class AppSettings {
         startWithWindows: get('startWithWindows', d.startWithWindows),
         startMinimized: get('startMinimized', d.startMinimized),
         playSound: get('playSound', d.playSound),
+        browserTakeover: get('browserTakeover', d.browserTakeover),
+        takeoverTypes: get('takeoverTypes', d.takeoverTypes),
+        takeoverMinKB: get<int>('takeoverMinKB', d.takeoverMinKB).clamp(0, 100000000),
+        takeoverSkipSites: [for (final e in (j['takeoverSkipSites'] as List? ?? const [])) if (e is String) e],
+        takeoverAlwaysSites: [for (final e in (j['takeoverAlwaysSites'] as List? ?? const [])) if (e is String) e],
+        browserAsk: get('browserAsk', d.browserAsk),
+        videoButton: get('videoButton', d.videoButton),
+        ffmpegPath: get('ffmpegPath', d.ffmpegPath),
       );
     } catch (_) {
       return const AppSettings();

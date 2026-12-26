@@ -31,6 +31,27 @@ Future<ProbeView> probeUrl({
   userAgent: userAgent,
 );
 
+/// Lists the qualities of a video playlist (HLS .m3u8 or DASH .mpd). Fails for protected (DRM) or live video.
+Future<MediaInfoView> probeMedia({
+  required String url,
+  String? referer,
+  String? cookie,
+  String? userAgent,
+}) => RustLib.instance.api.crateApiFalconProbeMedia(
+  url: url,
+  referer: referer,
+  cookie: cookie,
+  userAgent: userAgent,
+);
+
+/// FFmpeg's location (a file or folder); empty = look next to Falcon and on PATH.
+Future<void> setFfmpegPath({required String path}) =>
+    RustLib.instance.api.crateApiFalconSetFfmpegPath(path: path);
+
+/// The FFmpeg Falcon would use, if any.
+Future<String?> ffmpegLocation() =>
+    RustLib.instance.api.crateApiFalconFfmpegLocation();
+
 Future<PlatformInt64> addDownload({required AddArgs args}) =>
     RustLib.instance.api.crateApiFalconAddDownload(args: args);
 
@@ -202,6 +223,10 @@ Stream<String> watchClipboard({required bool onlyKnownTypes}) => RustLib
 Future<void> stopClipboardWatch() =>
     RustLib.instance.api.crateApiFalconStopClipboardWatch();
 
+/// When the browser extension last talked to Falcon (seconds since 1970; 0 = not since Falcon started).
+Future<PlatformInt64> browserLastSeen() =>
+    RustLib.instance.api.crateApiFalconBrowserLastSeen();
+
 /// The rules the extension uses (file types, minimum size, sites), as JSON. The app sets it at start
 /// and whenever the settings change; the extension asks for it through the host.
 Future<void> setBrowserConfig({required String json}) =>
@@ -236,6 +261,15 @@ class AddArgs {
   /// Add right away without asking the server first (batch and imported lists).
   final bool deferProbe;
 
+  /// Streaming video: "hls" or "dash" (then `url` is the playlist/manifest).
+  final String? mediaKind;
+
+  /// HLS: the quality's playlist address. DASH: the video representation id.
+  final String? mediaVideo;
+
+  /// HLS: audio playlist address. DASH: audio representation id.
+  final String? mediaAudio;
+
   const AddArgs({
     required this.url,
     required this.dir,
@@ -250,6 +284,9 @@ class AddArgs {
     this.cookie,
     this.userAgent,
     required this.deferProbe,
+    this.mediaKind,
+    this.mediaVideo,
+    this.mediaAudio,
   });
 
   @override
@@ -266,7 +303,10 @@ class AddArgs {
       referer.hashCode ^
       cookie.hashCode ^
       userAgent.hashCode ^
-      deferProbe.hashCode;
+      deferProbe.hashCode ^
+      mediaKind.hashCode ^
+      mediaVideo.hashCode ^
+      mediaAudio.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -285,7 +325,10 @@ class AddArgs {
           referer == other.referer &&
           cookie == other.cookie &&
           userAgent == other.userAgent &&
-          deferProbe == other.deferProbe;
+          deferProbe == other.deferProbe &&
+          mediaKind == other.mediaKind &&
+          mediaVideo == other.mediaVideo &&
+          mediaAudio == other.mediaAudio;
 }
 
 /// A request from the browser extension (via falcon-host). `json` is the request as sent.
@@ -357,6 +400,9 @@ class DownloadView {
   final BigInt speedLimit;
   final bool waitingForQuota;
 
+  /// Streaming video (HLS/DASH).
+  final bool isMedia;
+
   const DownloadView({
     required this.id,
     required this.state,
@@ -380,6 +426,7 @@ class DownloadView {
     this.completedAt,
     required this.speedLimit,
     required this.waitingForQuota,
+    required this.isMedia,
   });
 
   @override
@@ -405,7 +452,8 @@ class DownloadView {
       createdAt.hashCode ^
       completedAt.hashCode ^
       speedLimit.hashCode ^
-      waitingForQuota.hashCode;
+      waitingForQuota.hashCode ^
+      isMedia.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -433,7 +481,8 @@ class DownloadView {
           createdAt == other.createdAt &&
           completedAt == other.completedAt &&
           speedLimit == other.speedLimit &&
-          waitingForQuota == other.waitingForQuota;
+          waitingForQuota == other.waitingForQuota &&
+          isMedia == other.isMedia;
 }
 
 class ListItemView {
@@ -477,6 +526,81 @@ class ListItemView {
           cookie == other.cookie &&
           category == other.category &&
           sha256 == other.sha256;
+}
+
+class MediaInfoView {
+  final String kind;
+
+  /// Best first.
+  final List<MediaVariantView> variants;
+  final List<MediaVariantView> audio;
+  final double? durationSecs;
+
+  const MediaInfoView({
+    required this.kind,
+    required this.variants,
+    required this.audio,
+    this.durationSecs,
+  });
+
+  @override
+  int get hashCode =>
+      kind.hashCode ^
+      variants.hashCode ^
+      audio.hashCode ^
+      durationSecs.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is MediaInfoView &&
+          runtimeType == other.runtimeType &&
+          kind == other.kind &&
+          variants == other.variants &&
+          audio == other.audio &&
+          durationSecs == other.durationSecs;
+}
+
+class MediaVariantView {
+  /// HLS: playlist address. DASH: representation id. Pass back as media_video / media_audio.
+  final String id;
+  final String label;
+  final int? height;
+  final BigInt bandwidth;
+
+  /// HLS: the audio playlist this quality plays with, if separate.
+  final String? audio;
+  final String? language;
+
+  const MediaVariantView({
+    required this.id,
+    required this.label,
+    this.height,
+    required this.bandwidth,
+    this.audio,
+    this.language,
+  });
+
+  @override
+  int get hashCode =>
+      id.hashCode ^
+      label.hashCode ^
+      height.hashCode ^
+      bandwidth.hashCode ^
+      audio.hashCode ^
+      language.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is MediaVariantView &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          label == other.label &&
+          height == other.height &&
+          bandwidth == other.bandwidth &&
+          audio == other.audio &&
+          language == other.language;
 }
 
 class ProbeView {
