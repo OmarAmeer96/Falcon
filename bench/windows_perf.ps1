@@ -16,7 +16,7 @@ for ($i = 0; $i -lt 4; $i++) {
   $p = Start-Process -FilePath $Exe -PassThru
   while (-not (Test-Path $marker) -and $sw.Elapsed.TotalSeconds -lt 60) { Start-Sleep -Milliseconds 5 }
   $starts += [math]::Round($sw.Elapsed.TotalMilliseconds)
-  if ($i -lt 3) { Stop-Process -Id $p.Id -Force; Start-Sleep -Seconds 2 }
+  if ($i -lt 3) { Stop-Process -Id $p.Id -Force; $p.WaitForExit(15000) | Out-Null; Start-Sleep -Seconds 2 }
 }
 Start-Sleep -Seconds 10
 $proc = Get-Process -Id $p.Id
@@ -35,7 +35,7 @@ $res = [ordered]@{
   idle_cpu_pct_one_core = [math]::Round(($cpu1 - $cpu0) / 30000 * 100, 2)
   cores                = $cores
 }
-Stop-Process -Id $p.Id -Force
+Stop-Process -Id $p.Id -Force; $p.WaitForExit(15000) | Out-Null; Start-Sleep -Seconds 2
 
 if ($Cli -ne "") {
   # Same measurements with 1,000 downloads in the list.
@@ -60,7 +60,7 @@ if ($Cli -ne "") {
     private_mb       = [math]::Round($proc.PrivateMemorySize64 / 1MB, 1)
     idle_cpu_pct_machine = [math]::Round(($c1 - $c0) / (30000 * $cores) * 100, 2)
   }
-  Stop-Process -Id $p.Id -Force
+  Stop-Process -Id $p.Id -Force; $p.WaitForExit(15000) | Out-Null; Start-Sleep -Seconds 2
 }
 # Started with --minimized (as at Windows sign-in): Falcon lives in the tray, no window, no UI updates.
 $env:FALCON_DATA_DIR = if ($Cli -ne "") { Join-Path $bench "data1000" } else { Join-Path $bench "data" }

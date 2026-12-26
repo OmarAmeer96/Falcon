@@ -273,19 +273,6 @@ jobs:
           gh release create $tag (Get-ChildItem dist/*.exe).FullName (Get-ChildItem dist/*.zip).FullName ci-out/SUMMARY.md ci-out/perf.json @extra @shots --prerelease --target "${{ github.sha }}" --title "Falcon $tag" --notes-file $notes
           gh release view $tag --json url,assets --jq '.url, (.assets[].name)' | Tee-Object -FilePath ci-out/release.txt
 
-      # M1 was published under the tag "vX" by mistake; give it its proper name once.
-      - name: Rename the M1 pre-release (vX to v0.1.0-m1)
-        if: env.RELEASE_TAG == 'v0.2.0-m2'
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release view vX --json tagName 2>$null
-          if ($LASTEXITCODE -eq 0) {
-            gh release edit vX --tag v0.1.0-m1 --title "Falcon v0.1.0-m1" --notes-file docs/releases/v0.1.0-m1.md *>&1 | Tee-Object -FilePath ci-out/rename-m1.txt
-            if ($LASTEXITCODE -eq 0) { gh api -X DELETE "repos/${{ github.repository }}/git/refs/tags/vX" *>&1 | Add-Content ci-out/rename-m1.txt }
-          }
-
       - name: Fail if any test failed
         if: always()
         run: |
