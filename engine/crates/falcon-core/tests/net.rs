@@ -1,0 +1,30 @@
+//! Proxies: a download through an HTTP proxy, and the bypass list.
+
+use falcon_core::net::ProxyMode;
+use falcon_core::{AddRequest, Engine, EngineConfig, HashAlgo, State};
+use falcon_testserver::{expected_sha256, TestServer};
+use std::path::Path;
+use std::sync::atomic::Ordering;
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn downloads_through_an_http_proxy() {
+    // The "proxy" is a test server: a proxy request arrives with the full address, and the test
+    // server answers /file itself, so the origin host never has to exist.
+    let proxy = TestServer::start().await.unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let mode = ProxyMode::Manual { http: Some(format!("{}", proxy.addr)), https: None, socks: None, bypass: vec![] };
+    let engine = Engine::open(EngineConfig { proxy: mode, ..Default::default() }).await.unwrap();
+    let id = engine
+        .add(AddRequest { url: "http://files.origin.invalid/file?size=3000000&seed=21".into(), dir: dir.path().into(), start: true, connections: Some(4), ..Default::default() })
+        .await
+        .unwrap();
+    assert_eq!(engine.wait(id).await.unwrap(), State::Completed, "{:?}", engine.progress(id).unwrap().error);
+    let p = engine.progress(id).unwrap();
+    assert_eq!(falcon_core::checksum::hash_file(Path::new(&p.file_path), HashAlgo::Sha256).unwrap(), expected_sha256(3000000, 21));
+    assert!(proxy.stats.requests.load(Ordering::SeqCst) >= 2, "requests went through the proxy");
+    assert_eq!(engine.proxy_for("http://files.origin.invalid/x").await.as_deref(), Some(format!("http://{}", proxy.addr).as_str()));
+
+    // bypassed hosts connect directly
+    engine.set_proxy(ProxyMode::Manual { http: Some(format!("{}", proxy.addr)), https: None, socks: None, bypass: vec!["*.origin.invalid".into()] });
+    assert_eq!(engine.proxy_for("http://files.origin.invalid/x").await, None);
+}

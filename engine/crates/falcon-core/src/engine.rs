@@ -6,7 +6,7 @@ use crate::filename;
 use crate::categories;
 use crate::limiter::{Quota, QuotaStatus, RateLimiter};
 use crate::platform;
-use crate::source::{build_client, header_map, HttpSource, RemoteInfo, Source, Validator};
+use crate::source::{header_map, HttpSource, RemoteInfo, Source, Validator};
 use crate::store::{now_secs, DownloadRecord, HashAlgo, QueueRecord, SegRecord, State, Store};
 use futures_util::StreamExt;
 use serde::Serialize;
@@ -54,6 +54,8 @@ pub struct EngineConfig {
     pub max_active_total: u32,
     /// Run the scheduler clock (tests drive it by hand with `scheduler_tick`).
     pub scheduler: bool,
+    /// Proxies (default: Windows' settings).
+    pub proxy: crate::net::ProxyMode,
 }
 
 impl Default for EngineConfig {
@@ -76,6 +78,7 @@ impl Default for EngineConfig {
             hourly_quota: 0,
             max_active_total: 0,
             scheduler: true,
+            proxy: crate::net::ProxyMode::System,
         }
     }
 }
@@ -251,6 +254,7 @@ struct Inner {
     pump_lock: tokio::sync::Mutex<()>,
     /// FFmpeg for joining video and audio (None = look next to Falcon and on PATH).
     ffmpeg_path: Mutex<Option<PathBuf>>,
+    proxies: crate::net::ProxyResolver,
     schedule_tx: broadcast::Sender<crate::schedule::ScheduleEvent>,
     /// Schedules that started their queue and haven't seen it finish yet.
     armed: Mutex<std::collections::HashSet<i64>>,
@@ -269,7 +273,8 @@ impl Engine {
             Some(p) => Store::open(p)?,
             None => Store::open_in_memory()?,
         };
-        let client = build_client(&cfg.user_agent, cfg.connect_timeout);
+        let proxies = crate::net::ProxyResolver::new(cfg.proxy.clone());
+        let client = crate::source::build_client_with(&cfg.user_agent, cfg.connect_timeout, Some(proxies.clone()));
         let (progress_tx, _) = broadcast::channel(64);
         let (events_tx, _) = broadcast::channel(256);
         let inner = Arc::new(Inner {
@@ -279,6 +284,7 @@ impl Engine {
             adaptive: AtomicBool::new(cfg.adaptive),
             pump_lock: tokio::sync::Mutex::new(()),
             ffmpeg_path: Mutex::new(None),
+            proxies,
             schedule_tx: broadcast::channel(64).0,
             armed: Mutex::new(Default::default()),
             cfg,
@@ -484,7 +490,19 @@ impl Engine {
 
     /// Probes the address without adding anything (for the "New download" dialog).
     pub async fn probe(&self, url: &str, headers: &[(String, String)]) -> Result<RemoteInfo> {
+        self.inner.proxies.warm(url).await;
         self.source_for(url, headers)?.probe().await
+    }
+
+    /// Changes how Falcon connects (no proxy, Windows' settings, or your own proxies).
+    pub fn set_proxy(&self, mode: crate::net::ProxyMode) {
+        self.inner.proxies.set_mode(mode);
+    }
+
+    /// The proxy Falcon would use for an address (for the settings page), or None for direct.
+    pub async fn proxy_for(&self, url: &str) -> Option<String> {
+        self.inner.proxies.warm(url).await;
+        url::Url::parse(url).ok().and_then(|u| self.inner.proxies.proxy_for(&u))
     }
 
     /// Where FFmpeg is (for joining video and audio); `None` = look next to Falcon and on PATH.
@@ -726,6 +744,7 @@ impl Engine {
         let inner = &self.inner;
         let cfg = &inner.cfg;
         let mut rec = inner.store.get(job.id)?.ok_or_else(|| Error::Invalid("missing record".into()))?;
+        inner.proxies.warm(&rec.url).await;
         if let Some(m) = rec.media.as_deref() {
             let spec: crate::media::MediaSpec = serde_json::from_str(m).map_err(|e| Error::Invalid(format!("bad video record: {e}")))?;
             return self.run_media(job, cancel, rec, spec).await;

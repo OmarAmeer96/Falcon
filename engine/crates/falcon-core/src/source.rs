@@ -59,8 +59,16 @@ pub struct HttpSource {
 }
 
 pub fn build_client(user_agent: &str, connect_timeout: Duration) -> reqwest::Client {
-    reqwest::Client::builder()
-        .user_agent(user_agent)
+    build_client_with(user_agent, connect_timeout, None)
+}
+
+/// The HTTP client, with proxies chosen per address by `proxies` (None = the system default).
+pub fn build_client_with(user_agent: &str, connect_timeout: Duration, proxies: Option<crate::net::ProxyResolver>) -> reqwest::Client {
+    let mut b = reqwest::Client::builder();
+    if let Some(r) = proxies {
+        b = b.proxy(reqwest::Proxy::custom(move |u| r.proxy_for(u).and_then(|p| url::Url::parse(&p).ok())));
+    }
+    b.user_agent(user_agent)
         .connect_timeout(connect_timeout)
         // one TCP connection per segment, like other download managers; HTTP/2 would multiplex them
         .http1_only()
