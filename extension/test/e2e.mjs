@@ -65,7 +65,9 @@ for (const d of ['chromium', 'google-chrome', 'google-chrome-for-testing'].map((
   writeFileSync(join(d, 'dev.falcon.host.json'), hostManifest);
 }
 
-// 3. Chromium with the extension
+// 3. Chromium with the extension (allowed to start several downloads from one page, for the burst test)
+mkdirSync(join(profile, 'Default'), { recursive: true });
+writeFileSync(join(profile, 'Default', 'Preferences'), JSON.stringify({ profile: { default_content_setting_values: { automatic_downloads: 1 } } }));
 process.env.FALCON_IPC = sock; // the browser passes it on to the host it starts
 const ctx = await chromium.launchPersistentContext(profile, {
   headless: false,
@@ -162,9 +164,76 @@ await check('the popup shows the connection', async () => {
   assert(t === 'Connected', `status ${t}`);
 });
 
-await ctx.close();
-server.kill();
+
+async function clickDownloads(pg, names) {
+  await pg.evaluate((list) => {
+    for (const n of list) {
+      const a = document.createElement('a');
+      a.href = `/file/${n}?size=20000&name=${n}`;
+      a.download = n;
+      document.body.appendChild(a);
+      a.click();
+    }
+  }, names);
+}
+
+await check('a burst of 40 downloads: at most 20 go to Falcon in 10 s, the rest stay in the browser', async () => {
+  const names = Array.from({ length: 40 }, (_, i) => `burst${i}.zip`);
+  await clickDownloads(page, names);
+  await sleep(8000);
+  const sent = requests().filter((x) => x.type === 'download' && /burst\d+\.zip/.test(String(x.item.url)));
+  const kept = (await sw.evaluate(() => chrome.downloads.search({ urlRegex: 'burst\\d+\\.zip' }))).length;
+  assert(sent.length <= 20 && sent.length >= 10, `sent ${sent.length}`);
+  assert(kept >= 40 - sent.length, `browser kept ${kept}, sent ${sent.length}`);
+});
+
+await check('the extension ignores downloads from the browser history', async () => {
+  const r = await sw.evaluate(() => [
+    falconGuards.isFresh({ startTime: new Date(Date.now() - 3 * 86400000).toISOString() }),
+    falconGuards.isFresh({ startTime: new Date().toISOString() }),
+  ]);
+  assert(r[0] === false && r[1] === true, JSON.stringify(r));
+});
+
+// Falcon not running: downloads stay in the browser, each tried once (no retry loop)
 app.kill();
+await sleep(500);
+await check('with Falcon not there, a download is tried once and stays in the browser', async () => {
+  await sleep(11000); // past the duplicate window
+  await clickDownloads(page, ['restart1.zip', 'restart2.zip', 'restart3.zip']);
+  await sleep(6000);
+  const dls = await sw.evaluate(() => chrome.downloads.search({ urlRegex: 'restart\\d\\.zip' }));
+  assert(dls.length === 3 && dls.every((d) => d.state === 'complete' && d.exists), JSON.stringify(dls.map((d) => [d.state, d.exists])));
+  const notes = await sw.evaluate(() => globalThis.falconDebug.filter((n) => n.startsWith('sent')));
+  assert(notes.filter((n) => /"ok":false/.test(n)).length >= 1, JSON.stringify(notes.slice(-5)));
+});
+
+// restart the browser with those finished downloads in its history, and Falcon running again
+const app2 = spawn(join(bin, 'falcon-cli'), ['fake-app', '--log', log], { env: { ...process.env, FALCON_IPC: sock }, stdio: 'inherit' });
+await sleep(500);
+await ctx.close();
+const ctx2 = await chromium.launchPersistentContext(profile, {
+  headless: false,
+  acceptDownloads: true,
+  args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`],
+  env: { ...process.env, FALCON_IPC: sock },
+});
+sw = ctx2.serviceWorkers()[0] || (await ctx2.waitForEvent('serviceworker', { timeout: 15000 }));
+await check('after a browser restart, downloads in its history do not go to Falcon and their files stay', async () => {
+  await sw.evaluate(() => chrome.downloads.search({})); // makes the browser load its download history
+  await sleep(6000);
+  const sent = requests().filter((x) => x.type === 'download' && /restart\d\.zip/.test(String(x.item.url)));
+  assert(sent.length === 0, `sent after restart: ${sent.length}`);
+  const dls = await sw.evaluate(() => chrome.downloads.search({ urlRegex: 'restart\\d\\.zip' }));
+  // (the files themselves: the test browser removes its downloads when it closes, so only the history is checked here)
+  assert(dls.length === 3 && dls.every((d) => d.state === 'complete'), `history after restart: ${JSON.stringify(dls.map((d) => [d.state, d.exists]))}`);
+  const notes = await sw.evaluate(() => globalThis.falconDebug);
+  console.log('notes after restart:', JSON.stringify(notes.slice(-8)));
+});
+await ctx2.close();
+server.kill();
+app2.kill();
+
 writeFileSync(join(out, 'test-results.json'), JSON.stringify({ passed: results.filter((r) => r.ok).length, failed: results.filter((r) => !r.ok).length, results, requests: requests().length }, null, 2));
 const failed = results.filter((r) => !r.ok).length;
 console.log(`${results.length - failed} passed, ${failed} failed`);

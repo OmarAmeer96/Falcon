@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Falcon Download Manager",
   "short_name": "Falcon",
-  "version": "0.3.0",
+  "version": "0.4.1",
   "description": "Sends downloads, links and videos from your browser to the Falcon download manager on your computer.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAtxWOBCkrJt+0DkjxLlmbsHW7v5uCNsCni7Fut2/9lb6ZvRejwRe2w2L5yaGTerWoPzORJy2/nGUYspAb3CsO5SbRaHw2Ja6b7eRBZcyYt6zeAEQjtnUG6tv/nvQaa2l1+q7R1QKOUifXV9Pq/Jz2PmxRqlG4LmvpxJ+GBtwu3wF/V4Qerobla740QPHZoqM5Qo2/x3IUnG5qWBaah4WlqsFlTAbgNIj0UDwXBQvfIuYi4NKXMmsaRC6EhW7GM0DdWy6Qb25ot8qcoDzxpLsuXEvE3Qz3FP//Qf5PjYy/9VyLtu/AhqbIdIunKW4gccH/GIErvdDU7d65znlgWQS6swIDAQAB",
   "minimum_chrome_version": "110",

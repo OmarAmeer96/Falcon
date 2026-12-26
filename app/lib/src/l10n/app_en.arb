@@ -691,5 +691,13 @@
     }
   },
   "updInstall": "Install and restart",
-  "updInstalling": "Downloading the update…"
+  "updInstalling": "Downloading the update…",
+  "browserWaiting": "{n, plural, =1{1 more download from your browser} other{{n} more downloads from your browser}}",
+  "@browserWaiting": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  }
 }

@@ -196,4 +196,28 @@ void main() {
     await opened.single;
     expect(find.byKey(const Key('nd-from-browser')), findsNothing);
   });
+
+  testWidgets('a flood of 3,000 browser downloads: one window at a time, the rest in one capped list', (tester) async {
+    final (fake, bridge) = await setUp(tester);
+    final sw = Stopwatch()..start();
+    for (var i = 0; i < 3000; i++) {
+      bridge.handle(req('download', {'item': {'url': 'https://example.com/files/f$i.zip', 'filename': 'f$i.zip'}}));
+    }
+    // the same address again and again is one download
+    for (var i = 0; i < 200; i++) {
+      bridge.handle(req('download', {'item': {'url': 'https://example.com/files/f0.zip'}}));
+    }
+    await tester.pumpAndSettle();
+    sw.stop();
+    expect(sw.elapsed, lessThan(const Duration(seconds: 10)));
+    expect(find.byKey(const Key('nd-name')), findsOneWidget);
+    expect(bridge.waiting, hasLength(BrowserBridge.maxWaiting));
+    expect(bridge.dropped, 3000 - 1 - BrowserBridge.maxWaiting);
+    // closing it shows the waiting downloads together in one list, nothing started by itself
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(find.text('500 more downloads from your browser'), findsOneWidget);
+    expect(find.byKey(const Key('nd-name')), findsNothing);
+    expect(fake.added, isEmpty);
+  });
 }

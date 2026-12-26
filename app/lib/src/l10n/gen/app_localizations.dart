@@ -2277,6 +2277,12 @@ abstract class S {
   /// In en, this message translates to:
   /// **'Downloading the update…'**
   String get updInstalling;
+
+  /// No description provided for @browserWaiting.
+  ///
+  /// In en, this message translates to:
+  /// **'{n, plural, =1{1 more download from your browser} other{{n} more downloads from your browser}}'**
+  String browserWaiting(int n);
 }
 
 class _SDelegate extends LocalizationsDelegate<S> {

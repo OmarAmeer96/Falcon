@@ -24,8 +24,25 @@ fn falcon_exe() -> Option<PathBuf> {
     p.exists().then_some(p)
 }
 
+/// Several hosts can ask at once (the browser starts one per message): only the first in 20 seconds
+/// starts Falcon; the others wait for that one.
+fn start_claimed() -> bool {
+    let dir = std::env::var_os(if cfg!(windows) { "LOCALAPPDATA" } else { "HOME" }).map(PathBuf::from).unwrap_or_else(std::env::temp_dir).join("Falcon");
+    let _ = std::fs::create_dir_all(&dir);
+    let lock = dir.join("host-start.lock");
+    let fresh = std::fs::metadata(&lock).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|age| age < Duration::from_secs(20));
+    if fresh {
+        return false;
+    }
+    let _ = std::fs::write(&lock, b"starting");
+    true
+}
+
 fn start_falcon() -> bool {
     let Some(exe) = falcon_exe() else { return false };
+    if !start_claimed() {
+        return true; // another host is starting it right now
+    }
     let mut cmd = std::process::Command::new(exe);
     cmd.arg("--minimized");
     #[cfg(windows)]

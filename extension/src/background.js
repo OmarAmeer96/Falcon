@@ -63,8 +63,47 @@ function baseName(p) {
 
 let altUntil = 0; // an Alt+click on a link lets the browser keep that download
 
+// Guards against floods. When the browser starts it reports every download in its history as
+// "created"; those must never go to Falcon (that sent thousands of old downloads at once).
+const workerStart = Date.now();
+const FRESH_MS = 60000; // only downloads that started in the last minute...
+const recentUrls = new Map(); // url -> when it was last sent (the same address twice in 10 s is one download)
+const sentTimes = []; // when downloads were sent, for the rate limit
+const RATE_WINDOW_MS = 10000;
+const RATE_MAX = 20; // ...and at most 20 every 10 seconds; more stay in the browser
+
+/** A download the user just started (not one from the browser's history or from before a restart). */
+function isFresh(item) {
+  const started = Date.parse(item.startTime || '');
+  if (!Number.isFinite(started)) return false;
+  const now = Date.now();
+  return now - started < FRESH_MS && started > workerStart - FRESH_MS;
+}
+
+/** True when another download may go to Falcon now; records it. */
+function allowSend(url) {
+  const now = Date.now();
+  for (const [u, t] of recentUrls) if (now - t > RATE_WINDOW_MS) recentUrls.delete(u);
+  while (sentTimes.length && now - sentTimes[0] > RATE_WINDOW_MS) sentTimes.shift();
+  if (recentUrls.has(url)) return 'duplicate';
+  if (sentTimes.length >= RATE_MAX) return 'too many at once';
+  recentUrls.set(url, now);
+  sentTimes.push(now);
+  return 'ok';
+}
+globalThis.falconGuards = { isFresh, allowSend };
+
 async function takeOver(item) {
   if (item.byExtensionId && item.byExtensionId === api.runtime.id) return false;
+  if (!isFresh(item)) {
+    note('skip old', item.id, item.url, item.startTime);
+    return false;
+  }
+  if (item.state && item.state !== 'in_progress') {
+    // already finished, cancelled or broken in the browser: leave it there (never delete a file)
+    note('skip state', item.id, item.state);
+    return false;
+  }
   const url = item.finalUrl || item.url;
   const cfg = await currentConfig();
   const size = item.totalBytes > 0 ? item.totalBytes : item.fileSize > 0 ? item.fileSize : null;
@@ -72,6 +111,11 @@ async function takeOver(item) {
   const decision = shouldTakeOver(d, cfg, { altHeld: Date.now() < altUntil });
   note('decide', item.id, d.url, d.filename, decision.reason, !!cfg);
   if (!decision.take) return false;
+  const gate = allowSend(url);
+  if (gate !== 'ok') {
+    note('held back', item.id, gate);
+    return false;
+  }
   const cookies = await cookieHeader(url, item.incognito);
   const r = await native({
     type: 'download',
@@ -89,11 +133,13 @@ async function takeOver(item) {
   note('sent', item.id, r);
   if (!r || !r.ok) return false; // Falcon not there: the browser keeps the download
   try {
+    // Falcon has it: stop the browser's copy. A file the browser already finished stays where it is
+    // (Falcon never deletes files from the browser's downloads).
     const [cur] = await api.downloads.search({ id: item.id });
-    // a small file can finish before the decision: then remove the browser's copy
-    if (cur && cur.state === 'complete') await api.downloads.removeFile(item.id).catch(() => {});
-    else await api.downloads.cancel(item.id).catch(() => {});
-    await api.downloads.erase({ id: item.id });
+    if (cur && cur.state === 'in_progress') {
+      await api.downloads.cancel(item.id).catch(() => {});
+      await api.downloads.erase({ id: item.id });
+    }
   } catch (_) {}
   return true;
 }
@@ -127,7 +173,7 @@ if (api.downloads.onDeterminingFilename) {
       if (seen.has(item.id)) return;
       seen.add(item.id);
       const [cur] = await api.downloads.search({ id: item.id });
-      if (!cur || cur.state === 'interrupted') return;
+      if (!cur || cur.state !== 'in_progress' || !isFresh(cur)) return; // history, finished or broken: not ours
       const wasRunning = cur.state === 'in_progress';
       if (wasRunning) await api.downloads.pause(item.id).catch(() => {});
       const taken = await takeOver(cur);
@@ -137,6 +183,8 @@ if (api.downloads.onDeterminingFilename) {
 } else {
   // Firefox
   api.downloads.onCreated.addListener((item) => {
+    if (seen.has(item.id)) return;
+    seen.add(item.id);
     takeOver(item);
   });
 }

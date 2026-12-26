@@ -30,13 +30,15 @@ class PageLink {
   }
 }
 
-Future<void> showLinksDialog(BuildContext context, {required List<PageLink> links, String? page}) =>
-    showFalconDialog<void>(context: context, builder: (_) => LinksDialog(links: links, page: page));
+/// [fromBrowser]: downloads that came from the browser while another download window was open.
+Future<void> showLinksDialog(BuildContext context, {required List<PageLink> links, String? page, bool fromBrowser = false}) =>
+    showFalconDialog<void>(context: context, builder: (_) => LinksDialog(links: links, page: page, fromBrowser: fromBrowser));
 
 class LinksDialog extends ConsumerStatefulWidget {
-  const LinksDialog({super.key, required this.links, this.page});
+  const LinksDialog({super.key, required this.links, this.page, this.fromBrowser = false});
   final List<PageLink> links;
   final String? page;
+  final bool fromBrowser;
 
   @override
   ConsumerState<LinksDialog> createState() => _LinksDialogState();
@@ -144,7 +146,7 @@ class _LinksDialogState extends ConsumerState<LinksDialog> {
     final picked = vis.where(_picked.contains).length;
     final cats = {for (final v in _cats.values) v}.toList()..sort((a, b) => categoryOrder.indexOf(a).compareTo(categoryOrder.indexOf(b)));
     return DialogFrame(
-      title: l.linksOnPage(_links.length),
+      title: widget.fromBrowser ? l.browserWaiting(_links.length) : l.linksOnPage(_links.length),
       maxWidth: 720,
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,

@@ -42,6 +42,51 @@ class BrowserBridge {
 
   StreamSubscription<BrowserRequest>? _sub;
 
+  // Flood guards: whatever the browser sends, Falcon shows one download window at a time. Downloads
+  // that arrive while it's open wait, and come together in one list after it closes.
+  static const maxWaiting = 500;
+  static const dedupeWindow = Duration(seconds: 10);
+  final _recent = <String, DateTime>{};
+  final waiting = <PageLink>[];
+  int dropped = 0;
+  bool _showing = false;
+
+  /// The same address again within a few seconds is the same download.
+  bool _duplicate(String url) {
+    final now = DateTime.now();
+    _recent.removeWhere((_, t) => now.difference(t) > dedupeWindow);
+    if (_recent.containsKey(url)) return true;
+    _recent[url] = now;
+    return false;
+  }
+
+  Future<void> _showDownload(PageLink first) async {
+    if (_showing) {
+      if (waiting.length < maxWaiting) {
+        waiting.add(first);
+      } else {
+        dropped++;
+      }
+      return;
+    }
+    _showing = true;
+    try {
+      await _open((ctx) => showBrowserDownloadDialog(ctx, url: first.url, fileName: first.title, referer: first.referer, cookie: first.cookie, userAgent: first.userAgent));
+      while (waiting.isNotEmpty) {
+        final batch = List.of(waiting);
+        waiting.clear();
+        if (batch.length == 1) {
+          final b = batch.single;
+          await _open((ctx) => showBrowserDownloadDialog(ctx, url: b.url, fileName: b.title, referer: b.referer, cookie: b.cookie, userAgent: b.userAgent));
+        } else {
+          await _open((ctx) => showLinksDialog(ctx, links: batch, fromBrowser: true));
+        }
+      }
+    } finally {
+      _showing = false;
+    }
+  }
+
   void start() {
     _sub ??= engine.browserRequests().listen((r) => handle(r).catchError((_) {}));
   }
@@ -68,7 +113,7 @@ class BrowserBridge {
         final item = j['item'];
         if (item is! Map<String, dynamic>) return;
         final url = _s(item, 'final_url') ?? _s(item, 'url');
-        if (url == null) return;
+        if (url == null || _duplicate(url)) return;
         final s = container.read(settingsProvider);
         final silent = j['silent'] == true || !s.browserAsk;
         if (silent) {
@@ -90,16 +135,7 @@ class BrowserBridge {
           await container.read(downloadsProvider.notifier).reload();
           return;
         }
-        await _open(
-          (ctx) => showBrowserDownloadDialog(
-            ctx,
-            url: url,
-            fileName: _s(item, 'filename'),
-            referer: _s(item, 'referrer'),
-            cookie: _s(item, 'cookies'),
-            userAgent: _s(item, 'user_agent'),
-          ),
-        );
+        await _showDownload(PageLink(url: url, title: _s(item, 'filename'), referer: _s(item, 'referrer'), cookie: _s(item, 'cookies'), userAgent: _s(item, 'user_agent')));
       case 'links':
         final items = j['items'];
         if (items is! List) return;
@@ -115,7 +151,7 @@ class BrowserBridge {
         if (items is! List || items.isEmpty || items.first is! Map<String, dynamic>) return;
         final m = items.first as Map<String, dynamic>;
         final url = _s(m, 'url');
-        if (url == null) return;
+        if (url == null || _duplicate(url)) return;
         final kind = _s(m, 'kind') ?? 'file';
         await _open((ctx) async {
           if (kind == 'hls' || kind == 'dash') {

@@ -1257,4 +1257,19 @@ class SAr extends S {
 
   @override
   String get updInstalling => 'جارٍ تنزيل التحديث…';
+
+  @override
+  String browserWaiting(int n) {
+    String _temp0 = intl.Intl.pluralLogic(
+      n,
+      locale: localeName,
+      other: '$n تنزيل آخر من متصفحك',
+      many: '$n تنزيلًا آخر من متصفحك',
+      few: '$n تنزيلات أخرى من متصفحك',
+      two: 'تنزيلان آخران من متصفحك',
+      one: 'تنزيل آخر من متصفحك',
+      zero: 'لا تنزيلات أخرى من متصفحك',
+    );
+    return '$_temp0';
+  }
 }

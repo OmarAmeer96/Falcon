@@ -1252,4 +1252,15 @@ class SEn extends S {
 
   @override
   String get updInstalling => 'Downloading the update…';
+
+  @override
+  String browserWaiting(int n) {
+    String _temp0 = intl.Intl.pluralLogic(
+      n,
+      locale: localeName,
+      other: '$n more downloads from your browser',
+      one: '1 more download from your browser',
+    );
+    return '$_temp0';
+  }
 }
