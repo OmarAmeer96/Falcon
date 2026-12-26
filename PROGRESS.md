@@ -24,6 +24,11 @@ Last updated: 2026-12-26
   shutdown and exits. `falcon.exe --quit` runs the same code (used by the install test).
 - Tray menu theme via uxtheme SetPreferredAppMode; tested by a screen capture in the integration test.
 - Repo renamed to Falcon (updater default repo changed); stray root Flutter project removed.
+- Flood after a restart (thousands of New download windows): root cause not reproduced. Guards against
+  both likely causes (history downloads reported as new at browser start; a page restarting its
+  download): extension isFreshDownload/makeGate, no removeFile, host start lock, Falcon one window at a
+  time with a capped waiting list. Extension 0.4.1 must be reloaded on the extensions page.
+- Published: GitHub pre-release v0.4.1 from Windows run 51949195931 (all tests passed).
 
 ## Waiting on
 - Omar: merging PRs #1 to #4 in order, and the hand tests. Omar asked on 2026-12-26 to run M2 → M3 → M4 without pausing and to leave merging the PRs to him.
