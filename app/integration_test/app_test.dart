@@ -44,6 +44,10 @@ Future<void> waitFor(WidgetTester tester, Finder f, {Duration timeout = const Du
   throw TestFailure('timed out waiting for $f');
 }
 
+/// pumpAndSettle with a short limit: a dialog with a spinner or a busy list fails the test in
+/// 30 seconds with a clear line instead of hanging the CI job for ten minutes.
+Future<void> settle(WidgetTester tester) => tester.pumpAndSettle(const Duration(milliseconds: 100), EnginePhase.sendSemanticsUpdate, const Duration(seconds: 30));
+
 /// Status text inside the list (the sidebar also says "Downloading" and "Completed").
 Finder inList(String text) => find.descendant(of: find.byKey(const Key('download-list')), matching: find.text(text));
 
@@ -63,7 +67,7 @@ Future<void> pumpFalcon(WidgetTester tester, AppSettings settings) async {
       ),
     ),
   );
-  await tester.pumpAndSettle();
+  await settle(tester);
 }
 
 void main() {
@@ -87,10 +91,10 @@ void main() {
     const size = 96 * 1024 * 1024;
     final name = Uri.encodeQueryComponent('محاضرة الخوارزميات ٣.zip');
     await tester.tap(find.byKey(const Key('new-download')));
-    await tester.pumpAndSettle();
+    await settle(tester);
     await tester.enterText(find.byKey(const Key('nd-url')), '$testUrl/file?size=$size&seed=5&rate=1500000&name=$name');
     await waitFor(tester, find.byKey(const Key('nd-size')));
-    await tester.pumpAndSettle();
+    await settle(tester);
     await shot(tester, '02-new-download');
     await tester.tap(find.byKey(const Key('nd-start')));
     await waitFor(tester, inList('Downloading'));
@@ -114,22 +118,22 @@ void main() {
     final q = await engine.addQueue('Night queue', 2); // created stopped
     await pumpFalcon(tester, settings);
     await tester.tap(find.byKey(const Key('tb-batch')));
-    await tester.pumpAndSettle();
+    await settle(tester);
     await tester.enterText(find.byKey(const Key('batch-pattern')), '$testUrl/file?size=6000000&seed=[1-6]&rate=800000');
     await tester.pump(const Duration(milliseconds: 500));
-    await tester.pumpAndSettle();
+    await settle(tester);
     expect(find.text('6 addresses'), findsOneWidget);
     // choose the night queue
     await tester.tap(find.text('Main queue').last);
-    await tester.pumpAndSettle();
+    await settle(tester);
     await tester.tap(find.text('Night queue').last);
-    await tester.pumpAndSettle();
+    await settle(tester);
     await shot(tester, '05-batch');
     await tester.tap(find.byKey(const Key('batch-add')));
-    await tester.pumpAndSettle();
+    await settle(tester);
 
     await tester.tap(find.byKey(Key('side-queue-$q')));
-    await tester.pumpAndSettle();
+    await settle(tester);
     expect(inList('Queued'), findsNWidgets(6));
     await tester.tap(find.byKey(const Key('tb-start-queue')));
     await waitFor(tester, inList('Downloading'));
@@ -141,25 +145,25 @@ void main() {
 
     await tester.tap(find.byKey(const Key('side-all')));
     await tester.tap(find.byKey(const Key('tb-settings')));
-    await tester.pumpAndSettle();
+    await settle(tester);
     await tester.tap(find.text('Light'));
-    await tester.pumpAndSettle();
+    await settle(tester);
     await shot(tester, '07-settings-light');
     await tester.tap(find.byIcon(Icons.close_rounded).last);
-    await tester.pumpAndSettle();
+    await settle(tester);
     await shot(tester, '08-main-light');
 
     // Arabic, right to left
     await tester.tap(find.byKey(const Key('tb-settings')));
-    await tester.pumpAndSettle();
+    await settle(tester);
     await tester.tap(find.text('العربية'));
-    await tester.pumpAndSettle();
+    await settle(tester);
     await tester.tap(find.text('Dark').evaluate().isEmpty ? find.text('داكن') : find.text('Dark'));
-    await tester.pumpAndSettle();
+    await settle(tester);
     await tester.tap(find.byIcon(Icons.close_rounded).last);
-    await tester.pumpAndSettle();
+    await settle(tester);
     await tester.tap(find.byKey(const Key('side-all')));
-    await tester.pumpAndSettle();
+    await settle(tester);
     await shot(tester, '09-main-arabic-rtl');
     expect(find.text('كل التنزيلات'), findsOneWidget);
   });
@@ -206,7 +210,7 @@ void main() {
     expect(reply, contains('"ok":true'));
     await waitFor(tester, find.byKey(const Key('nd-from-browser')));
     await waitFor(tester, find.byKey(const Key('nd-size')));
-    await tester.pumpAndSettle();
+    await settle(tester);
     await shot(tester, '10-from-browser');
     await tester.tap(find.byKey(const Key('nd-start')));
     await waitFor(tester, inList('Completed'));
@@ -221,11 +225,11 @@ void main() {
       ],
     });
     await waitFor(tester, find.byKey(const Key('vd-q-0')));
-    await tester.pumpAndSettle();
+    await settle(tester);
     expect(find.text('720p · 2.5 Mbit/s'), findsOneWidget);
     await shot(tester, '11-video-quality');
     await tester.tap(find.byKey(const Key('vd-start')));
-    await tester.pumpAndSettle();
+    await settle(tester);
     final ts = File('${downloads.path}${Platform.pathSeparator}Video${Platform.pathSeparator}Falcon test video.ts');
     final end = DateTime.now().add(const Duration(seconds: 120));
     while (!ts.existsSync() && DateTime.now().isBefore(end)) {

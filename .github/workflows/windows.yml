@@ -120,11 +120,12 @@ jobs:
       - name: Integration test (real engine, screenshots)
         id: integration
         continue-on-error: true
+        timeout-minutes: 30
         working-directory: app
         run: |
           $shots = (Resolve-Path ../ci-out/screenshots).Path
           $hostExe = (Resolve-Path ../engine/target/release/falcon-host.exe).Path
-          flutter test integration_test/app_test.dart -d windows --dart-define=FALCON_TEST_URL=http://127.0.0.1:8099 "--dart-define=FALCON_SHOT_DIR=$shots" "--dart-define=FALCON_HOST_EXE=$hostExe" *>&1 | Tee-Object -FilePath ../ci-out/integration-test.txt
+          flutter test integration_test/app_test.dart -d windows --timeout 480s --dart-define=FALCON_TEST_URL=http://127.0.0.1:8099 "--dart-define=FALCON_SHOT_DIR=$shots" "--dart-define=FALCON_HOST_EXE=$hostExe" *>&1 | Tee-Object -FilePath ../ci-out/integration-test.txt
           if ($LASTEXITCODE -ne 0) { exit 1 }
 
       - name: Frame timings with 1,000 downloads (profile build)
