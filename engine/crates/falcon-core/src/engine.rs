@@ -478,7 +478,7 @@ impl Engine {
         };
         std::fs::create_dir_all(platform::long_path(&req.dir)).map_err(Error::from_io)?;
         let name = req.filename.as_deref().map(filename::sanitize).unwrap_or(info.filename.clone());
-        let path = filename::unique_path(&req.dir, &name);
+        let path = self.free_name(&req.dir, &name, None);
         let conns = req.connections.unwrap_or(self.inner.cfg.default_connections).clamp(1, 32);
         let category = match &req.category {
             Some(c) => categories::by_key(c).key.to_string(),
@@ -515,6 +515,20 @@ impl Engine {
             self.pump();
         }
         Ok(rec.id)
+    }
+
+    /// A file name in `dir` that no file and no other download uses.
+    fn free_name(&self, dir: &Path, name: &str, except: Option<i64>) -> PathBuf {
+        let taken: std::collections::HashSet<PathBuf> = self
+            .inner
+            .jobs
+            .lock()
+            .unwrap()
+            .values()
+            .filter(|j| Some(j.id) != except && !j.state.lock().unwrap().is_finished())
+            .map(|j| PathBuf::from(j.file_path.lock().unwrap().as_str()))
+            .collect();
+        filename::unique_path_avoiding(dir, name, |p| taken.contains(p))
     }
 
     /// Starts or resumes a download.
@@ -683,7 +697,7 @@ impl Engine {
             let dir = old.parent().map(Path::to_path_buf).unwrap_or_else(|| PathBuf::from("."));
             let from_url = old.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
             if info.filename != from_url {
-                let p = filename::unique_path(&dir, &info.filename);
+                let p = self.free_name(&dir, &info.filename, Some(job.id));
                 inner.store.set_file_path(job.id, &p.to_string_lossy())?;
                 *job.file_path.lock().unwrap() = p.to_string_lossy().into_owned();
             }
