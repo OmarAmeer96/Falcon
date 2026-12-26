@@ -39,6 +39,9 @@ Future<void> waitFor(WidgetTester tester, Finder f, {Duration timeout = const Du
   throw TestFailure('timed out waiting for $f');
 }
 
+/// Status text inside the list (the sidebar also says "Downloading" and "Completed").
+Finder inList(String text) => find.descendant(of: find.byKey(const Key('download-list')), matching: find.text(text));
+
 late EngineApi engine;
 late Directory tmp;
 late Directory downloads;
@@ -85,15 +88,15 @@ void main() {
     await tester.pumpAndSettle();
     await shot(tester, '02-new-download');
     await tester.tap(find.byKey(const Key('nd-start')));
-    await waitFor(tester, find.text('Downloading'));
+    await waitFor(tester, inList('Downloading'));
     await tester.tap(find.textContaining('محاضرة').first);
     await tester.pump(const Duration(seconds: 3));
     await shot(tester, '03-downloading-details');
 
     await tester.tap(find.byKey(const Key('tb-pause')));
-    await waitFor(tester, find.text('Paused'));
+    await waitFor(tester, inList('Paused'));
     await tester.tap(find.byKey(const Key('tb-resume')));
-    await waitFor(tester, find.text('Completed'), timeout: const Duration(seconds: 180));
+    await waitFor(tester, inList('Completed'), timeout: const Duration(seconds: 180));
     await shot(tester, '04-completed');
 
     final f = File('${downloads.path}${Platform.pathSeparator}Compressed${Platform.pathSeparator}محاضرة الخوارزميات ٣.zip');
@@ -122,11 +125,11 @@ void main() {
 
     await tester.tap(find.byKey(Key('side-queue-$q')));
     await tester.pumpAndSettle();
-    expect(find.text('Queued'), findsNWidgets(6));
+    expect(inList('Queued'), findsNWidgets(6));
     await tester.tap(find.byKey(const Key('tb-start-queue')));
-    await waitFor(tester, find.text('Downloading'));
+    await waitFor(tester, inList('Downloading'));
     await tester.pump(const Duration(seconds: 2));
-    expect(find.text('Downloading').evaluate().length, lessThanOrEqualTo(2));
+    expect(inList('Downloading').evaluate().length, lessThanOrEqualTo(2));
     await shot(tester, '06-queue-running');
     // finished downloads leave the queue view; wait for all
     await waitFor(tester, find.text('Nothing here yet'), timeout: const Duration(seconds: 180));
