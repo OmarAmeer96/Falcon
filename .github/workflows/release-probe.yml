@@ -1,0 +1,23 @@
+# Temporary: finds out why the Windows job's token can't create a release. Removed after.
+name: release-probe
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -x
+          gh api repos/$REPO/releases --jq 'length' || true
+          gh api -X POST repos/$REPO/git/refs -f ref=refs/tags/probe-tag-1 -f sha=${{ github.sha }} || true
+          gh api -X POST repos/$REPO/releases -f tag_name=probe-tag-1 -F prerelease=true -f name=probe || true
+          gh api -X POST repos/$REPO/releases -f tag_name=probe-tag-2 -f target_commitish=${{ github.sha }} -F prerelease=true -f name=probe2 || true
+          gh api -X POST repos/$REPO/releases -f tag_name=probe-tag-3 -f target_commitish=main -F prerelease=true -f name=probe3 || true
+          for t in probe-tag-1 probe-tag-2 probe-tag-3; do
+            id=$(gh api repos/$REPO/releases/tags/$t --jq .id 2>/dev/null) && gh api -X DELETE repos/$REPO/releases/$id || true
+            gh api -X DELETE repos/$REPO/git/refs/tags/$t || true
+          done
