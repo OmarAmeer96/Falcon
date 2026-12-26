@@ -127,7 +127,10 @@ Second half done (2026-12-26): Omar asked to skip the pauses and run M2 â†’ M3 â
   On Windows CI: the same Rust tests with real Defender and a real SSPI server, plus an integration test for the
   scheduler, Credential Manager, the power action (dry run), grabber, ZIP preview and updates, and an install test
   for the quiet update and the uninstall cleanup.
-- Release: a `[release v0.4.0-m4]` commit on `m4-advanced`.
+- Release: a `[release v0.4.0-m4]` commit on `m4-advanced` builds and tests on Windows; then `release/publish.json`
+  names that run, and `publish.yml` makes the pre-release (or, while GitHub refuses the job token, puts the files on
+  the `prereleases` branch). Found on Linux before this run: the app bridge called the engine outside its runtime
+  (crash when starting the grabber), and stopping the browser listener hung the app test.
 
 Earlier: M1 (the engine) after Omar's go-ahead. Regenerate bindings with `flutter_rust_bridge_codegen generate` (in `app/`) after changing `app/rust/src/api`.
 
