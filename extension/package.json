@@ -1,0 +1,12 @@
+{
+  "name": "falcon-extension",
+  "private": true,
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node --test test/rules.test.mjs",
+    "e2e": "node test/e2e.mjs"
+  },
+  "devDependencies": {
+    "playwright": "1.57.0"
+  }
+}

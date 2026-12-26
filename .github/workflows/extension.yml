@@ -1,0 +1,71 @@
+# Browser extension: unit tests, Firefox lint, and an end-to-end test in real Chromium with the real
+# native messaging host. Linux runner (cheaper than Windows). Runs for commits whose message contains
+# [ext-ci] or [release v...], or by hand.
+name: extension
+
+on:
+  push:
+    branches: ['**']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  extension:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[ext-ci]') || contains(github.event.head_commit.message, '[release v0') || contains(github.event.head_commit.message, '[release v1')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    concurrency:
+      group: extension-${{ github.ref }}
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: engine
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Build host, stand-in app and test server
+        working-directory: engine
+        run: cargo build -p falcon-host -p falcon-cli -p falcon-testserver
+
+      - name: Build the extension and run its unit tests
+        working-directory: extension
+        run: |
+          npm ci || npm install
+          node build.mjs
+          node --test test/rules.test.mjs
+
+      - name: Firefox lint (web-ext)
+        id: lint
+        working-directory: extension
+        continue-on-error: true
+        run: |
+          mkdir -p test/out
+          npx --yes web-ext@8 lint --source-dir build/firefox --output json > test/out/firefox-lint.json || true
+          node -e "const r=require('./test/out/firefox-lint.json');console.log('errors',r.count?.errors??r.summary?.errors,'warnings',r.count?.warnings??r.summary?.warnings);process.exit((r.summary?.errors||0)>0?1:0)"
+
+      - name: End-to-end in Chromium
+        id: e2e
+        working-directory: extension
+        run: |
+          npx playwright install --with-deps chromium
+          xvfb-run -a node test/e2e.mjs ../engine/target/debug
+
+      - name: Push results to the ci-results branch
+        if: always()
+        run: |
+          git config user.name "falcon-ci"
+          git config user.email "falcon-ci@users.noreply.github.com"
+          dest="runs/${{ github.run_id }}-extension"
+          if git fetch origin ci-results 2>/dev/null; then git worktree add ../ci-results origin/ci-results && cd ../ci-results && git checkout -B ci-results; else git worktree add --orphan -b ci-results ../ci-results && cd ../ci-results; fi
+          mkdir -p "$dest"
+          cp -r "$GITHUB_WORKSPACE/extension/test/out/." "$dest/" || true
+          rm -rf latest-extension && cp -r "$dest" latest-extension
+          git add -A
+          git commit -m "Extension CI results for ${{ github.sha }} (run ${{ github.run_id }})" || true
+          for i in 1 2 3; do git push origin ci-results && break; git pull --rebase origin ci-results; done

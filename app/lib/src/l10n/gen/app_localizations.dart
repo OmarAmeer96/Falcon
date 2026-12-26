@@ -62,7 +62,8 @@ import 'app_localizations_en.dart';
 /// be consistent with the languages listed in the S.supportedLocales
 /// property.
 abstract class S {
-  S(String locale) : localeName = intl.Intl.canonicalizedLocale(locale.toString());
+  S(String locale)
+    : localeName = intl.Intl.canonicalizedLocale(locale.toString());
 
   final String localeName;
 
@@ -81,13 +82,17 @@ abstract class S {
   /// Additional delegates can be added by appending to this list in
   /// MaterialApp. This list does not have to be used at all if a custom list
   /// of delegates is preferred or required.
-  static const List<LocalizationsDelegate<dynamic>> localizationsDelegates = <LocalizationsDelegate<dynamic>>[
-    delegate,
-    ...GlobalMaterialLocalizations.delegates,
-  ];
+  static const List<LocalizationsDelegate<dynamic>> localizationsDelegates =
+      <LocalizationsDelegate<dynamic>>[
+        delegate,
+        ...GlobalMaterialLocalizations.delegates,
+      ];
 
   /// A list of this localizations delegate's supported locales.
-  static const List<Locale> supportedLocales = <Locale>[Locale('ar'), Locale('en')];
+  static const List<Locale> supportedLocales = <Locale>[
+    Locale('ar'),
+    Locale('en'),
+  ];
 
   /// No description provided for @appTitle.
   ///
@@ -1288,6 +1293,252 @@ abstract class S {
   /// In en, this message translates to:
   /// **'Play a sound when a download finishes'**
   String get playSound;
+
+  /// No description provided for @fromBrowserNote.
+  ///
+  /// In en, this message translates to:
+  /// **'From your browser: its cookies and referrer come along, so links that need you signed in still work.'**
+  String get fromBrowserNote;
+
+  /// No description provided for @downloadVideo.
+  ///
+  /// In en, this message translates to:
+  /// **'Download video'**
+  String get downloadVideo;
+
+  /// No description provided for @readingVideo.
+  ///
+  /// In en, this message translates to:
+  /// **'Reading the video\'s qualities…'**
+  String get readingVideo;
+
+  /// No description provided for @quality.
+  ///
+  /// In en, this message translates to:
+  /// **'Quality'**
+  String get quality;
+
+  /// No description provided for @needsFfmpeg.
+  ///
+  /// In en, this message translates to:
+  /// **'This video\'s picture and sound come separately. Falcon downloads both now and joins them once FFmpeg is set up in Settings > Browser.'**
+  String get needsFfmpeg;
+
+  /// No description provided for @noDrmNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Protected (DRM) and live videos aren\'t downloaded.'**
+  String get noDrmNote;
+
+  /// No description provided for @linksOnPage.
+  ///
+  /// In en, this message translates to:
+  /// **'{n, plural, =1{1 link on the page} other{{n} links on the page}}'**
+  String linksOnPage(int n);
+
+  /// No description provided for @filterLinks.
+  ///
+  /// In en, this message translates to:
+  /// **'Filter by name or address'**
+  String get filterLinks;
+
+  /// No description provided for @all.
+  ///
+  /// In en, this message translates to:
+  /// **'All'**
+  String get all;
+
+  /// No description provided for @pickedOf.
+  ///
+  /// In en, this message translates to:
+  /// **'{picked} of {total} chosen'**
+  String pickedOf(int picked, int total);
+
+  /// No description provided for @selectAll.
+  ///
+  /// In en, this message translates to:
+  /// **'Select all'**
+  String get selectAll;
+
+  /// No description provided for @selectNone.
+  ///
+  /// In en, this message translates to:
+  /// **'Select none'**
+  String get selectNone;
+
+  /// No description provided for @categoryFoldersHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Files go to their category folders unless you pick another folder.'**
+  String get categoryFoldersHint;
+
+  /// No description provided for @downloadCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{n, plural, =0{Download} =1{Download 1} other{Download {n}}}'**
+  String downloadCount(int n);
+
+  /// No description provided for @setBrowser.
+  ///
+  /// In en, this message translates to:
+  /// **'Browser'**
+  String get setBrowser;
+
+  /// No description provided for @setBrowserSub.
+  ///
+  /// In en, this message translates to:
+  /// **'Take downloads over from Chrome, Edge and Firefox, and download videos from pages.'**
+  String get setBrowserSub;
+
+  /// No description provided for @browserNotSeen.
+  ///
+  /// In en, this message translates to:
+  /// **'The browser extension hasn\'t contacted Falcon since it started.'**
+  String get browserNotSeen;
+
+  /// No description provided for @browserSeen.
+  ///
+  /// In en, this message translates to:
+  /// **'The browser extension is connected (last contact {time}).'**
+  String browserSeen(String time);
+
+  /// No description provided for @check.
+  ///
+  /// In en, this message translates to:
+  /// **'Check'**
+  String get check;
+
+  /// No description provided for @installExtensionChrome.
+  ///
+  /// In en, this message translates to:
+  /// **'Chrome or Edge: open the extensions page, turn on Developer mode, choose Load unpacked, and pick the Chrome and Edge folder below.'**
+  String get installExtensionChrome;
+
+  /// No description provided for @installExtensionFirefox.
+  ///
+  /// In en, this message translates to:
+  /// **'Firefox: open about:debugging, choose This Firefox, then Load Temporary Add-on, and pick manifest.json in the Firefox folder. Firefox removes it when it closes until the add-on is signed.'**
+  String get installExtensionFirefox;
+
+  /// No description provided for @chromeEdgeFolder.
+  ///
+  /// In en, this message translates to:
+  /// **'Chrome and Edge folder'**
+  String get chromeEdgeFolder;
+
+  /// No description provided for @firefoxFolder.
+  ///
+  /// In en, this message translates to:
+  /// **'Firefox folder'**
+  String get firefoxFolder;
+
+  /// No description provided for @takeover.
+  ///
+  /// In en, this message translates to:
+  /// **'Take over browser downloads'**
+  String get takeover;
+
+  /// No description provided for @takeoverSub.
+  ///
+  /// In en, this message translates to:
+  /// **'When Falcon is running, files of the types below download in Falcon instead of the browser. Hold Alt while clicking a link to let the browser download it.'**
+  String get takeoverSub;
+
+  /// No description provided for @askEachDownload.
+  ///
+  /// In en, this message translates to:
+  /// **'Ask for each download'**
+  String get askEachDownload;
+
+  /// No description provided for @askEachDownloadSub.
+  ///
+  /// In en, this message translates to:
+  /// **'Show the download window for each file. Turn off to start files right away.'**
+  String get askEachDownloadSub;
+
+  /// No description provided for @takeoverTypes.
+  ///
+  /// In en, this message translates to:
+  /// **'File types'**
+  String get takeoverTypes;
+
+  /// No description provided for @takeoverTypesSub.
+  ///
+  /// In en, this message translates to:
+  /// **'Extensions, separated by spaces.'**
+  String get takeoverTypesSub;
+
+  /// No description provided for @takeoverMin.
+  ///
+  /// In en, this message translates to:
+  /// **'Leave files smaller than this to the browser (KB)'**
+  String get takeoverMin;
+
+  /// No description provided for @skipSites.
+  ///
+  /// In en, this message translates to:
+  /// **'Sites to leave alone'**
+  String get skipSites;
+
+  /// No description provided for @skipSitesSub.
+  ///
+  /// In en, this message translates to:
+  /// **'Their downloads stay in the browser.'**
+  String get skipSitesSub;
+
+  /// No description provided for @alwaysSites.
+  ///
+  /// In en, this message translates to:
+  /// **'Always take over from these sites'**
+  String get alwaysSites;
+
+  /// No description provided for @alwaysSitesSub.
+  ///
+  /// In en, this message translates to:
+  /// **'Any file type from these sites comes to Falcon.'**
+  String get alwaysSitesSub;
+
+  /// No description provided for @videoButton.
+  ///
+  /// In en, this message translates to:
+  /// **'Video download button'**
+  String get videoButton;
+
+  /// No description provided for @videoButtonSub.
+  ///
+  /// In en, this message translates to:
+  /// **'Show a button on pages with video, and list the videos found in the extension\'s menu.'**
+  String get videoButtonSub;
+
+  /// No description provided for @ffmpeg.
+  ///
+  /// In en, this message translates to:
+  /// **'FFmpeg (joins video and sound)'**
+  String get ffmpeg;
+
+  /// No description provided for @ffmpegMissing.
+  ///
+  /// In en, this message translates to:
+  /// **'Not found. Videos whose picture and sound come separately wait until it\'s set up.'**
+  String get ffmpegMissing;
+
+  /// No description provided for @ffmpegFound.
+  ///
+  /// In en, this message translates to:
+  /// **'Using {path}'**
+  String ffmpegFound(String path);
+
+  /// No description provided for @chooseFfmpeg.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose ffmpeg.exe'**
+  String get chooseFfmpeg;
+
+  /// No description provided for @ffmpegWhere.
+  ///
+  /// In en, this message translates to:
+  /// **'Falcon doesn\'t include FFmpeg. Windows builds are listed on ffmpeg.org: unzip one and choose its ffmpeg.exe here, or put ffmpeg.exe next to falcon.exe.'**
+  String get ffmpegWhere;
 }
 
 class _SDelegate extends LocalizationsDelegate<S> {
@@ -1299,7 +1550,8 @@ class _SDelegate extends LocalizationsDelegate<S> {
   }
 
   @override
-  bool isSupported(Locale locale) => <String>['ar', 'en'].contains(locale.languageCode);
+  bool isSupported(Locale locale) =>
+      <String>['ar', 'en'].contains(locale.languageCode);
 
   @override
   bool shouldReload(_SDelegate old) => false;

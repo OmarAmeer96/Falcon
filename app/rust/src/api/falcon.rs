@@ -2,6 +2,7 @@
 //! Dart only shows state.
 
 use crate::frb_generated::StreamSink;
+use falcon_core::media::{MediaKind, MediaSpec};
 use falcon_core::import_export::{self, ListItem};
 use falcon_core::store::DownloadRecord;
 use falcon_core::{batch, categories, links, platform, AddRequest, Engine, EngineConfig, HashAlgo, Progress, QueueRecord};
@@ -57,6 +58,8 @@ pub struct DownloadView {
     pub completed_at: Option<i64>,
     pub speed_limit: u64,
     pub waiting_for_quota: bool,
+    /// Streaming video (HLS/DASH).
+    pub is_media: bool,
 }
 
 pub struct ProbeView {
@@ -99,6 +102,31 @@ pub struct AddArgs {
     pub user_agent: Option<String>,
     /// Add right away without asking the server first (batch and imported lists).
     pub defer_probe: bool,
+    /// Streaming video: "hls" or "dash" (then `url` is the playlist/manifest).
+    pub media_kind: Option<String>,
+    /// HLS: the quality's playlist address. DASH: the video representation id.
+    pub media_video: Option<String>,
+    /// HLS: audio playlist address. DASH: audio representation id.
+    pub media_audio: Option<String>,
+}
+
+pub struct MediaVariantView {
+    /// HLS: playlist address. DASH: representation id. Pass back as media_video / media_audio.
+    pub id: String,
+    pub label: String,
+    pub height: Option<u32>,
+    pub bandwidth: u64,
+    /// HLS: the audio playlist this quality plays with, if separate.
+    pub audio: Option<String>,
+    pub language: Option<String>,
+}
+
+pub struct MediaInfoView {
+    pub kind: String,
+    /// Best first.
+    pub variants: Vec<MediaVariantView>,
+    pub audio: Vec<MediaVariantView>,
+    pub duration_secs: Option<f64>,
 }
 
 pub struct ListItemView {
@@ -146,6 +174,7 @@ fn view(p: Progress, r: Option<&DownloadRecord>) -> DownloadView {
         completed_at: r.and_then(|r| r.completed_at),
         speed_limit: r.map(|r| r.speed_limit).unwrap_or(0),
         waiting_for_quota: p.waiting_for_quota,
+        is_media: r.map(|r| r.media.is_some()).unwrap_or(false),
     }
 }
 
@@ -218,7 +247,58 @@ fn add_request(a: AddArgs) -> AddRequest {
         queue_id: a.queue_id,
         speed_limit: a.speed_limit,
         defer_probe: a.defer_probe,
+        media: a.media_kind.as_deref().and_then(MediaKind::parse).zip(a.media_video).map(|(kind, video)| MediaSpec {
+            kind,
+            manifest_url: a.url.trim().to_string(),
+            video,
+            audio: a.media_audio.filter(|s| !s.is_empty()),
+        }),
     }
+}
+
+/// Lists the qualities of a video playlist (HLS .m3u8 or DASH .mpd). Fails for protected (DRM) or live video.
+pub async fn probe_media(url: String, referer: Option<String>, cookie: Option<String>, user_agent: Option<String>) -> anyhow::Result<MediaInfoView> {
+    let e = engine()?.clone();
+    let h = headers(referer, cookie, user_agent);
+    let info = rt().spawn(async move { e.probe_media(&url, &h).await }).await??;
+    let audio_for = |group: &Option<String>| group.as_ref().and_then(|g| info.audio.iter().find(|a| a.audio_group.as_ref() == Some(g)).map(|a| a.uri.clone()));
+    let is_hls = info.kind == MediaKind::Hls;
+    let variants = info
+        .variants
+        .iter()
+        .map(|v| MediaVariantView {
+            id: if is_hls { v.uri.clone() } else { v.id.clone() },
+            label: if v.bandwidth == 0 && v.height.is_none() { "Original".into() } else { v.label() },
+            height: v.height,
+            bandwidth: v.bandwidth,
+            audio: if is_hls { audio_for(&v.audio_group) } else { None },
+            language: None,
+        })
+        .collect();
+    let audio = info
+        .audio
+        .iter()
+        .map(|a| MediaVariantView {
+            id: if is_hls { a.uri.clone() } else { a.id.clone() },
+            label: format!("{}{}", a.name.clone().unwrap_or_else(|| "Audio".into()), if a.bandwidth > 0 { format!(" · {} kbit/s", a.bandwidth / 1000) } else { String::new() }),
+            height: None,
+            bandwidth: a.bandwidth,
+            audio: None,
+            language: a.name.clone(),
+        })
+        .collect();
+    Ok(MediaInfoView { kind: info.kind.as_str().to_string(), variants, audio, duration_secs: info.duration_secs })
+}
+
+/// FFmpeg's location (a file or folder); empty = look next to Falcon and on PATH.
+pub fn set_ffmpeg_path(path: String) -> anyhow::Result<()> {
+    engine()?.set_ffmpeg_path(if path.trim().is_empty() { None } else { Some(PathBuf::from(path.trim())) });
+    Ok(())
+}
+
+/// The FFmpeg Falcon would use, if any.
+pub fn ffmpeg_location() -> anyhow::Result<Option<String>> {
+    Ok(engine()?.ffmpeg().map(|p| p.to_string_lossy().into_owned()))
 }
 
 pub async fn add_download(args: AddArgs) -> anyhow::Result<i64> {
@@ -522,6 +602,66 @@ pub fn watch_clipboard(sink: StreamSink<String>, only_known_types: bool) -> anyh
 
 pub fn stop_clipboard_watch() {
     crate::clipboard::stop();
+}
+
+// ------------------------------------------------------------- browser extension
+
+static BROWSER_CONFIG: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+static BROWSER_LAST_SEEN: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
+
+/// When the browser extension last talked to Falcon (seconds since 1970; 0 = not since Falcon started).
+pub fn browser_last_seen() -> i64 {
+    BROWSER_LAST_SEEN.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// A request from the browser extension (via falcon-host). `json` is the request as sent.
+pub struct BrowserRequest {
+    /// "download", "links" or "media"
+    pub kind: String,
+    pub json: String,
+}
+
+/// The rules the extension uses (file types, minimum size, sites), as JSON. The app sets it at start
+/// and whenever the settings change; the extension asks for it through the host.
+pub fn set_browser_config(json: String) {
+    *BROWSER_CONFIG.lock().unwrap() = json;
+}
+
+/// Opens the local pipe the browser host connects to, and streams the browser's requests to the app.
+/// Ping and the rules are answered here, without waking the UI.
+pub fn start_browser_bridge(sink: StreamSink<BrowserRequest>) -> anyhow::Result<()> {
+    let endpoint = falcon_ipc::endpoint();
+    let sink = std::sync::Arc::new(sink);
+    rt().spawn(async move {
+        let _ = falcon_ipc::serve(endpoint, move |req| {
+            let sink = sink.clone();
+            async move {
+                use falcon_ipc::{Reply, Request};
+                BROWSER_LAST_SEEN.store(falcon_core::store::now_secs(), std::sync::atomic::Ordering::Relaxed);
+                match &req {
+                    Request::Ping => Reply::ok(serde_json::json!({"running": true, "version": env!("CARGO_PKG_VERSION")})),
+                    Request::GetConfig => {
+                        let cfg = BROWSER_CONFIG.lock().unwrap().clone();
+                        Reply::ok(serde_json::from_str(&cfg).unwrap_or(serde_json::Value::Null))
+                    }
+                    Request::Download { .. } | Request::Links { .. } | Request::Media { .. } => {
+                        let kind = match &req {
+                            Request::Download { .. } => "download",
+                            Request::Links { .. } => "links",
+                            _ => "media",
+                        };
+                        let json = serde_json::to_string(&req).unwrap_or_default();
+                        match sink.add(BrowserRequest { kind: kind.to_string(), json }) {
+                            Ok(()) => Reply::ok(serde_json::json!({"accepted": true})),
+                            Err(_) => Reply::err("Falcon is closing"),
+                        }
+                    }
+                }
+            }
+        })
+        .await;
+    });
+    Ok(())
 }
 
 /// Flushes and stops everything before the app exits.

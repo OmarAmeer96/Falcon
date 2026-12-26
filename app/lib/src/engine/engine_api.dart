@@ -46,6 +46,22 @@ abstract class EngineApi {
   Stream<String> clipboardLinks();
   Future<void> stopClipboard();
 
+  /// Qualities of a video playlist (HLS .m3u8 / DASH .mpd). Throws for protected or live video.
+  Future<MediaInfo> probeMedia(String url, {String? referer, String? cookie, String? userAgent});
+
+  /// Requests from the browser extension (through the native messaging host).
+  Stream<BrowserRequest> browserRequests();
+
+  /// The rules the extension follows (JSON), answered without waking the UI.
+  Future<void> setBrowserConfig(String json);
+
+  /// FFmpeg's file or folder ('' = look next to Falcon and on PATH).
+  Future<void> setFfmpegPath(String path);
+  Future<String?> ffmpegLocation();
+
+  /// When the browser extension last talked to Falcon (seconds since 1970, 0 = never).
+  Future<int> browserLastSeen();
+
   Future<String?> getSetting(String key);
   Future<void> setSetting(String key, String value);
   Future<int> diskFree(String path);
@@ -66,6 +82,9 @@ class AddArgs {
     this.cookie,
     this.userAgent,
     this.deferProbe = false,
+    this.mediaKind,
+    this.mediaVideo,
+    this.mediaAudio,
   });
   final String url;
   final String dir;
@@ -80,6 +99,37 @@ class AddArgs {
   final String? cookie;
   final String? userAgent;
   final bool deferProbe;
+
+  /// 'hls' or 'dash' for streaming video (then [url] is the playlist).
+  final String? mediaKind;
+  final String? mediaVideo;
+  final String? mediaAudio;
+}
+
+class MediaQuality {
+  const MediaQuality({required this.id, required this.label, this.height, this.bandwidth = 0, this.audio, this.language});
+  final String id;
+  final String label;
+  final int? height;
+  final int bandwidth;
+  final String? audio;
+  final String? language;
+}
+
+class MediaInfo {
+  const MediaInfo({required this.kind, required this.variants, this.audio = const [], this.durationSecs});
+  final String kind;
+  final List<MediaQuality> variants;
+  final List<MediaQuality> audio;
+  final double? durationSecs;
+}
+
+class BrowserRequest {
+  const BrowserRequest(this.kind, this.json);
+
+  /// 'download', 'links' or 'media'
+  final String kind;
+  final String json;
 }
 
 class StopInfo {
@@ -166,6 +216,7 @@ class DownloadItem {
     this.completedAt,
     this.speedLimit = 0,
     this.waitingForQuota = false,
+    this.isMedia = false,
   });
 
   final int id;
@@ -192,6 +243,7 @@ class DownloadItem {
   final int? completedAt;
   final int speedLimit;
   final bool waitingForQuota;
+  final bool isMedia;
 
   double? get fraction => (total == null || total == 0) ? (state == 'completed' ? 1 : null) : (downloaded / total!).clamp(0, 1);
   bool get isActive => state == 'downloading' || state == 'verifying';

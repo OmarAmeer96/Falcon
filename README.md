@@ -7,7 +7,12 @@ Falcon is a Windows 10/11 download manager with its own name, icon and design, b
 - Where the work stands: [PROGRESS.md](PROGRESS.md)
 
 ## Status
-M1 (engine + test screen) is done: see PROGRESS.md and the `v0.1.0-m1` pre-release.
+M1 (engine), M2 (app) and M3 (browser) are done: see PROGRESS.md and the pre-releases. M4 is in progress.
+
+## Browser extension
+`extension/` holds one MV3 source for Chrome, Edge and Firefox. `cd extension && node build.mjs` writes
+`build/chromium` and `build/firefox`; the installer copies both into Falcon's `extension` folder and registers the
+native messaging host `dev.falcon.host`. Load it unpacked from there (see the M3 release notes).
 
 ## Build
 - Engine: `cd engine && cargo test`

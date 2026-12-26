@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/falcon-core", "crates/falcon-testserver", "crates/falcon-cli"]
+members = ["crates/falcon-core", "crates/falcon-testserver", "crates/falcon-cli", "crates/falcon-ipc", "crates/falcon-host"]
 
 [workspace.package]
 version = "0.1.0"
@@ -33,6 +33,7 @@ http-body-util = "0.1"
 http-body = "1"
 tempfile = "3"
 suppaftp = { version = "13", features = ["tokio"] }
+roxmltree = "0.20"
 
 [profile.release]
 lto = "thin"

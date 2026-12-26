@@ -4,6 +4,8 @@
 //!   falcon-cli resume --db <file> [--fixed] [--quiet]     resume every unfinished download
 //!   falcon-cli list --db <file>
 //!   falcon-cli seed <count> --db <file> --dir <dir>          add <count> waiting downloads (for UI benchmarks)
+//!   falcon-cli fake-app --log <file> [--config JSON]        stand in for the Falcon app on the browser connection
+//!                                                           (browser tests): logs each request as a JSON line
 //!
 //! Prints one JSON line per progress batch (unless --quiet) and a final JSON line with the result.
 
@@ -19,6 +21,10 @@ fn arg(args: &[String], name: &str) -> Option<String> {
 async fn main() {
     let args: Vec<String> = std::env::args().collect();
     let cmd = args.get(1).cloned().unwrap_or_default();
+    if cmd == "fake-app" {
+        fake_app(&args).await;
+        return;
+    }
     let db = arg(&args, "--db").map(PathBuf::from);
     let quiet = args.iter().any(|a| a == "--quiet");
     let mut cfg = EngineConfig { db_path: db, ..Default::default() };
@@ -102,4 +108,35 @@ async fn main() {
     }
     engine.shutdown().await;
     std::process::exit(code);
+}
+
+
+/// Answers the browser host like the Falcon app would, and logs every request.
+async fn fake_app(args: &[String]) {
+    use std::io::Write;
+    let log = arg(args, "--log").expect("--log");
+    let config: serde_json::Value = arg(args, "--config")
+        .and_then(|c| serde_json::from_str(&c).ok())
+        .unwrap_or_else(|| serde_json::json!({"enabled": true, "types": ["zip", "exe", "mp4"], "minSize": 0, "skipSites": [], "alwaysSites": [], "videoButton": true}));
+    let endpoint = falcon_ipc::endpoint();
+    println!("listening on {endpoint}");
+    let log = std::sync::Arc::new(std::sync::Mutex::new(std::fs::OpenOptions::new().create(true).append(true).open(log).expect("log file")));
+    falcon_ipc::serve(endpoint, move |req| {
+        let log = log.clone();
+        let config = config.clone();
+        async move {
+            if let Ok(line) = serde_json::to_string(&req) {
+                let mut f = log.lock().unwrap();
+                let _ = writeln!(f, "{line}");
+                let _ = f.flush();
+            }
+            match req {
+                falcon_ipc::Request::Ping => falcon_ipc::Reply::ok(serde_json::json!({"running": true})),
+                falcon_ipc::Request::GetConfig => falcon_ipc::Reply::ok(config),
+                _ => falcon_ipc::Reply::ok(serde_json::json!({"accepted": true})),
+            }
+        }
+    })
+    .await
+    .expect("serve");
 }

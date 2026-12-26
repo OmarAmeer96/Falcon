@@ -16,10 +16,12 @@ class SEn extends S {
   String get adaptive => 'Adaptive connections';
 
   @override
-  String get adaptiveHint => 'Falcon adds a connection only while it makes the download faster.';
+  String get adaptiveHint =>
+      'Falcon adds a connection only while it makes the download faster.';
 
   @override
-  String get adaptiveSub => 'Add a connection only while it raises the total speed. Turn off to always open the maximum.';
+  String get adaptiveSub =>
+      'Add a connection only while it raises the total speed. Turn off to always open the maximum.';
 
   @override
   String get addToQueue => 'Add to queue';
@@ -56,12 +58,19 @@ class SEn extends S {
 
   @override
   String batchCount(int n) {
-    String _temp0 = intl.Intl.pluralLogic(n, locale: localeName, other: '$n addresses', one: '1 address', zero: 'No addresses yet');
+    String _temp0 = intl.Intl.pluralLogic(
+      n,
+      locale: localeName,
+      other: '$n addresses',
+      one: '1 address',
+      zero: 'No addresses yet',
+    );
     return '$_temp0';
   }
 
   @override
-  String get batchFolderHint => 'Files go to their category folders unless you choose another folder.';
+  String get batchFolderHint =>
+      'Files go to their category folders unless you choose another folder.';
 
   @override
   String get batchListHint => 'Paste text with links, one or many per line.';
@@ -70,7 +79,8 @@ class SEn extends S {
   String get batchListTab => 'List of links';
 
   @override
-  String get batchPatternHint => 'Use [1-50] or [001-120] for numbers and [a-z] for letters. Several ranges are allowed.';
+  String get batchPatternHint =>
+      'Use [1-50] or [001-120] for numbers and [a-z] for letters. Several ranges are allowed.';
 
   @override
   String get batchPatternTab => 'Pattern';
@@ -112,7 +122,8 @@ class SEn extends S {
   String get categoryFolders => 'Category folders';
 
   @override
-  String get categoryFoldersSub => 'Save each file type in its own folder inside the downloads folder.';
+  String get categoryFoldersSub =>
+      'Save each file type in its own folder inside the downloads folder.';
 
   @override
   String get change => 'Change';
@@ -166,7 +177,8 @@ class SEn extends S {
   String get delete => 'Delete';
 
   @override
-  String get deleteBody => 'They leave the list. Finished files stay on your disk unless you tick the box.';
+  String get deleteBody =>
+      'They leave the list. Finished files stay on your disk unless you tick the box.';
 
   @override
   String get deleteFilesToo => 'Also delete the files from disk';
@@ -205,7 +217,8 @@ class SEn extends S {
   String get expiredLinks => 'Expired links';
 
   @override
-  String get expiredLinksSub => 'When a link stops working, give Falcon a fresh one and it continues the same parts.';
+  String get expiredLinksSub =>
+      'When a link stops working, give Falcon a fresh one and it continues the same parts.';
 
   @override
   String exportDone(int n) {
@@ -287,7 +300,8 @@ class SEn extends S {
   String get mostConnections => 'Most connections per download';
 
   @override
-  String get mostConnectionsSub => 'From 1 to 32. Some servers limit connections per visitor, and Falcon backs off when that happens.';
+  String get mostConnectionsSub =>
+      'From 1 to 32. Some servers limit connections per visitor, and Falcon backs off when that happens.';
 
   @override
   String moveToQueue(String queue) {
@@ -301,7 +315,12 @@ class SEn extends S {
 
   @override
   String nConnections(int n) {
-    String _temp0 = intl.Intl.pluralLogic(n, locale: localeName, other: '$n connections', one: '1 connection');
+    String _temp0 = intl.Intl.pluralLogic(
+      n,
+      locale: localeName,
+      other: '$n connections',
+      one: '1 connection',
+    );
     return '$_temp0';
   }
 
@@ -345,7 +364,8 @@ class SEn extends S {
   String get queueAtOnce => 'Downloads at the same time';
 
   @override
-  String get queueAtOnceHint => 'The rest wait their turn in this queue\'s order.';
+  String get queueAtOnceHint =>
+      'The rest wait their turn in this queue\'s order.';
 
   @override
   String get queueDefaultName => 'New queue';
@@ -354,7 +374,8 @@ class SEn extends S {
   String get queueDelete => 'Delete queue';
 
   @override
-  String get queueDeleteBody => 'Its downloads move to the main queue. No files are deleted.';
+  String get queueDeleteBody =>
+      'Its downloads move to the main queue. No files are deleted.';
 
   @override
   String queueDeleteTitle(String name) {
@@ -392,7 +413,8 @@ class SEn extends S {
   }
 
   @override
-  String get quotaSub => 'Falcon pauses downloads once this much is used in an hour, and continues when the hour resets.';
+  String get quotaSub =>
+      'Falcon pauses downloads once this much is used in an hour, and continues when the hour resets.';
 
   @override
   String get quotaValue => 'Allowance';
@@ -456,7 +478,8 @@ class SEn extends S {
   String get setAppearance => 'Toolbar and columns';
 
   @override
-  String get setAppearanceSub => 'Choose the toolbar buttons and the columns in the list.';
+  String get setAppearanceSub =>
+      'Choose the toolbar buttons and the columns in the list.';
 
   @override
   String get setCategories => 'Categories';
@@ -468,13 +491,15 @@ class SEn extends S {
   String get setConnections => 'Connections';
 
   @override
-  String get setConnectionsSub => 'How Falcon splits and retries each download.';
+  String get setConnectionsSub =>
+      'How Falcon splits and retries each download.';
 
   @override
   String get setGeneral => 'General';
 
   @override
-  String get setGeneralSub => 'Look, language, folders and how Falcon runs with Windows.';
+  String get setGeneralSub =>
+      'Look, language, folders and how Falcon runs with Windows.';
 
   @override
   String get setSpeed => 'Speed and quota';
@@ -489,7 +514,8 @@ class SEn extends S {
   String get showDetails => 'Details panel';
 
   @override
-  String get showDetailsSub => 'Show connections and the segment map for the selected download.';
+  String get showDetailsSub =>
+      'Show connections and the segment map for the selected download.';
 
   @override
   String get sideAll => 'All downloads';
@@ -636,19 +662,22 @@ class SEn extends S {
   String get clipboardWatch => 'Watch the clipboard';
 
   @override
-  String get clipboardWatchSub => 'When you copy a download link, Falcon offers to download it.';
+  String get clipboardWatchSub =>
+      'When you copy a download link, Falcon offers to download it.';
 
   @override
   String get closeToTray => 'Keep running in the tray';
 
   @override
-  String get closeToTraySub => 'Closing the window hides Falcon next to the clock; downloads continue.';
+  String get closeToTraySub =>
+      'Closing the window hides Falcon next to the clock; downloads continue.';
 
   @override
   String get startWithWindows => 'Start with Windows';
 
   @override
-  String get startWithWindowsSub => 'Falcon starts in the tray when you sign in, and its queues run.';
+  String get startWithWindowsSub =>
+      'Falcon starts in the tray when you sign in, and its queues run.';
 
   @override
   String get notifyComplete => 'Notify when a download finishes';
@@ -658,4 +687,163 @@ class SEn extends S {
 
   @override
   String get playSound => 'Play a sound when a download finishes';
+
+  @override
+  String get fromBrowserNote =>
+      'From your browser: its cookies and referrer come along, so links that need you signed in still work.';
+
+  @override
+  String get downloadVideo => 'Download video';
+
+  @override
+  String get readingVideo => 'Reading the video\'s qualities…';
+
+  @override
+  String get quality => 'Quality';
+
+  @override
+  String get needsFfmpeg =>
+      'This video\'s picture and sound come separately. Falcon downloads both now and joins them once FFmpeg is set up in Settings > Browser.';
+
+  @override
+  String get noDrmNote => 'Protected (DRM) and live videos aren\'t downloaded.';
+
+  @override
+  String linksOnPage(int n) {
+    String _temp0 = intl.Intl.pluralLogic(
+      n,
+      locale: localeName,
+      other: '$n links on the page',
+      one: '1 link on the page',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get filterLinks => 'Filter by name or address';
+
+  @override
+  String get all => 'All';
+
+  @override
+  String pickedOf(int picked, int total) {
+    return '$picked of $total chosen';
+  }
+
+  @override
+  String get selectAll => 'Select all';
+
+  @override
+  String get selectNone => 'Select none';
+
+  @override
+  String get categoryFoldersHint =>
+      'Files go to their category folders unless you pick another folder.';
+
+  @override
+  String downloadCount(int n) {
+    String _temp0 = intl.Intl.pluralLogic(
+      n,
+      locale: localeName,
+      other: 'Download $n',
+      one: 'Download 1',
+      zero: 'Download',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get setBrowser => 'Browser';
+
+  @override
+  String get setBrowserSub =>
+      'Take downloads over from Chrome, Edge and Firefox, and download videos from pages.';
+
+  @override
+  String get browserNotSeen =>
+      'The browser extension hasn\'t contacted Falcon since it started.';
+
+  @override
+  String browserSeen(String time) {
+    return 'The browser extension is connected (last contact $time).';
+  }
+
+  @override
+  String get check => 'Check';
+
+  @override
+  String get installExtensionChrome =>
+      'Chrome or Edge: open the extensions page, turn on Developer mode, choose Load unpacked, and pick the Chrome and Edge folder below.';
+
+  @override
+  String get installExtensionFirefox =>
+      'Firefox: open about:debugging, choose This Firefox, then Load Temporary Add-on, and pick manifest.json in the Firefox folder. Firefox removes it when it closes until the add-on is signed.';
+
+  @override
+  String get chromeEdgeFolder => 'Chrome and Edge folder';
+
+  @override
+  String get firefoxFolder => 'Firefox folder';
+
+  @override
+  String get takeover => 'Take over browser downloads';
+
+  @override
+  String get takeoverSub =>
+      'When Falcon is running, files of the types below download in Falcon instead of the browser. Hold Alt while clicking a link to let the browser download it.';
+
+  @override
+  String get askEachDownload => 'Ask for each download';
+
+  @override
+  String get askEachDownloadSub =>
+      'Show the download window for each file. Turn off to start files right away.';
+
+  @override
+  String get takeoverTypes => 'File types';
+
+  @override
+  String get takeoverTypesSub => 'Extensions, separated by spaces.';
+
+  @override
+  String get takeoverMin => 'Leave files smaller than this to the browser (KB)';
+
+  @override
+  String get skipSites => 'Sites to leave alone';
+
+  @override
+  String get skipSitesSub => 'Their downloads stay in the browser.';
+
+  @override
+  String get alwaysSites => 'Always take over from these sites';
+
+  @override
+  String get alwaysSitesSub =>
+      'Any file type from these sites comes to Falcon.';
+
+  @override
+  String get videoButton => 'Video download button';
+
+  @override
+  String get videoButtonSub =>
+      'Show a button on pages with video, and list the videos found in the extension\'s menu.';
+
+  @override
+  String get ffmpeg => 'FFmpeg (joins video and sound)';
+
+  @override
+  String get ffmpegMissing =>
+      'Not found. Videos whose picture and sound come separately wait until it\'s set up.';
+
+  @override
+  String ffmpegFound(String path) {
+    return 'Using $path';
+  }
+
+  @override
+  String get chooseFfmpeg => 'Choose ffmpeg.exe';
+
+  @override
+  String get ffmpegWhere =>
+      'Falcon doesn\'t include FFmpeg. Windows builds are listed on ffmpeg.org: unzip one and choose its ffmpeg.exe here, or put ffmpeg.exe next to falcon.exe.';
 }

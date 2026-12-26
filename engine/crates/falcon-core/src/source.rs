@@ -94,7 +94,7 @@ pub fn parse_content_range(v: &str) -> Option<(u64, u64, Option<u64>)> {
     Some((a.trim().parse().ok()?, b.trim().parse().ok()?, total))
 }
 
-fn status_error(code: u16) -> Error {
+pub(crate) fn status_error(code: u16) -> Error {
     match code {
         401 | 403 | 404 | 410 => Error::LinkExpired(code),
         _ => Error::Http(code),

@@ -30,6 +30,7 @@ class RustEngine implements EngineApi {
     completedAt: v.completedAt?.toInt(),
     speedLimit: v.speedLimit.toInt(),
     waitingForQuota: v.waitingForQuota,
+    isMedia: v.isMedia,
   );
 
   rust.AddArgs _args(AddArgs a) => rust.AddArgs(
@@ -46,6 +47,9 @@ class RustEngine implements EngineApi {
     cookie: a.cookie,
     userAgent: a.userAgent,
     deferProbe: a.deferProbe,
+    mediaKind: a.mediaKind,
+    mediaVideo: a.mediaVideo,
+    mediaAudio: a.mediaAudio,
   );
 
   @override
@@ -172,6 +176,29 @@ class RustEngine implements EngineApi {
 
   @override
   Future<void> stopClipboard() => rust.stopClipboardWatch();
+
+  @override
+  Future<MediaInfo> probeMedia(String url, {String? referer, String? cookie, String? userAgent}) async {
+    final m = await rust.probeMedia(url: url, referer: referer, cookie: cookie, userAgent: userAgent);
+    MediaQuality q(rust.MediaVariantView v) =>
+        MediaQuality(id: v.id, label: v.label, height: v.height, bandwidth: v.bandwidth.toInt(), audio: v.audio, language: v.language);
+    return MediaInfo(kind: m.kind, variants: [for (final v in m.variants) q(v)], audio: [for (final a in m.audio) q(a)], durationSecs: m.durationSecs);
+  }
+
+  @override
+  Stream<BrowserRequest> browserRequests() => rust.startBrowserBridge().map((r) => BrowserRequest(r.kind, r.json));
+
+  @override
+  Future<void> setBrowserConfig(String json) => rust.setBrowserConfig(json: json);
+
+  @override
+  Future<void> setFfmpegPath(String path) => rust.setFfmpegPath(path: path);
+
+  @override
+  Future<String?> ffmpegLocation() => rust.ffmpegLocation();
+
+  @override
+  Future<int> browserLastSeen() async => (await rust.browserLastSeen()).toInt();
 
   @override
   Future<String?> getSetting(String key) => rust.getSetting(key: key);

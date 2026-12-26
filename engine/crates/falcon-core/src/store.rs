@@ -106,6 +106,8 @@ pub struct DownloadRecord {
     pub queue_pos: i64,
     /// Per-download speed limit in bytes/s (0 = none).
     pub speed_limit: u64,
+    /// Streaming video (HLS/DASH): JSON of `media::MediaSpec`. `None` for ordinary files.
+    pub media: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -191,9 +193,9 @@ impl Store {
         c.execute(
             "INSERT INTO downloads (url, final_url, file_path, total, resumable, etag, last_modified, state, max_connections,
               checksum_algo, checksum_expected, error, headers_json, downloaded, created_at, completed_at,
-              category, queue_id, queue_pos, speed_limit)
+              category, queue_id, queue_pos, speed_limit, media)
              VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,
-               COALESCE(NULLIF(?19, 0), (SELECT COALESCE(MAX(queue_pos), 0) + 1 FROM downloads WHERE queue_id=?18)), ?20)",
+               COALESCE(NULLIF(?19, 0), (SELECT COALESCE(MAX(queue_pos), 0) + 1 FROM downloads WHERE queue_id=?18)), ?20, ?21)",
             params![
                 r.url,
                 r.final_url,
@@ -215,6 +217,7 @@ impl Store {
                 r.queue_id,
                 r.queue_pos,
                 r.speed_limit as i64,
+                r.media,
             ],
         )?;
         Ok(c.last_insert_rowid())
@@ -226,6 +229,12 @@ impl Store {
             "UPDATE downloads SET final_url=?2, total=?3, resumable=?4, etag=?5, last_modified=?6 WHERE id=?1",
             params![id, final_url, total.map(|v| v as i64), resumable as i64, etag, lm],
         )?;
+        Ok(())
+    }
+
+    /// Progress of a streaming download (no byte segments): bytes so far and the estimated size.
+    pub fn set_downloaded(&self, id: i64, downloaded: u64, total: Option<u64>) -> Result<()> {
+        self.conn.lock().unwrap().execute("UPDATE downloads SET downloaded=?2, total=?3 WHERE id=?1", params![id, downloaded as i64, total.map(|v| v as i64)])?;
         Ok(())
     }
 
@@ -395,7 +404,7 @@ impl Store {
 
 const SELECT: &str = "SELECT id, url, final_url, file_path, total, resumable, etag, last_modified, state, max_connections,
     checksum_algo, checksum_expected, error, headers_json, downloaded, created_at, completed_at,
-    category, queue_id, queue_pos, speed_limit FROM downloads";
+    category, queue_id, queue_pos, speed_limit, media FROM downloads";
 
 /// Schema upgrades. Version 2 (M2) adds categories, queues and per-download limits.
 fn migrate(conn: &Connection) -> rusqlite::Result<()> {
@@ -419,6 +428,17 @@ fn migrate(conn: &Connection) -> rusqlite::Result<()> {
             INSERT OR IGNORE INTO queues (id, name, max_active, running, position) VALUES (1, 'Main queue', 3, 1, 0);
             CREATE INDEX IF NOT EXISTS downloads_queue ON downloads(queue_id, queue_pos);
             UPDATE meta SET value='2' WHERE key='schema_version';
+            COMMIT;
+            "#,
+        )?;
+    }
+    if v < 3 {
+        // M3: streaming video downloads
+        conn.execute_batch(
+            r#"
+            BEGIN;
+            ALTER TABLE downloads ADD COLUMN media TEXT;
+            UPDATE meta SET value='3' WHERE key='schema_version';
             COMMIT;
             "#,
         )?;
@@ -454,5 +474,6 @@ fn row_to_record(r: &rusqlite::Row) -> rusqlite::Result<DownloadRecord> {
         queue_id: r.get(18)?,
         queue_pos: r.get(19)?,
         speed_limit: r.get::<_, i64>(20)? as u64,
+        media: r.get(21)?,
     })
 }

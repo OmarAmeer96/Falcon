@@ -19,7 +19,8 @@ class SAr extends S {
   String get adaptiveHint => 'يضيف فالكون اتصالًا فقط ما دام يسرّع التنزيل.';
 
   @override
-  String get adaptiveSub => 'أضف اتصالًا فقط ما دام يرفع السرعة الكلية. أوقفه لفتح الحد الأقصى دائمًا.';
+  String get adaptiveSub =>
+      'أضف اتصالًا فقط ما دام يرفع السرعة الكلية. أوقفه لفتح الحد الأقصى دائمًا.';
 
   @override
   String get addToQueue => 'أضف إلى قائمة الانتظار';
@@ -70,7 +71,8 @@ class SAr extends S {
   }
 
   @override
-  String get batchFolderHint => 'تُحفظ الملفات في مجلدات فئاتها ما لم تختر مجلدًا آخر.';
+  String get batchFolderHint =>
+      'تُحفظ الملفات في مجلدات فئاتها ما لم تختر مجلدًا آخر.';
 
   @override
   String get batchListHint => 'الصق نصًا فيه روابط، رابط أو أكثر في كل سطر.';
@@ -79,7 +81,8 @@ class SAr extends S {
   String get batchListTab => 'قائمة روابط';
 
   @override
-  String get batchPatternHint => 'استخدم ‎[1-50]‎ أو ‎[001-120]‎ للأرقام و‎[a-z]‎ للحروف. يمكن استخدام أكثر من نطاق.';
+  String get batchPatternHint =>
+      'استخدم ‎[1-50]‎ أو ‎[001-120]‎ للأرقام و‎[a-z]‎ للحروف. يمكن استخدام أكثر من نطاق.';
 
   @override
   String get batchPatternTab => 'نمط';
@@ -121,7 +124,8 @@ class SAr extends S {
   String get categoryFolders => 'مجلدات الفئات';
 
   @override
-  String get categoryFoldersSub => 'احفظ كل نوع من الملفات في مجلده داخل مجلد التنزيلات.';
+  String get categoryFoldersSub =>
+      'احفظ كل نوع من الملفات في مجلده داخل مجلد التنزيلات.';
 
   @override
   String get change => 'تغيير';
@@ -175,7 +179,8 @@ class SAr extends S {
   String get delete => 'حذف';
 
   @override
-  String get deleteBody => 'ستُزال من القائمة. تبقى الملفات المكتملة على القرص ما لم تحدد المربع.';
+  String get deleteBody =>
+      'ستُزال من القائمة. تبقى الملفات المكتملة على القرص ما لم تحدد المربع.';
 
   @override
   String get deleteFilesToo => 'احذف الملفات من القرص أيضًا';
@@ -214,7 +219,8 @@ class SAr extends S {
   String get expiredLinks => 'الروابط المنتهية';
 
   @override
-  String get expiredLinksSub => 'إذا توقف رابط عن العمل، أعطِ فالكون رابطًا جديدًا فيكمل الأجزاء نفسها.';
+  String get expiredLinksSub =>
+      'إذا توقف رابط عن العمل، أعطِ فالكون رابطًا جديدًا فيكمل الأجزاء نفسها.';
 
   @override
   String exportDone(int n) {
@@ -290,13 +296,15 @@ class SAr extends S {
   String get mbPerHour => 'م.ب في الساعة';
 
   @override
-  String get monthsShort => 'يناير,فبراير,مارس,أبريل,مايو,يونيو,يوليو,أغسطس,سبتمبر,أكتوبر,نوفمبر,ديسمبر';
+  String get monthsShort =>
+      'يناير,فبراير,مارس,أبريل,مايو,يونيو,يوليو,أغسطس,سبتمبر,أكتوبر,نوفمبر,ديسمبر';
 
   @override
   String get mostConnections => 'أقصى عدد اتصالات لكل تنزيل';
 
   @override
-  String get mostConnectionsSub => 'من 1 إلى 32. بعض الخوادم تحدّ الاتصالات لكل زائر، ويتراجع فالكون عندها.';
+  String get mostConnectionsSub =>
+      'من 1 إلى 32. بعض الخوادم تحدّ الاتصالات لكل زائر، ويتراجع فالكون عندها.';
 
   @override
   String moveToQueue(String queue) {
@@ -310,7 +318,15 @@ class SAr extends S {
 
   @override
   String nConnections(int n) {
-    String _temp0 = intl.Intl.pluralLogic(n, locale: localeName, other: '$n اتصال', many: '$n اتصالًا', few: '$n اتصالات', two: 'اتصالان', one: 'اتصال واحد');
+    String _temp0 = intl.Intl.pluralLogic(
+      n,
+      locale: localeName,
+      other: '$n اتصال',
+      many: '$n اتصالًا',
+      few: '$n اتصالات',
+      two: 'اتصالان',
+      one: 'اتصال واحد',
+    );
     return '$_temp0';
   }
 
@@ -363,7 +379,8 @@ class SAr extends S {
   String get queueDelete => 'احذف القائمة';
 
   @override
-  String get queueDeleteBody => 'تنتقل تنزيلاتها إلى القائمة الرئيسية. لا تُحذف أي ملفات.';
+  String get queueDeleteBody =>
+      'تنتقل تنزيلاتها إلى القائمة الرئيسية. لا تُحذف أي ملفات.';
 
   @override
   String queueDeleteTitle(String name) {
@@ -401,7 +418,8 @@ class SAr extends S {
   }
 
   @override
-  String get quotaSub => 'يوقف فالكون التنزيلات حين يُستهلك هذا القدر في ساعة، ويستأنف مع بداية الساعة التالية.';
+  String get quotaSub =>
+      'يوقف فالكون التنزيلات حين يُستهلك هذا القدر في ساعة، ويستأنف مع بداية الساعة التالية.';
 
   @override
   String get quotaValue => 'المسموح';
@@ -651,13 +669,15 @@ class SAr extends S {
   String get closeToTray => 'استمر في العمل من شريط المهام';
 
   @override
-  String get closeToTraySub => 'إغلاق النافذة يخفي فالكون بجوار الساعة، والتنزيلات تستمر.';
+  String get closeToTraySub =>
+      'إغلاق النافذة يخفي فالكون بجوار الساعة، والتنزيلات تستمر.';
 
   @override
   String get startWithWindows => 'ابدأ مع ويندوز';
 
   @override
-  String get startWithWindowsSub => 'يبدأ فالكون بجوار الساعة عند تسجيل الدخول، وتعمل قوائم الانتظار.';
+  String get startWithWindowsSub =>
+      'يبدأ فالكون بجوار الساعة عند تسجيل الدخول، وتعمل قوائم الانتظار.';
 
   @override
   String get notifyComplete => 'أخبرني حين يكتمل تنزيل';
@@ -667,4 +687,169 @@ class SAr extends S {
 
   @override
   String get playSound => 'شغّل صوتًا حين يكتمل تنزيل';
+
+  @override
+  String get fromBrowserNote =>
+      'من متصفحك: تُنقل ملفات تعريف الارتباط والصفحة المحيلة، فتعمل الروابط التي تتطلب تسجيل الدخول.';
+
+  @override
+  String get downloadVideo => 'تنزيل الفيديو';
+
+  @override
+  String get readingVideo => 'جارٍ قراءة جودات الفيديو…';
+
+  @override
+  String get quality => 'الجودة';
+
+  @override
+  String get needsFfmpeg =>
+      'صورة هذا الفيديو وصوته منفصلان. يُنزّلهما Falcon الآن ويدمجهما بعد إعداد FFmpeg في الإعدادات > المتصفح.';
+
+  @override
+  String get noDrmNote =>
+      'لا تُنزَّل الفيديوهات المحمية (DRM) ولا البث المباشر.';
+
+  @override
+  String linksOnPage(int n) {
+    String _temp0 = intl.Intl.pluralLogic(
+      n,
+      locale: localeName,
+      other: '$n رابط في الصفحة',
+      many: '$n رابطًا في الصفحة',
+      few: '$n روابط في الصفحة',
+      two: 'رابطان في الصفحة',
+      one: 'رابط واحد في الصفحة',
+      zero: 'لا روابط في الصفحة',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get filterLinks => 'تصفية حسب الاسم أو العنوان';
+
+  @override
+  String get all => 'الكل';
+
+  @override
+  String pickedOf(int picked, int total) {
+    return 'تم اختيار $picked من $total';
+  }
+
+  @override
+  String get selectAll => 'تحديد الكل';
+
+  @override
+  String get selectNone => 'إلغاء التحديد';
+
+  @override
+  String get categoryFoldersHint =>
+      'تُحفظ الملفات في مجلدات فئاتها ما لم تختر مجلدًا آخر.';
+
+  @override
+  String downloadCount(int n) {
+    String _temp0 = intl.Intl.pluralLogic(
+      n,
+      locale: localeName,
+      other: 'تنزيل $n ملف',
+      many: 'تنزيل $n ملفًا',
+      few: 'تنزيل $n ملفات',
+      two: 'تنزيل ملفين',
+      one: 'تنزيل ملف واحد',
+      zero: 'تنزيل',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get setBrowser => 'المتصفح';
+
+  @override
+  String get setBrowserSub =>
+      'استلام التنزيلات من Chrome وEdge وFirefox وتنزيل الفيديو من الصفحات.';
+
+  @override
+  String get browserNotSeen => 'لم تتصل إضافة المتصفح بـ Falcon منذ تشغيله.';
+
+  @override
+  String browserSeen(String time) {
+    return 'إضافة المتصفح متصلة (آخر اتصال $time).';
+  }
+
+  @override
+  String get check => 'تحقق';
+
+  @override
+  String get installExtensionChrome =>
+      'Chrome أو Edge: افتح صفحة الإضافات، وفعّل وضع المطوّر، واختر تحميل إضافة غير مضغوطة، ثم اختر مجلد Chrome وEdge أدناه.';
+
+  @override
+  String get installExtensionFirefox =>
+      'Firefox: افتح about:debugging واختر This Firefox ثم Load Temporary Add-on واختر manifest.json في مجلد Firefox. يزيلها Firefox عند إغلاقه إلى أن تُوقَّع الإضافة.';
+
+  @override
+  String get chromeEdgeFolder => 'مجلد Chrome وEdge';
+
+  @override
+  String get firefoxFolder => 'مجلد Firefox';
+
+  @override
+  String get takeover => 'استلام تنزيلات المتصفح';
+
+  @override
+  String get takeoverSub =>
+      'عند تشغيل Falcon تُنزَّل الأنواع أدناه فيه بدل المتصفح. اضغط Alt أثناء النقر على الرابط ليُنزّله المتصفح.';
+
+  @override
+  String get askEachDownload => 'السؤال عن كل تنزيل';
+
+  @override
+  String get askEachDownloadSub =>
+      'إظهار نافذة التنزيل لكل ملف. أوقفه لبدء الملفات مباشرة.';
+
+  @override
+  String get takeoverTypes => 'أنواع الملفات';
+
+  @override
+  String get takeoverTypesSub => 'الامتدادات مفصولة بمسافات.';
+
+  @override
+  String get takeoverMin => 'اترك للمتصفح الملفات الأصغر من (كيلوبايت)';
+
+  @override
+  String get skipSites => 'مواقع لا تُستلم تنزيلاتها';
+
+  @override
+  String get skipSitesSub => 'تبقى تنزيلاتها في المتصفح.';
+
+  @override
+  String get alwaysSites => 'استلم دائمًا من هذه المواقع';
+
+  @override
+  String get alwaysSitesSub => 'أي نوع ملف من هذه المواقع يأتي إلى Falcon.';
+
+  @override
+  String get videoButton => 'زر تنزيل الفيديو';
+
+  @override
+  String get videoButtonSub =>
+      'إظهار زر في الصفحات التي فيها فيديو، وسرد الفيديوهات في قائمة الإضافة.';
+
+  @override
+  String get ffmpeg => 'FFmpeg (لدمج الصورة والصوت)';
+
+  @override
+  String get ffmpegMissing =>
+      'غير موجود. تنتظر الفيديوهات التي صورتها وصوتها منفصلان حتى إعداده.';
+
+  @override
+  String ffmpegFound(String path) {
+    return 'يُستخدم $path';
+  }
+
+  @override
+  String get chooseFfmpeg => 'اختيار ffmpeg.exe';
+
+  @override
+  String get ffmpegWhere =>
+      'لا يتضمن Falcon برنامج FFmpeg. تجد نسخ Windows على ffmpeg.org: فك ضغط إحداها واختر ffmpeg.exe هنا، أو ضعه بجانب falcon.exe.';
 }

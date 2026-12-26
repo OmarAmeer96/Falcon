@@ -2,7 +2,7 @@
 ; Build: iscc /DAppVersion=0.1.0 /DSourceDir=..\app\build\windows\x64\runner\Release installer\falcon.iss
 
 #ifndef AppVersion
-  #define AppVersion "0.2.0"
+  #define AppVersion "0.3.0"
 #endif
 #ifndef SourceDir
   #define SourceDir "..\app\build\windows\x64\runner\Release"
@@ -49,9 +49,17 @@ Filename: "{app}\falcon.exe"; Description: "Start Falcon"; Flags: nowait postins
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueName: "Falcon"; ValueType: none; Flags: uninsdeletevalue dontcreatekey
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"; ValueName: "Falcon"; ValueType: none; Flags: uninsdeletevalue dontcreatekey
 
+; Browser extension: register the native messaging host (falcon-host.exe) for each browser.
+Root: HKCU; Subkey: "Software\Google\Chrome\NativeMessagingHosts\dev.falcon.host"; ValueType: string; ValueName: ""; ValueData: "{app}\dev.falcon.host.chromium.json"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Microsoft\Edge\NativeMessagingHosts\dev.falcon.host"; ValueType: string; ValueName: ""; ValueData: "{app}\dev.falcon.host.chromium.json"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Chromium\NativeMessagingHosts\dev.falcon.host"; ValueType: string; ValueName: ""; ValueData: "{app}\dev.falcon.host.chromium.json"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\BraveSoftware\Brave-Browser\NativeMessagingHosts\dev.falcon.host"; ValueType: string; ValueName: ""; ValueData: "{app}\dev.falcon.host.chromium.json"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Mozilla\NativeMessagingHosts\dev.falcon.host"; ValueType: string; ValueName: ""; ValueData: "{app}\dev.falcon.host.firefox.json"; Flags: uninsdeletekey
+
 [UninstallRun]
 ; stop a running Falcon (it may be in the tray) before removing files
 Filename: "{sys}\taskkill.exe"; Parameters: "/IM falcon.exe /F"; Flags: runhidden; RunOnceId: "StopFalcon"
+Filename: "{sys}\taskkill.exe"; Parameters: "/IM falcon-host.exe /F"; Flags: runhidden; RunOnceId: "StopFalconHost"
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}"

@@ -10,6 +10,7 @@ import 'package:tray_manager/tray_manager.dart';
 import 'package:window_manager/window_manager.dart';
 import 'package:windows_taskbar/windows_taskbar.dart';
 
+import '../browser/browser_bridge.dart';
 import '../engine/engine_api.dart';
 import '../engine/providers.dart';
 import '../l10n/gen/app_localizations.dart';
@@ -125,6 +126,7 @@ class Desktop with TrayListener, WindowListener {
       _startTaskbar();
     }
     _watchInbox();
+    BrowserBridge(container, engine, context: () => navigatorKey.currentContext, show: showWindow).start();
     await handleArgs(args);
   }
 
