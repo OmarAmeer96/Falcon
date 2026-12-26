@@ -19,6 +19,7 @@ pub mod scan;
 pub mod schedule;
 pub mod source;
 pub mod store;
+pub mod update;
 pub mod winhttp;
 pub mod zip_remote;
 

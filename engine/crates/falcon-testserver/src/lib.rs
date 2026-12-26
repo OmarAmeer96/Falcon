@@ -62,7 +62,21 @@ pub struct Stats {
     tokens: Mutex<HashMap<String, u64>>,
     token_in_flight: Mutex<HashMap<String, usize>>,
     static_root: Mutex<Option<std::path::PathBuf>>,
+    gh: Mutex<GhConfig>,
 }
+
+/// A stand-in for GitHub's releases API (update tests).
+#[derive(Clone, Debug, Default)]
+pub struct GhConfig {
+    /// Token the API wants ("Authorization: Bearer ..."); None = public.
+    pub token: Option<String>,
+    /// Report the asset's SHA-256 as GitHub's "digest"; otherwise only SHA256SUMS.txt has it.
+    pub digest: bool,
+    /// Serve a damaged installer.
+    pub corrupt: bool,
+}
+
+pub const GH_ASSET_SIZE: u64 = 300_000;
 
 impl Stats {
     fn bump_token(&self, token: &str) -> u64 {
@@ -71,6 +85,10 @@ impl Stats {
         *e += 1;
         *e
     }
+    pub fn set_github(&self, cfg: GhConfig) {
+        *self.gh.lock().unwrap() = cfg;
+    }
+
     /// Serves files under `dir` at `/static/...` (real media files for FFmpeg tests).
     pub fn set_static_root(&self, dir: &std::path::Path) {
         *self.static_root.lock().unwrap() = Some(dir.to_path_buf());
@@ -359,6 +377,9 @@ async fn handle(req: Request<hyper::body::Incoming>, stats: Arc<Stats>, conn_aut
         };
         return Ok(resp);
     }
+    if req.uri().path().starts_with("/gh/") {
+        return Ok(github(&req, &stats));
+    }
     if let Some(resp) = playlist(&req) {
         stats.requests.fetch_add(1, Ordering::SeqCst);
         return Ok(resp);
@@ -534,4 +555,44 @@ async fn handle(req: Request<hyper::body::Incoming>, stats: Arc<Stats>, conn_aut
         }
     });
     Ok(builder.body(BodyExt::boxed(StreamBody::new(s))).unwrap())
+}
+
+fn github(req: &Request<hyper::body::Incoming>, stats: &Stats) -> Response<Body> {
+    let cfg = stats.gh.lock().unwrap().clone();
+    let path = req.uri().path();
+    let authed = match &cfg.token {
+        None => true,
+        Some(t) => req.headers().get(hyper::header::AUTHORIZATION).and_then(|v| v.to_str().ok()) == Some(format!("Bearer {t}").as_str()),
+    };
+    let host = req.headers().get(hyper::header::HOST).and_then(|v| v.to_str().ok()).unwrap_or("127.0.0.1").to_string();
+    let base = format!("http://{host}/gh");
+    let blob = || {
+        let mut b = content(GH_ASSET_SIZE, 77);
+        if cfg.corrupt {
+            b[1000] ^= 0xff;
+        }
+        b
+    };
+    let good_hash = hex::encode(Sha256::digest(content(GH_ASSET_SIZE, 77)));
+    if path.starts_with("/gh/blob/") {
+        // the download host (like GitHub's storage) needs no token
+        return Response::builder().status(StatusCode::OK).header("content-type", "application/octet-stream").body(Full::new(Bytes::from(blob())).boxed()).unwrap();
+    }
+    if !authed {
+        // private repositories look missing without a token
+        return empty(if req.headers().contains_key(hyper::header::AUTHORIZATION) { StatusCode::UNAUTHORIZED } else { StatusCode::NOT_FOUND });
+    }
+    if path.ends_with("/releases") {
+        let digest = if cfg.digest { format!(r#","digest":"sha256:{good_hash}""#) } else { String::new() };
+        let body = format!(
+            r#"[{{"tag_name":"v9.9.0-m9","body":"Test notes","prerelease":true,"draft":false,"assets":[{{"name":"Falcon-9.9.0-setup.exe","url":"{base}/assets/7","size":{GH_ASSET_SIZE}{digest}}},{{"name":"SHA256SUMS.txt","url":"{base}/assets/8","size":100}}]}},{{"tag_name":"v0.1.0-m1","prerelease":true,"assets":[]}}]"#
+        );
+        return Response::builder().status(StatusCode::OK).header("content-type", "application/json").body(Full::new(Bytes::from(body)).boxed()).unwrap();
+    }
+    let wants_file = req.headers().get(hyper::header::ACCEPT).and_then(|v| v.to_str().ok()) == Some("application/octet-stream");
+    match path {
+        "/gh/assets/7" if wants_file => Response::builder().status(StatusCode::FOUND).header("location", format!("{base}/blob/7")).body(Full::new(Bytes::new()).boxed()).unwrap(),
+        "/gh/assets/8" if wants_file => Response::builder().status(StatusCode::OK).body(Full::new(Bytes::from(format!("{good_hash}  Falcon-9.9.0-setup.exe\n"))).boxed()).unwrap(),
+        _ => empty(StatusCode::NOT_FOUND),
+    }
 }

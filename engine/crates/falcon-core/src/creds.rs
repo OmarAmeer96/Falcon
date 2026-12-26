@@ -40,12 +40,15 @@ pub fn remove(host: &str) -> std::io::Result<()> {
 
 /// Saved logins (host and user name; passwords stay in Credential Manager).
 pub fn list() -> Vec<(String, String)> {
-    imp::list()
+    imp::list().into_iter().filter(|(h, _)| !h.starts_with('~')).collect()
 }
 
-/// Removes every Falcon login (used by the uninstaller).
+/// Falcon's own secrets (not site logins) use names starting with "~", which no host can match.
+pub const UPDATE_TOKEN: &str = "~updates";
+
+/// Removes every Falcon login and secret (used by the uninstaller).
 pub fn remove_all() {
-    for (h, _) in list() {
+    for (h, _) in imp::list() {
         let _ = remove(&h);
     }
 }

@@ -43,6 +43,8 @@ Name: "{autodesktop}\Falcon"; Filename: "{app}\falcon.exe"; Tasks: desktopicon
 
 [Run]
 Filename: "{app}\falcon.exe"; Description: "Start Falcon"; Flags: nowait postinstall skipifsilent
+; after an update from inside Falcon (quiet install), start it again in the tray
+Filename: "{app}\falcon.exe"; Parameters: "--minimized"; Flags: nowait; Check: IsUpdate
 
 [Registry]
 ; "Start with Windows" writes this value; remove it on uninstall.
@@ -65,9 +67,26 @@ Filename: "{sys}\taskkill.exe"; Parameters: "/IM falcon-host.exe /F"; Flags: run
 Type: filesandordirs; Name: "{app}"
 
 [Code]
-procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  RemoveData: Boolean;
+
+function IsUpdate: Boolean;
 begin
-  if (CurUninstallStep = usPostUninstall) and (not UninstallSilent) then
-    if MsgBox('Also remove your download list and settings? Downloaded files are kept.', mbConfirmation, MB_YESNO) = IDYES then
-      DelTree(ExpandConstant('{localappdata}\Falcon'), True, True, True);
+  Result := ExpandConstant('{param:UPDATE|0}') = '1';
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  Code: Integer;
+begin
+  if CurUninstallStep = usUninstall then
+  begin
+    // ask before files go, so the cleanup tool can still run
+    RemoveData := (not UninstallSilent) and
+      (MsgBox('Also remove your download list, settings and saved logins? Downloaded files are kept.', mbConfirmation, MB_YESNO) = IDYES);
+    if RemoveData then
+      Exec(ExpandConstant('{app}\falcon-host.exe'), '--uninstall-cleanup', '', SW_HIDE, ewWaitUntilTerminated, Code);
+  end;
+  if (CurUninstallStep = usPostUninstall) and RemoveData then
+    DelTree(ExpandConstant('{localappdata}\Falcon'), True, True, True);
 end;

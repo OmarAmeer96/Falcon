@@ -164,6 +164,8 @@ jobs:
           if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress | Out-Null }
           & $iscc "/DAppVersion=$ver" installer/falcon.iss *>&1 | Tee-Object -FilePath ci-out/installer.txt
           if ($LASTEXITCODE -ne 0) { exit 1 }
+          # checksums for the in-app updater (it also uses GitHub's own digest when there is one)
+          Get-ChildItem dist/*.exe, dist/*.zip | ForEach-Object { "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.Name)" } | Set-Content -Encoding ascii dist/SHA256SUMS.txt
           Get-ChildItem dist | Select-Object Name, Length | Format-Table | Out-String | Add-Content ci-out/installer.txt
 
       - name: Install, run and uninstall test
@@ -211,6 +213,19 @@ jobs:
           $answer = $hp.StandardOutput.ReadToEnd(); $hp.WaitForExit(10000) | Out-Null
           "installed host answered: $($answer.Substring([Math]::Min(4, $answer.Length)))" | Add-Content $log
           if ($answer -notmatch '"ok":true') { "FAIL: host did not answer" | Add-Content $log; exit 1 }
+          # an update from inside Falcon: quiet install over the old one, then Falcon starts again
+          Start-Process -FilePath $setup -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/CURRENTUSER','/CLOSEAPPLICATIONS','/UPDATE=1' -Wait
+          Start-Sleep -Seconds 5
+          $up = @(Get-Process -Name falcon -ErrorAction SilentlyContinue)
+          if ($up.Count -ne 1) { "FAIL: Falcon did not start again after the quiet update ($($up.Count) running)" | Add-Content $log; exit 1 }
+          "quiet update installed and Falcon started again" | Add-Content $log
+          $up | Stop-Process -Force; Start-Sleep -Seconds 2
+          # removing your data also removes saved logins from Credential Manager
+          cmdkey /generic:"Falcon/ci.example" /user:ci /pass:not-a-real-password | Out-Null
+          if (-not ((cmdkey /list) -match 'Falcon/ci.example')) { "FAIL: test login was not saved" | Add-Content $log; exit 1 }
+          & "$env:LOCALAPPDATA/Programs/Falcon/falcon-host.exe" --uninstall-cleanup | Add-Content $log
+          if ((cmdkey /list) -match 'Falcon/') { "FAIL: saved logins left in Credential Manager" | Add-Content $log; exit 1 }
+          "saved logins removed from Credential Manager" | Add-Content $log
           Start-Process -FilePath "$env:LOCALAPPDATA/Programs/Falcon/unins000.exe" -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES' -Wait
           Start-Sleep -Seconds 3
           if (Test-Path "$env:LOCALAPPDATA/Programs/Falcon") { "FAIL: program folder left after uninstall" | Add-Content $log; exit 1 }
@@ -257,6 +272,7 @@ jobs:
           path: |
             dist/*.exe
             dist/*.zip
+            dist/*.txt
             ci-out/
           retention-days: 14
 
@@ -270,21 +286,8 @@ jobs:
           if (-not (Test-Path $notes)) { "Falcon $tag (pre-release)" | Set-Content $notes }
           $shots = Get-ChildItem ci-out/screenshots/*.png | ForEach-Object { $_.FullName }
           $extra = @(); if (Test-Path ci-out/frames.json) { $extra += (Resolve-Path ci-out/frames.json).Path }
-          gh release create $tag (Get-ChildItem dist/*.exe).FullName (Get-ChildItem dist/*.zip).FullName ci-out/SUMMARY.md ci-out/perf.json @extra @shots --prerelease --target "${{ github.sha }}" --title "Falcon $tag" --notes-file $notes
+          gh release create $tag (Get-ChildItem dist/*.exe).FullName (Get-ChildItem dist/*.zip).FullName dist/SHA256SUMS.txt ci-out/SUMMARY.md ci-out/perf.json @extra @shots --prerelease --target "${{ github.sha }}" --title "Falcon $tag" --notes-file $notes
           gh release view $tag --json url,assets --jq '.url, (.assets[].name)' | Tee-Object -FilePath ci-out/release.txt
-
-      # M1 was published under the tag "vX" by mistake; give it its proper name once.
-      - name: Rename the M1 pre-release (vX to v0.1.0-m1)
-        if: env.RELEASE_TAG == 'v0.2.0-m2'
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release view vX --json tagName 2>$null
-          if ($LASTEXITCODE -eq 0) {
-            gh release edit vX --tag v0.1.0-m1 --title "Falcon v0.1.0-m1" --notes-file docs/releases/v0.1.0-m1.md *>&1 | Tee-Object -FilePath ci-out/rename-m1.txt
-            if ($LASTEXITCODE -eq 0) { gh api -X DELETE "repos/${{ github.repository }}/git/refs/tags/vX" *>&1 | Add-Content ci-out/rename-m1.txt }
-          }
 
       - name: Fail if any test failed
         if: always()

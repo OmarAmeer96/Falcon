@@ -67,6 +67,13 @@ async fn forward(endpoint: &str, req: &Request) -> Reply {
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() {
+    if std::env::args().any(|a| a == "--uninstall-cleanup") {
+        // run by the uninstaller when you choose to remove your data: saved logins and the
+        // update token go from Windows Credential Manager
+        let n = remove_saved_logins();
+        println!("removed {n} saved logins");
+        return;
+    }
     let endpoint = falcon_ipc::endpoint();
     let mut input = stdin().lock();
     let mut output = stdout().lock();
@@ -80,4 +87,35 @@ async fn main() {
             break;
         }
     }
+}
+
+/// Removes every "Falcon/..." credential from Windows Credential Manager.
+#[cfg(windows)]
+fn remove_saved_logins() -> usize {
+    use windows_sys::Win32::Security::Credentials::{CredDeleteW, CredEnumerateW, CredFree, CREDENTIALW, CRED_TYPE_GENERIC};
+    let filter: Vec<u16> = "Falcon/*".encode_utf16().chain(std::iter::once(0)).collect();
+    let mut names: Vec<Vec<u16>> = Vec::new();
+    unsafe {
+        let mut count = 0u32;
+        let mut creds: *mut *mut CREDENTIALW = std::ptr::null_mut();
+        if CredEnumerateW(filter.as_ptr(), 0, &mut count, &mut creds) != 0 {
+            for i in 0..count as usize {
+                let c = &**creds.add(i);
+                let mut len = 0;
+                while *c.TargetName.add(len) != 0 {
+                    len += 1;
+                }
+                let mut name = std::slice::from_raw_parts(c.TargetName, len).to_vec();
+                name.push(0);
+                names.push(name);
+            }
+            CredFree(creds as _);
+        }
+        names.iter().filter(|n| CredDeleteW(n.as_ptr(), CRED_TYPE_GENERIC, 0) != 0).count()
+    }
+}
+
+#[cfg(not(windows))]
+fn remove_saved_logins() -> usize {
+    0
 }

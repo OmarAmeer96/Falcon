@@ -314,6 +314,7 @@ dependencies = [
  "falcon-ipc",
  "serde_json",
  "tokio",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
