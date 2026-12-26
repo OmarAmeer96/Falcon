@@ -180,6 +180,12 @@ jobs:
           $count = @(Get-Process -Name falcon -ErrorAction SilentlyContinue).Count
           "Falcon processes after starting it a second time: $count" | Add-Content $log
           if ($count -ne 1) { "FAIL: second instance stayed open" | Add-Content $log; exit 1 }
+          # an address given to a second start reaches the running Falcon (tray side of the app is running)
+          Start-Process -FilePath $app -ArgumentList 'http://127.0.0.1:9/falcon-ci-handoff.bin','--silent' | Out-Null
+          Start-Sleep -Seconds 6
+          $left = @(Get-ChildItem "$env:LOCALAPPDATA/Falcon/inbox" -File -ErrorAction SilentlyContinue).Count
+          if ($left -ne 0) { "FAIL: the running Falcon did not pick up the address from a second start" | Add-Content $log; exit 1 }
+          "second start handed its address to the running Falcon" | Add-Content $log
           Stop-Process -Id $p.Id -Force; Start-Sleep -Seconds 2
           if (Test-Path "$env:APPDATA/Microsoft/Windows/Start Menu/Programs/Falcon.lnk") { "start menu shortcut: present" | Add-Content $log } else { "FAIL: no start menu shortcut" | Add-Content $log; exit 1 }
           Start-Process -FilePath "$env:LOCALAPPDATA/Programs/Falcon/unins000.exe" -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES' -Wait
