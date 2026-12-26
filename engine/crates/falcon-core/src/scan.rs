@@ -51,6 +51,8 @@ pub async fn scan(cfg: &ScanConfig, file: &Path) -> ScanResult {
         Err(_) => ScanResult::Unavailable(format!("{name} took too long")),
         Ok(Err(e)) => ScanResult::Unavailable(format!("couldn't start {name}: {e}")),
         Ok(Ok(st)) if st.success() => ScanResult::Clean,
+        // MpCmdRun: 2 means a threat was found; other codes mean the scan itself failed
+        Ok(Ok(st)) if cfg.program.is_none() && st.code() != Some(2) => ScanResult::Unavailable(format!("{name} couldn't scan the file (code {})", st.code().unwrap_or(-1))),
         Ok(Ok(st)) => ScanResult::Threat(format!("{name} reported a problem with this file (code {}). It may have been removed.", st.code().unwrap_or(-1))),
     }
 }
