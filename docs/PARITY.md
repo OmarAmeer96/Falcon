@@ -47,18 +47,23 @@ M2 built: everything below; the rows marked Partial say what differs. Tested by 
 | English + Arabic with full RTL | Full | Other languages not planned |
 | Sounds on events | Partial | M2: one optional Windows sound when a download finishes |
 
-## M3 — Browser
+## M3 — Browser (built in v0.3.0-m3)
 
-| Feature | Plan | Limits |
+| Feature | Status | Limits |
 |---|---|---|
-| Take over browser downloads with cookies, referrer, user agent | Partial | Downloads that came from a form POST can't be replayed (the browser API doesn't expose the body), so those stay in the browser |
-| Right-click "Download with…" / "Download all links" | Full | |
-| Rules by file type, size, site; skip key | Full | |
-| Video button for direct media | Full | |
-| Unencrypted HLS / DASH with quality choice, FFmpeg merging | Partial | Encrypted streams of any kind are skipped. No DRM bypass |
+| Take over browser downloads with cookies, referrer, user agent | Partial | Done for Chrome/Edge (decided before anything is saved) and Firefox. Downloads from a form POST can't be replayed (the browser API doesn't give the form body), private-window downloads stay in the browser on purpose (their cookies stay private). If Falcon isn't installed, the browser keeps the download |
+| Falcon not running when a download starts | Full | The native host starts Falcon in the tray and hands the file over |
+| Right-click "Download with Falcon" / "Download all links" | Full | "All links" lists the page's (or the selection's) links; files are pre-ticked, pages aren't; filter by text and type |
+| Rules by file type, size, site; skip key | Full | Types and the minimum size in Settings → Browser; sites to skip and sites to always take; Alt+click leaves a download to the browser |
+| "Ask for each download" or start right away | Full | |
+| Video button for direct media | Full | Button over playing videos (≥200×120) plus a list in the extension menu; plain video files go through the normal dialog |
+| Unencrypted HLS / DASH with quality choice | Full | Master playlists and DASH (SegmentTemplate with number or timeline, SegmentList, BaseURL), byte ranges, fMP4 and MPEG-TS, several segments at once, appended in order as they arrive (no merge pass), resumes after a stop |
+| FFmpeg merging | Partial | Joins separate picture and sound with FFmpeg (stream copy, no re-encoding), but FFmpeg isn't bundled: you choose ffmpeg.exe in Settings → Browser or put it next to falcon.exe. Without it, single-track HLS is saved as .ts, and separate tracks wait for FFmpeg |
+| Encrypted / DRM streams | Not supported by design | AES-128 HLS and DASH ContentProtection are refused with a clear message. No DRM bypass |
+| Live streams | Gap | Refused for now (no end to the playlist) |
 | YouTube and similar sites | Gap | They use protected or obfuscated streams; supporting them means reverse engineering each site and likely breaks their terms |
-| Chrome, Edge, Firefox | Partial | Not on the browser stores without your OK (publishing). Chrome/Edge: loaded unpacked in developer mode. Firefox release builds only keep unsigned add-ons until restart, so Firefox needs Mozilla signing (free, but an upload to Mozilla) |
-| Opera, Brave, Vivaldi | Partial | Likely work with the Chromium build; not tested |
+| Chrome, Edge, Firefox | Partial | Not on the browser stores without your OK (publishing). Chrome/Edge: Load unpacked in developer mode (folder installed with Falcon). Firefox keeps an unsigned add-on only until it closes, so permanent use needs Mozilla signing (free, but an upload to Mozilla) |
+| Opera, Brave, Vivaldi | Partial | Brave's host key is registered; the Chromium build should work in all three; not tested |
 
 ## M4 — Advanced
 
@@ -79,7 +84,7 @@ M2 built: everything below; the rows marked Partial say what differs. Tested by 
 ## Things I won't be able to prove myself
 
 - "Installs on a clean Windows machine": CI runners already have developer tools. I'll check the exe only depends on system DLLs plus the bundled ones, but the final proof is your hand test on another PC or a fresh VM.
-- Real browsers on CI: the extension's logic is tested in CI, but the full browser → app handoff needs your hand test.
+- Real browsers on CI: the extension runs in real Chromium on Linux CI with the real native host and a stand-in app, and the Windows CI drives the real host → named pipe → app hand-off, but Chrome-on-Windows → Falcon end to end, Edge and Firefox need your hand test.
 - Kerberos, corporate proxies, PAC files: tested against local mocks only.
 - The 5 GB kill test runs on Linux; on the Windows runner a smaller (1 GB) version runs to save minutes and disk.
 - Smoothness numbers come from a CI runner with no GPU, so they're a floor, not your real experience.
