@@ -56,3 +56,10 @@ test('flood gate: duplicates within 10 s are one download, at most 20 per 10 s',
   assert.equal(allow('https://a.test/f0.zip', t + 100), 'duplicate');
   assert.equal(allow('https://a.test/f0.zip', t + 20000), 'ok');
 });
+
+test('flood gate: a page that starts the same download again within a minute keeps it in the browser', () => {
+  const allow = r.makeGate(20, 10000, 60000);
+  assert.equal(allow('https://a.test/same.iso', 0), 'ok');
+  assert.equal(allow('https://a.test/same.iso', 30000), 'duplicate');
+  assert.equal(allow('https://a.test/same.iso', 61000), 'ok');
+});

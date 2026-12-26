@@ -66,7 +66,9 @@ let altUntil = 0; // an Alt+click on a link lets the browser keep that download
 // Guards against floods. When the browser starts it reports every download in its history as
 // "created"; those must never go to Falcon (that sent thousands of old downloads at once).
 const workerStart = Date.now();
-const gate = makeGate(20, 10000); // at most 20 every 10 seconds; more stay in the browser
+// at most 20 every 10 seconds, and the same address only once a minute (a page that starts its
+// download again after Falcon took it gets to keep it in the browser): more stay in the browser
+const gate = makeGate(20, 10000, 60000);
 
 /** A download the user just started (not one from the browser's history or from before a restart). */
 const isFresh = (item) => isFreshDownload(item, Date.now(), workerStart);

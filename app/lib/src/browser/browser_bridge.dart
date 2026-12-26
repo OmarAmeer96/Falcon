@@ -50,6 +50,7 @@ class BrowserBridge {
   final waiting = <PageLink>[];
   int dropped = 0;
   bool _showing = false;
+  final _inSession = <String>{};
 
   /// The same address again within a few seconds is the same download.
   bool _duplicate(String url) {
@@ -62,6 +63,9 @@ class BrowserBridge {
 
   Future<void> _showDownload(PageLink first) async {
     if (_showing) {
+      // the address that's open now or already waiting: once is enough
+      if (_inSession.contains(first.url)) return;
+      _inSession.add(first.url);
       if (waiting.length < maxWaiting) {
         waiting.add(first);
       } else {
@@ -70,6 +74,7 @@ class BrowserBridge {
       return;
     }
     _showing = true;
+    _inSession.add(first.url);
     try {
       await _open((ctx) => showBrowserDownloadDialog(ctx, url: first.url, fileName: first.title, referer: first.referer, cookie: first.cookie, userAgent: first.userAgent));
       while (waiting.isNotEmpty) {
@@ -84,6 +89,7 @@ class BrowserBridge {
       }
     } finally {
       _showing = false;
+      _inSession.clear();
     }
   }
 

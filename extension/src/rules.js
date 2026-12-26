@@ -80,12 +80,14 @@ function isFreshDownload(item, now, extensionStart, freshMs = 60000) {
   return now - started < freshMs && started > extensionStart - freshMs;
 }
 
-/** Flood guard: the same address twice within the window is one download; at most `max` per window. */
-function makeGate(max = 20, windowMs = 10000) {
+/**
+ * Flood guard: at most `max` downloads per `windowMs`, and the same address only once per `repeatMs`.
+ */
+function makeGate(max = 20, windowMs = 10000, repeatMs = windowMs) {
   const recent = new Map();
   const times = [];
   return function allow(url, now) {
-    for (const [u, t] of recent) if (now - t > windowMs) recent.delete(u);
+    for (const [u, t] of recent) if (now - t > repeatMs) recent.delete(u);
     while (times.length && now - times[0] > windowMs) times.shift();
     if (recent.has(url)) return 'duplicate';
     if (times.length >= max) return 'too many at once';
