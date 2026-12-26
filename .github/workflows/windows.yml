@@ -298,19 +298,6 @@ jobs:
             ci-out/
           retention-days: 14
 
-      - name: Publish pre-release
-        if: env.RELEASE_TAG != '' && steps.rust_tests.outcome == 'success' && steps.kill_test.outcome == 'success' && steps.widget_tests.outcome == 'success' && steps.integration.outcome == 'success' && steps.install_test.outcome == 'success'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          $tag = $env:RELEASE_TAG
-          $notes = "docs/releases/$tag.md"
-          if (-not (Test-Path $notes)) { "Falcon $tag (pre-release)" | Set-Content $notes }
-          $shots = Get-ChildItem ci-out/screenshots/*.png | ForEach-Object { $_.FullName }
-          $extra = @(); if (Test-Path ci-out/frames.json) { $extra += (Resolve-Path ci-out/frames.json).Path }
-          gh release create $tag (Get-ChildItem dist/*.exe).FullName (Get-ChildItem dist/*.zip).FullName dist/SHA256SUMS.txt ci-out/SUMMARY.md ci-out/perf.json @extra @shots --prerelease --target "${{ github.sha }}" --title "Falcon $tag" --notes-file $notes
-          gh release view $tag --json url,assets --jq '.url, (.assets[].name)' | Tee-Object -FilePath ci-out/release.txt
-
       - name: Fail if any test failed
         if: always()
         run: |
