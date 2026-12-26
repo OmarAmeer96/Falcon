@@ -20,6 +20,8 @@ use tokio::sync::{broadcast, watch};
 use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 
+mod grabber_run;
+pub use grabber_run::GrabberEvent;
 mod media_run;
 mod scheduler;
 mod zip_preview;
@@ -258,6 +260,8 @@ struct Inner {
     proxies: crate::net::ProxyResolver,
     scan: Mutex<crate::scan::ScanConfig>,
     schedule_tx: broadcast::Sender<crate::schedule::ScheduleEvent>,
+    grabber_tx: broadcast::Sender<grabber_run::GrabberEvent>,
+    grabbing: Mutex<HashMap<i64, CancellationToken>>,
     /// Schedules that started their queue and haven't seen it finish yet.
     armed: Mutex<std::collections::HashSet<i64>>,
 }
@@ -289,6 +293,8 @@ impl Engine {
             proxies,
             scan: Mutex::new(Default::default()),
             schedule_tx: broadcast::channel(64).0,
+            grabber_tx: broadcast::channel(64).0,
+            grabbing: Mutex::new(HashMap::new()),
             armed: Mutex::new(Default::default()),
             cfg,
             store,

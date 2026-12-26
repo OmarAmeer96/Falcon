@@ -483,6 +483,38 @@ impl Store {
         }
     }
 
+    pub fn grabber_projects(&self) -> Result<Vec<crate::grabber::GrabberProject>> {
+        let c = self.conn.lock().unwrap();
+        let mut st = c.prepare("SELECT id, json FROM grabber_projects ORDER BY id")?;
+        let rows = st.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (id, json) = row?;
+            if let Ok(mut p) = serde_json::from_str::<crate::grabber::GrabberProject>(&json) {
+                p.id = id;
+                out.push(p);
+            }
+        }
+        Ok(out)
+    }
+
+    pub fn save_grabber_project(&self, p: &crate::grabber::GrabberProject) -> Result<i64> {
+        let c = self.conn.lock().unwrap();
+        let json = serde_json::to_string(p).map_err(|e| crate::Error::Invalid(e.to_string()))?;
+        if p.id > 0 {
+            c.execute("UPDATE grabber_projects SET json=?1 WHERE id=?2", params![json, p.id])?;
+            Ok(p.id)
+        } else {
+            c.execute("INSERT INTO grabber_projects (json) VALUES (?1)", params![json])?;
+            Ok(c.last_insert_rowid())
+        }
+    }
+
+    pub fn delete_grabber_project(&self, id: i64) -> Result<()> {
+        self.conn.lock().unwrap().execute("DELETE FROM grabber_projects WHERE id=?1", params![id])?;
+        Ok(())
+    }
+
     pub fn delete_schedule(&self, id: i64) -> Result<()> {
         self.conn.lock().unwrap().execute("DELETE FROM schedules WHERE id=?1", params![id])?;
         Ok(())
@@ -558,6 +590,7 @@ fn migrate(conn: &Connection) -> rusqlite::Result<()> {
             );
             ALTER TABLE downloads ADD COLUMN replace_file INTEGER NOT NULL DEFAULT 0;
             ALTER TABLE downloads ADD COLUMN windows_auth INTEGER NOT NULL DEFAULT 0;
+            CREATE TABLE IF NOT EXISTS grabber_projects (id INTEGER PRIMARY KEY AUTOINCREMENT, json TEXT NOT NULL);
             UPDATE meta SET value='4' WHERE key='schema_version';
             COMMIT;
             "#,

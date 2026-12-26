@@ -19,6 +19,7 @@ impl Engine {
                 }
                 let eng = Engine { inner };
                 eng.scheduler_tick(schedule::now_local()).await;
+                eng.grabber_tick();
             }
         });
     }

@@ -317,7 +317,8 @@ fn playlist(req: &Request<hyper::body::Incoming>) -> Option<Response<Body>> {
 }
 
 async fn handle(req: Request<hyper::body::Incoming>, stats: Arc<Stats>, conn_auth: Arc<Mutex<sspi::ConnAuth>>) -> Result<Response<Body>, Infallible> {
-    if let Some(rest) = req.uri().path().strip_prefix("/static/") {
+    let static_rest = if req.uri().path() == "/robots.txt" { Some("robots.txt") } else { req.uri().path().strip_prefix("/static/") };
+    if let Some(rest) = static_rest {
         let root = stats.static_root.lock().unwrap().clone();
         let resp = match root {
             Some(root) if !rest.split('/').any(|p| p == ".." || p.is_empty()) => match std::fs::read(root.join(rest)) {

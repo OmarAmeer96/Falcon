@@ -1,0 +1,95 @@
+//! Site grabber against a small local site: depth, file filters, robots.txt and the offline copy.
+
+use falcon_core::grabber::{Crawler, GrabberProject};
+use falcon_testserver::TestServer;
+use tokio_util::sync::CancellationToken;
+
+fn site(dir: &std::path::Path) {
+    let w = |p: &str, s: &str| {
+        let f = dir.join(p);
+        std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+        std::fs::write(f, s).unwrap();
+    };
+    w("robots.txt", "User-agent: *\nDisallow: /static/private/\n");
+    w("static/index.html", r#"<html><body><a href="a.html">A</a> <a href="private/secret.html">S</a> <a href="docs/report.pdf">R</a> <img src="img/logo.png"> <a href="https://elsewhere.invalid/x.html">X</a></body></html>"#);
+    w("static/a.html", r#"<a href="b.html">B</a> <a href="docs/manual.pdf">M</a> <a href="private/hidden.pdf">H</a> <a href="index.html#top">home</a>"#);
+    w("static/b.html", r#"<a href="c.html">C</a> <a href="docs/deep.pdf">D</a>"#);
+    w("static/c.html", r#"<a href="docs/deeper.pdf">too deep</a>"#);
+    w("static/private/secret.html", r#"<a href="docs/secret.pdf">no</a>"#);
+    for f in ["docs/report.pdf", "docs/manual.pdf", "docs/deep.pdf", "docs/deeper.pdf", "private/hidden.pdf", "img/logo.png"] {
+        w(&format!("static/{f}"), "x");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn grabs_files_to_the_chosen_depth_and_respects_robots() {
+    let srv = TestServer::start().await.unwrap();
+    let root = tempfile::tempdir().unwrap();
+    site(root.path());
+    srv.stats.set_static_root(&root.path().join("static"));
+    // robots.txt is read from the server root
+    std::fs::copy(root.path().join("robots.txt"), root.path().join("static/robots.txt")).unwrap();
+    let out = tempfile::tempdir().unwrap();
+    let crawler = Crawler { client: reqwest::Client::new(), user_agent: "Falcon".into() };
+    let p = GrabberProject {
+        start_url: srv.url("/static/index.html"),
+        max_depth: 2,
+        file_types: vec!["pdf".into()],
+        offline_copy: true,
+        dest_dir: out.path().to_string_lossy().into_owned(),
+        delay_ms: 0,
+        ..Default::default()
+    };
+    let r = crawler.crawl(&p, &CancellationToken::new(), |_, _| {}).await.unwrap();
+    let mut files: Vec<String> = r.files.iter().map(|(u, _)| u.rsplit('/').next().unwrap().to_string()).collect();
+    files.sort();
+    // depth 2: index (0) -> a (1) -> b (2); c.html is depth 3 and not read, so deeper.pdf is missing
+    assert_eq!(files, vec!["deep.pdf", "manual.pdf", "report.pdf"], "{r:?}");
+    assert_eq!(r.pages.len(), 3, "{:?}", r.pages);
+    assert!(r.skipped_by_robots >= 2, "secret.html and hidden.pdf are off limits");
+    assert!(!r.pages.iter().any(|p| p.contains("elsewhere")));
+    // offline copy: links between saved pages point at the local files
+    let host = url::Url::parse(&p.start_url).unwrap().host_str().unwrap().to_string();
+    let index = std::fs::read_to_string(out.path().join(&host).join("static/index.html")).unwrap();
+    assert!(index.contains(r#"href="a.html""#));
+    let a = std::fs::read_to_string(out.path().join(&host).join("static/a.html")).unwrap();
+    assert!(a.contains(r#"href="b.html""#) && a.contains(r#"href="index.html#top""#), "{a}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn grabber_project_adds_downloads_once() {
+    use falcon_core::{Engine, EngineConfig, State};
+    let srv = TestServer::start().await.unwrap();
+    let root = tempfile::tempdir().unwrap();
+    site(root.path());
+    srv.stats.set_static_root(&root.path().join("static"));
+    std::fs::copy(root.path().join("robots.txt"), root.path().join("static/robots.txt")).unwrap();
+    let out = tempfile::tempdir().unwrap();
+    let engine = Engine::open(EngineConfig::default()).await.unwrap();
+    let mut p = GrabberProject {
+        name: "docs".into(),
+        start_url: srv.url("/static/index.html"),
+        max_depth: 1,
+        file_types: vec!["pdf".into(), "png".into()],
+        offline_copy: true,
+        dest_dir: out.path().to_string_lossy().into_owned(),
+        delay_ms: 0,
+        ..Default::default()
+    };
+    p.id = engine.save_grabber_project(&p).unwrap();
+    let ev = engine.run_grabber(p.clone(), &CancellationToken::new()).await;
+    assert_eq!(ev.state, "done", "{ev:?}");
+    // depth 1: report.pdf + logo.png (index), manual.pdf (a.html)
+    assert_eq!(ev.added, 3, "{ev:?}");
+    let ids: Vec<i64> = engine.list().iter().map(|d| d.id).collect();
+    for id in &ids {
+        assert_eq!(engine.wait(*id).await.unwrap(), State::Completed);
+    }
+    let host = url::Url::parse(&p.start_url).unwrap().host_str().unwrap().to_string();
+    assert!(out.path().join(&host).join("static/docs/manual.pdf").is_file());
+    assert!(out.path().join(&host).join("static/img/logo.png").is_file());
+    // a second run finds the same files and adds nothing new
+    let ev2 = engine.run_grabber(p, &CancellationToken::new()).await;
+    assert_eq!((ev2.state.as_str(), ev2.added), ("done", 0));
+    assert!(engine.grabber_projects().unwrap()[0].last_run > 0);
+}

@@ -7,6 +7,7 @@ pub mod creds;
 pub mod engine;
 pub mod error;
 pub mod filename;
+pub mod grabber;
 pub mod ftp;
 pub mod import_export;
 pub mod limiter;
