@@ -1,0 +1,6 @@
+installed: C:\Users\runneradmin\AppData\Local/Programs/Falcon/falcon.exe
+installed app started and drew its first frame in 386 ms
+Falcon processes after starting it a second time: 1
+second start handed its address to the running Falcon
+start menu shortcut: present
+uninstalled cleanly (program folder removed)
