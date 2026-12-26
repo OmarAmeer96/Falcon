@@ -18,17 +18,24 @@ Got dependencies!
 Try `flutter pub outdated` for more information.
 
 ::group::✅ Passing tests
-✅ dark mode is the default
-✅ new download: probe, category folder, download now
-✅ a bad link shows the error
-✅ sort, search, sidebar filters and counts
-✅ select, pause, resume, details panel, delete with files
-✅ batch pattern adds every address to the queue without waiting
-✅ queue view: start queue and drag to reorder
-✅ settings: light theme, speed limit and quota reach the engine
-✅ 1,000 downloads: only the visible rows are built, updates stay cheap
-✅ language switch in settings turns the app Arabic
-✅ Arabic: translated, right to left, sidebar on the right
+✅ D:/a/IDM-Plus/IDM-Plus/app/test/browser_test.dart: a browser download opens the dialog and keeps its cookies and referrer
+✅ D:/a/IDM-Plus/IDM-Plus/app/test/browser_test.dart: with "ask for each download" off, files start without a dialog
+✅ D:/a/IDM-Plus/IDM-Plus/app/test/browser_test.dart: a page video: choose a quality, download as HLS
+✅ D:/a/IDM-Plus/IDM-Plus/app/test/browser_test.dart: a protected video says so and offers no download
+✅ D:/a/IDM-Plus/IDM-Plus/app/test/browser_test.dart: separate picture and sound without FFmpeg shows the note
+✅ D:/a/IDM-Plus/IDM-Plus/app/test/browser_test.dart: download all links: files are picked, pages are not; filter by type
+✅ D:/a/IDM-Plus/IDM-Plus/app/test/browser_test.dart: Browser settings send the rules to the extension
+✅ D:/a/IDM-Plus/IDM-Plus/app/test/widget_test.dart: dark mode is the default
+✅ D:/a/IDM-Plus/IDM-Plus/app/test/widget_test.dart: new download: probe, category folder, download now
+✅ D:/a/IDM-Plus/IDM-Plus/app/test/widget_test.dart: a bad link shows the error
+✅ D:/a/IDM-Plus/IDM-Plus/app/test/widget_test.dart: sort, search, sidebar filters and counts
+✅ D:/a/IDM-Plus/IDM-Plus/app/test/widget_test.dart: select, pause, resume, details panel, delete with files
+✅ D:/a/IDM-Plus/IDM-Plus/app/test/widget_test.dart: batch pattern adds every address to the queue without waiting
+✅ D:/a/IDM-Plus/IDM-Plus/app/test/widget_test.dart: queue view: start queue and drag to reorder
+✅ D:/a/IDM-Plus/IDM-Plus/app/test/widget_test.dart: settings: light theme, speed limit and quota reach the engine
+✅ D:/a/IDM-Plus/IDM-Plus/app/test/widget_test.dart: 1,000 downloads: only the visible rows are built, updates stay cheap
+✅ D:/a/IDM-Plus/IDM-Plus/app/test/widget_test.dart: language switch in settings turns the app Arabic
+✅ D:/a/IDM-Plus/IDM-Plus/app/test/widget_test.dart: Arabic: translated, right to left, sidebar on the right
 ::endgroup::
 
-🎉 11 tests passed.
+🎉 18 tests passed.

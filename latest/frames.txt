@@ -25,11 +25,11 @@ _symlinks.ps1:25 char:17
     + CategoryInfo          : ObjectNotFound: (C:\Users\runneradmin\AppData:String) [Get-Item], IOException
     + FullyQualifiedErrorId : ItemNotFound,Microsoft.PowerShell.Commands.GetItemCommand
 
-Building Windows application...                                   153.0s
+Building Windows application...                                   157.0s
 √ Built build\windows\x64\runner\Profile\falcon.exe
-VMServiceFlutterDriver: Connecting to Flutter application at http://127.0.0.1:49943/DOYwRpfwd_o=/
-VMServiceFlutterDriver: Isolate found with number: 4585247014484067
-VMServiceFlutterDriver: Isolate 4585247014484067 is runnable.
+VMServiceFlutterDriver: Connecting to Flutter application at http://127.0.0.1:65303/1LEBmTeZKdA=/
+VMServiceFlutterDriver: Isolate found with number: 390413060878435
+VMServiceFlutterDriver: Isolate 390413060878435 is runnable.
 VMServiceFlutterDriver: Isolate is paused at start.
 VMServiceFlutterDriver: Attempting to resume isolate
 00:00 +0: scrolling 1,000 downloads while 4 are running

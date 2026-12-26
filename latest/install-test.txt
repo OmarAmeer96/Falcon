@@ -1,6 +1,10 @@
 installed: C:\Users\runneradmin\AppData\Local/Programs/Falcon/falcon.exe
-installed app started and drew its first frame in 376 ms
+installed app started and drew its first frame in 409 ms
 Falcon processes after starting it a second time: 1
 second start handed its address to the running Falcon
 start menu shortcut: present
+native host registered: HKCU:/Software/Google/Chrome/NativeMessagingHosts/dev.falcon.host -> C:\Users\runneradmin\AppData\Local\Programs\Falcon\dev.falcon.host.chromium.json
+native host registered: HKCU:/Software/Microsoft/Edge/NativeMessagingHosts/dev.falcon.host -> C:\Users\runneradmin\AppData\Local\Programs\Falcon\dev.falcon.host.chromium.json
+native host registered: HKCU:/Software/Mozilla/NativeMessagingHosts/dev.falcon.host -> C:\Users\runneradmin\AppData\Local\Programs\Falcon\dev.falcon.host.firefox.json
+installed host answered: {"ok":true,"data":{"installed":true,"running":false}}
 uninstalled cleanly (program folder removed)

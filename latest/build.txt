@@ -25,5 +25,5 @@ _symlinks.ps1:25 char:17
     + CategoryInfo          : ObjectNotFound: (C:\Users\runneradmin\AppData:String) [Get-Item], IOException
     + FullyQualifiedErrorId : ItemNotFound,Microsoft.PowerShell.Commands.GetItemCommand
 
-Building Windows application...                                   523.4s
+Building Windows application...                                   551.9s
 √ Built build\windows\x64\runner\Release\falcon.exe
