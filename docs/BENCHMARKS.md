@@ -30,3 +30,15 @@ Measured by `bench/windows_perf.ps1` on the release build (CI run 51859734136):
 | 1 GB kill and resume on Windows | killed at 472 MB, resumed, SHA-256 matched | Passed |
 
 Not measured on Windows yet: the aria2 comparison (it ran on Linux), and RAM with 1,000 downloads listed (M2, with the real list view).
+
+## M2 halfway (2026-12-26, Linux cloud VM, 4 cores): faster adaptive ramp
+
+Adaptive mode now starts with 4 connections, measures each level for 0.45 s (the last 0.3 s, after new
+connections warm up), and doubles while that raises the speed by 10% or more, or quadruples when doubling
+nearly doubled the speed (servers that cap each connection).
+
+| Scenario | aria2 | Falcon, same connection count | Falcon, adaptive |
+|---|---|---|---|
+| 512 MB, 8 connections, 10 MB/s per connection, 20 ms latency | 73.3 MB/s | 75.6 MB/s (103%) | 72.7 MB/s (**99%**, was 87%) |
+| 512 MB, 16 connections, 5 MB/s per connection, 40 ms latency | 72.7 MB/s | 75.1 MB/s (103%) | 68.3 MB/s (**94%**, was 78%) |
+| 1 GB, 8 connections, no limit (loopback, CPU bound) | 633 MB/s | 1411 MB/s (223%) | 1259 MB/s (199%) |
