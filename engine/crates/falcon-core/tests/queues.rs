@@ -237,3 +237,21 @@ async fn stop_events_for_notifications() {
         assert!(e.error.is_some());
     }
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn same_name_downloads_get_their_own_files() {
+    let srv = falcon_testserver::TestServer::start().await.unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let engine = falcon_core::Engine::open(falcon_core::EngineConfig::default()).await.unwrap();
+    let mut ids = vec![];
+    for seed in 1..=3 {
+        // same address path, so the same name ("file"), none of them on disk yet
+        ids.push(engine.add(falcon_core::AddRequest { url: srv.url(&format!("/file?size=500000&seed={seed}")), dir: dir.path().into(), start: true, ..Default::default() }).await.unwrap());
+    }
+    let mut paths = std::collections::HashSet::new();
+    for id in ids {
+        assert_eq!(engine.wait(id).await.unwrap(), falcon_core::State::Completed);
+        paths.insert(engine.progress(id).unwrap().file_path);
+    }
+    assert_eq!(paths.len(), 3);
+}
