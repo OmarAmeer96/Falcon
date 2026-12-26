@@ -10,7 +10,9 @@ Last updated: 2026-12-26
 - Plan approved: `docs/ARCHITECTURE.md`, `docs/PARITY.md`, name ideas in `README.md` (branch `docs/plan`).
 
 ## Waiting on
-- M2 halfway: Omar's go-ahead to continue with the second half (he checks his remaining credit at each pause).
+- Nothing. Omar asked on 2026-12-26 to run M2 → M3 → M4 without pausing and to leave merging the PRs to him.
+- Publishing the extension in the Chrome Web Store, Edge Add-ons or Mozilla's add-on site needs his OK
+  (accounts, and $5 once for Chrome). Until then it's loaded from Falcon's `extension` folder.
 
 ## M1 status (branch `m1-engine`)
 First half done:
@@ -81,6 +83,25 @@ Second half done (2026-12-26): Omar asked to skip the pauses and run M2 → M3 �
   test checks that an address given to a second `falcon.exe` reaches the running one. Rerun 51881306516 was
   cancelled so this went into the M2 pre-release.
 
+## M3 status (branch `m3-browser`, from `m2-app`)
+- Engine: `falcon-ipc` (named pipe `\\.\pipe\falcon-ipc-<user>`, local clients only; Chrome's 4-byte native
+  messages), `falcon-host` (native messaging host: answers ping/config itself, starts `falcon.exe --minimized` when
+  there's work), streaming video (`media.rs`, `engine/media_run.rs`): HLS master/media playlists and DASH
+  (SegmentTemplate with number or timeline, SegmentList, BaseURL), quality choice, parallel segments written in
+  order with resume, FFmpeg join without re-encoding (`-c copy`), a single TS stream saved as .ts without FFmpeg.
+  Encrypted (AES-128, SAMPLE-AES, ContentProtection) and live streams are refused. SQLite schema v3.
+- Extension (`extension/`, MV3, one source for Chromium and Firefox, `node build.mjs`): takeover with cookies,
+  referrer and user agent (Chrome: decided at the file-naming step, with a fallback for downloads that skip it),
+  rules (types, minimum size, skip/always sites, Alt+click, private windows left alone), context menus,
+  "Download all links", video button (shadow DOM) and a popup with videos seen on the page. Fixed Chrome id
+  `leejehnkfakjpcfhdhlapdooegecfcaf` (manifest key), Firefox id `falcon@omarameer96.github.io`.
+- Installer: registers `dev.falcon.host` for Chrome, Edge, Chromium, Brave and Firefox (HKCU), copies the extension.
+- App: browser bridge (download dialog with the browser's cookies, "ask for each download" switch, links dialog,
+  video quality dialog), Settings → Browser (rules, connection status, FFmpeg location, open extension folder).
+- Tests: 5 media engine tests (incl. a real FFmpeg join), 3 IPC, 2 host, 4 extension rule tests, 7 widget tests,
+  Windows integration test through the real host (cookie- and referrer-protected file, HLS stream), and a
+  Playwright test in real Chromium on Linux (`extension.yml`): 8 of 8 pass (run 51884067887).
+
 Earlier: M1 (the engine) after Omar's go-ahead. Regenerate bindings with `flutter_rust_bridge_codegen generate` (in `app/`) after changing `app/rust/src/api`.
 
 ## How to run
@@ -94,4 +115,7 @@ FALCON_KILL_SIZE=5368709120 FALCON_KILL_RATE=40000000 cargo test --release -p fa
 
 ## Notes for whoever picks this up
 - Work only in this repo; Rust tests on Linux, Windows builds on Actions only for commits with `[win-ci]` or release tags.
-- Pause at each milestone end (and halfway through big ones) until Omar says continue.
+- Milestones run straight through (Omar, 2026-12-26). Each gets a branch, a PR to the previous milestone's
+  branch, and a pre-release made by a `[release vX.Y.Z-mN]` commit. Omar merges the PRs.
+- Extension tests: `cd extension && npm ci && node build.mjs && node --test test/rules.test.mjs`; the browser test
+  runs on GitHub's Linux runner (Playwright can't fetch its browser from this cloud machine).
