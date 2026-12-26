@@ -1,6 +1,6 @@
 # Progress
 
-Last updated: 2026-12-25
+Last updated: 2026-12-26
 
 ## Done
 - Repo access proven from the cloud session: cloned, pushed branch `test/push-check`, and a tiny Actions run passed (ubuntu, run 51852508884).
@@ -10,7 +10,7 @@ Last updated: 2026-12-25
 - Plan approved: `docs/ARCHITECTURE.md`, `docs/PARITY.md`, name ideas in `README.md` (branch `docs/plan`).
 
 ## Waiting on
-- Omar's hand test of the M1 pre-release and his go-ahead for M2.
+- M2 halfway: Omar's go-ahead to continue with the second half (he checks his remaining credit at each pause).
 
 ## M1 status (branch `m1-engine`)
 First half done:
@@ -35,7 +35,53 @@ Second half done:
   (the tag pattern matched a placeholder in the commit message; fixed for next time). Renaming it from CI was refused
   (HTTP 403 for the workflow token), so the M1 installer is on the `vX` pre-release. PR #1 (m1-engine → main) is open.
 
-Next: M2 (the full app) after Omar's go-ahead. Regenerate bindings with `flutter_rust_bridge_codegen generate` (in `app/`) after changing `app/rust/src/api`.
+## M2 status (branch `m2-app`, from `m1-engine`)
+Omar said "Start M2" on 2026-12-26. First half done:
+- Engine: SQLite schema v2 (categories, queues, order, per-download limit), automatic categories by type,
+  queues with their own "at the same time" limit, start/stop and drag order, an overall limit, per-download speed
+  limit, hourly quota (waits for the next hour), batch patterns (`[001-120]`, `[a-z]`, several ranges, `*` wildcard),
+  import/export (plain list, Falcon JSON, `.ef2`), link finder, adding without probing (batch/import learn the file on start),
+  faster adaptive ramp (94–99% of aria2 on capped servers). 40 engine tests pass on Linux.
+- Bridge (`app/rust/src/api/falcon.rs`): queues, categories, limits, quota, batch, lists, settings (stored in the
+  SQLite meta table as `app.settings`), free disk space.
+- App: the main window from the Figma design (sidebar with counts, customizable toolbar, sortable/searchable list
+  with live progress, right-click menus, multi-select, details panel with segment map and per-connection speed,
+  status bar), new download dialog (probe, category + folder, connections, checksum, remember per site),
+  batch dialog (pattern or pasted links), queue dialog, settings (general, connections, speed and quota,
+  categories, toolbar and columns), dark default + light + Windows setting, English strings in ARB files
+  (`app/lib/src/l10n`), bundled Readex Pro and Geist Mono (OFL).
+- Tests: 9 widget tests (fake engine) incl. 1,000 rows; integration test with the real engine on Windows;
+  profile-mode frame timings with 1,000 downloads (`integration_test/perf_test.dart`, `test_driver/perf_driver.dart`);
+  RAM/CPU with 1,000 downloads (`bench/windows_perf.ps1 -Cli`, `falcon-cli seed 1000`).
+
+First Windows run (51871466998): all passed except two checks in the app test that matched the sidebar's
+"Completed"/"Downloading" text (fixed: look inside the list). 142 MB / 0.08% CPU with 1,000 downloads; frames
+average 1.9 ms build, 99th percentile 22 ms, 70 of 2,595 frames over budget while scrolling (CI VM, no GPU).
+
+Second half done (2026-12-26): Omar asked to skip the pauses and run M2 → M3 → M4 straight through.
+- Rust: stop events stream (notifications, tray), clipboard watcher (`app/rust/src/clipboard.rs`, Windows API,
+  checks the change counter twice a second). Cross-checked with `cargo check --target x86_64-pc-windows-gnu`
+  (mingw installed in the cloud VM).
+- Windows runner: single instance (named mutex; a second start writes its arguments to
+  `%LOCALAPPDATA%\Falcon\inbox` and brings the window forward), `--minimized` starts in the tray.
+- `lib/src/desktop/desktop.dart`: tray (window_manager 0.5 + tray_manager 0.5; closing hides to the tray and stops
+  all UI updates), taskbar progress (own light subscription), notifications (local_notifier; the installer's
+  Start-menu shortcut carries AppUserModelID "Falcon"), sound, start with Windows (launch_at_startup 0.5),
+  clipboard links (dialog when the window is in front, notification otherwise), command-line addresses.
+- Drag and drop (super_drag_and_drop): links, `.url` files, link lists.
+- Arabic translation (`app_ar.arb`) with right-to-left layout; language switch in Settings → General.
+- Installer: removes the Run key value and stops a running Falcon on uninstall.
+- Release: `[release v0.2.0-m2]`; the workflow also tries to rename the M1 pre-release vX → v0.1.0-m1.
+- Release run 51877016448: everything passed except the batch check in the app test (six downloads with the same
+  address path got the same file name before either existed; fixed in the engine: names are now kept free across
+  waiting downloads) and the tray measurement (the script started Falcon again before the previous one had fully
+  closed; it now waits). The M1 pre-release was renamed to v0.1.0-m1 in that run.
+- Found while building M4: the real app never started its Windows side (tray, notifications, taskbar progress,
+  clipboard watcher, addresses from a second start); only the tests did. `main()` now starts it, and the install
+  test checks that an address given to a second `falcon.exe` reaches the running one. Rerun 51881306516 was
+  cancelled so this went into the M2 pre-release.
+
+Earlier: M1 (the engine) after Omar's go-ahead. Regenerate bindings with `flutter_rust_bridge_codegen generate` (in `app/`) after changing `app/rust/src/api`.
 
 ## How to run
 ```

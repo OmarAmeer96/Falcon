@@ -3,6 +3,14 @@
 #
 
 list(APPEND FLUTTER_PLUGIN_LIST
+  file_selector_windows
+  irondash_engine_context
+  local_notifier
+  screen_retriever_windows
+  super_native_extensions
+  tray_manager
+  window_manager
+  windows_taskbar
 )
 
 list(APPEND FLUTTER_FFI_PLUGIN_LIST

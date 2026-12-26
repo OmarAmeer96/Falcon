@@ -3,6 +3,7 @@
 //!   falcon-cli add <url> --dir <dir> --db <file> [--connections N] [--fixed] [--sha256 HEX] [--quiet]
 //!   falcon-cli resume --db <file> [--fixed] [--quiet]     resume every unfinished download
 //!   falcon-cli list --db <file>
+//!   falcon-cli seed <count> --db <file> --dir <dir>          add <count> waiting downloads (for UI benchmarks)
 //!
 //! Prints one JSON line per progress batch (unless --quiet) and a final JSON line with the result.
 
@@ -52,6 +53,19 @@ async fn main() {
                 engine.start(*id).expect("start");
             }
             ids
+        }
+        "seed" => {
+            // Waiting downloads in a stopped queue, so nothing starts: for "1,000 downloads" UI checks.
+            let n: usize = args.get(2).and_then(|v| v.parse().ok()).unwrap_or(1000);
+            let dir = arg(&args, "--dir").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
+            let q = engine.add_queue("Benchmark (stopped)", 1).expect("queue");
+            let exts = ["zip", "mp4", "pdf", "mp3", "exe", "iso", "bin"];
+            for i in 0..n {
+                let url = format!("http://127.0.0.1:9/seed/file-{i:05}.{}", exts[i % exts.len()]);
+                engine.add(AddRequest { url, dir: dir.clone(), queue_id: Some(q), defer_probe: true, ..Default::default() }).await.expect("add");
+            }
+            println!("{}", serde_json::json!({"event":"seeded","count":n}));
+            return;
         }
         "list" => {
             for p in engine.list() {

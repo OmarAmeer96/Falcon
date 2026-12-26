@@ -1,0 +1,383 @@
+{
+ "@@locale": "en",
+ "appTitle": "Falcon",
+ "adaptive": "Adaptive connections",
+ "adaptiveHint": "Falcon adds a connection only while it makes the download faster.",
+ "adaptiveSub": "Add a connection only while it raises the total speed. Turn off to always open the maximum.",
+ "addToQueue": "Add to queue",
+ "address": "Address",
+ "addressHint": "https://example.com/file.zip",
+ "atOnce": "Downloads at the same time",
+ "atOnceSub": "Across all queues. Others wait in their queue.",
+ "autoUpTo": "Auto · up to {n}",
+ "@autoUpTo": {
+  "placeholders": {
+   "n": {
+    "type": "int"
+   }
+  }
+ },
+ "batch": "Batch",
+ "batchAddN": "Add {n}",
+ "@batchAddN": {
+  "placeholders": {
+   "n": {
+    "type": "int"
+   }
+  }
+ },
+ "batchAdded": "Added {n} downloads to the queue.",
+ "@batchAdded": {
+  "placeholders": {
+   "n": {
+    "type": "int"
+   }
+  }
+ },
+ "batchCount": "{n, plural, =0{No addresses yet} =1{1 address} other{{n} addresses}}",
+ "@batchCount": {
+  "placeholders": {
+   "n": {
+    "type": "int"
+   }
+  }
+ },
+ "batchFolderHint": "Files go to their category folders unless you choose another folder.",
+ "batchListHint": "Paste text with links, one or many per line.",
+ "batchListTab": "List of links",
+ "batchPatternHint": "Use [1-50] or [001-120] for numbers and [a-z] for letters. Several ranges are allowed.",
+ "batchPatternTab": "Pattern",
+ "batchStartQueue": "Start the queue",
+ "batchTitle": "Batch download",
+ "browse": "Browse",
+ "cancel": "Cancel",
+ "catCompressed": "Compressed",
+ "catDocuments": "Documents",
+ "catGeneral": "General",
+ "catMusic": "Music",
+ "catPrograms": "Programs",
+ "catVideo": "Video",
+ "category": "Category",
+ "categoryFolders": "Category folders",
+ "categoryFoldersSub": "Save each file type in its own folder inside the downloads folder.",
+ "change": "Change",
+ "changesApply": "Changes apply right away.",
+ "checksumHint": "Paste the MD5, SHA-1 or SHA-256 from the website",
+ "checksumOptional": "Checksum (optional)",
+ "colAdded": "Added",
+ "colCategory": "Category",
+ "colConnections": "Connections",
+ "colEta": "Time left",
+ "colFolder": "Folder",
+ "colName": "Name",
+ "colProgress": "Progress",
+ "colSize": "Size",
+ "colSpeed": "Speed",
+ "colStatus": "Status",
+ "connections": "Connections",
+ "copyAddress": "Copy address",
+ "delete": "Delete",
+ "deleteBody": "They leave the list. Finished files stay on your disk unless you tick the box.",
+ "deleteFilesToo": "Also delete the files from disk",
+ "deleteManyTitle": "Delete {n} downloads?",
+ "@deleteManyTitle": {
+  "placeholders": {
+   "n": {
+    "type": "int"
+   }
+  }
+ },
+ "deleteOneTitle": "Delete {name}?",
+ "@deleteOneTitle": {
+  "placeholders": {
+   "name": {
+    "type": "String"
+   }
+  }
+ },
+ "done": "Done",
+ "downloadFolder": "Downloads folder",
+ "downloadNow": "Download now",
+ "emptyBody": "Paste a link, drop one here, or press Ctrl+N.",
+ "emptyTitle": "Nothing here yet",
+ "exactly": "Exactly {n}",
+ "@exactly": {
+  "placeholders": {
+   "n": {
+    "type": "int"
+   }
+  }
+ },
+ "expiredLinks": "Expired links",
+ "expiredLinksSub": "When a link stops working, give Falcon a fresh one and it continues the same parts.",
+ "exportDone": "Exported {n} downloads.",
+ "@exportDone": {
+  "placeholders": {
+   "n": {
+    "type": "int"
+   }
+  }
+ },
+ "exportEf2": "EF2 list (other download managers)",
+ "exportJson": "Falcon list (JSON)",
+ "exportList": "Export",
+ "exportTxt": "Text file (one address per line)",
+ "fixedHint": "Falcon always opens this many connections.",
+ "folder": "Folder",
+ "forgetAll": "Forget all",
+ "freeSpace": "{drive} {size} free",
+ "@freeSpace": {
+  "placeholders": {
+   "drive": {
+    "type": "String"
+   },
+   "size": {
+    "type": "String"
+   }
+  }
+ },
+ "importDone": "Added {n} downloads from the list.",
+ "@importDone": {
+  "placeholders": {
+   "n": {
+    "type": "int"
+   }
+  }
+ },
+ "importFromFile": "Import from a file…",
+ "importList": "Import",
+ "importNone": "No download links found in that file.",
+ "importPartly": "Added {n}. Some failed: {error}",
+ "@importPartly": {
+  "placeholders": {
+   "n": {
+    "type": "int"
+   },
+   "error": {
+    "type": "String"
+   }
+  }
+ },
+ "importTypes": "Download lists",
+ "limitThis": "Limit this download's speed…",
+ "limitThisTitle": "Speed limit for this download",
+ "limitValue": "Limit",
+ "limitedTo": "limited to {speed}",
+ "@limitedTo": {
+  "placeholders": {
+   "speed": {
+    "type": "String"
+   }
+  }
+ },
+ "listColumns": "List columns",
+ "mbPerHour": "MB per hour",
+ "monthsShort": "Jan,Feb,Mar,Apr,May,Jun,Jul,Aug,Sep,Oct,Nov,Dec",
+ "mostConnections": "Most connections per download",
+ "mostConnectionsSub": "From 1 to 32. Some servers limit connections per visitor, and Falcon backs off when that happens.",
+ "moveToQueue": "Move to {queue}",
+ "@moveToQueue": {
+  "placeholders": {
+   "queue": {
+    "type": "String"
+   }
+  }
+ },
+ "nActive": "{n} active",
+ "@nActive": {
+  "placeholders": {
+   "n": {
+    "type": "int"
+   }
+  }
+ },
+ "nConnections": "{n, plural, =1{1 connection} other{{n} connections}}",
+ "@nConnections": {
+  "placeholders": {
+   "n": {
+    "type": "int"
+   }
+  }
+ },
+ "newDownload": "New download",
+ "noLimit": "No limit",
+ "noLimitShort": "No limit",
+ "noMatches": "No downloads match your search",
+ "noQuota": "no quota",
+ "notResumable": "Can't resume",
+ "off": "Off",
+ "openFile": "Open file",
+ "openFolder": "Open folder",
+ "pause": "Pause",
+ "queue": "Queue",
+ "queueAdd": "New queue",
+ "queueAtOnce": "Downloads at the same time",
+ "queueAtOnceHint": "The rest wait their turn in this queue's order.",
+ "queueDefaultName": "New queue",
+ "queueDelete": "Delete queue",
+ "queueDeleteBody": "Its downloads move to the main queue. No files are deleted.",
+ "queueDeleteTitle": "Delete {name}?",
+ "@queueDeleteTitle": {
+  "placeholders": {
+   "name": {
+    "type": "String"
+   }
+  }
+ },
+ "queueEdit": "Edit queue",
+ "queueName": "Name",
+ "queueRunning": "Queue: {names} · {n} waiting",
+ "@queueRunning": {
+  "placeholders": {
+   "names": {
+    "type": "String"
+   },
+   "n": {
+    "type": "int"
+   }
+  }
+ },
+ "queueStart": "Start queue",
+ "queueStop": "Stop queue",
+ "queuesStopped": "Queues stopped · {n} waiting",
+ "@queuesStopped": {
+  "placeholders": {
+   "n": {
+    "type": "int"
+   }
+  }
+ },
+ "quota": "Hourly quota",
+ "quotaLine": "Quota {used} of {limit} this hour",
+ "@quotaLine": {
+  "placeholders": {
+   "used": {
+    "type": "String"
+   },
+   "limit": {
+    "type": "String"
+   }
+  }
+ },
+ "quotaSub": "Falcon pauses downloads once this much is used in an hour, and continues when the hour resets.",
+ "quotaValue": "Allowance",
+ "rangesOk": "Ranges OK",
+ "refreshBody": "Paste a fresh link to {name}. Falcon checks it's the same file and continues where it stopped.",
+ "@refreshBody": {
+  "placeholders": {
+   "name": {
+    "type": "String"
+   }
+  }
+ },
+ "refreshContinue": "Continue",
+ "refreshLink": "Refresh link",
+ "refreshTitle": "Give a fresh link",
+ "rememberForSite": "Remember category and folder for {host}",
+ "@rememberForSite": {
+  "placeholders": {
+   "host": {
+    "type": "String"
+   }
+  }
+ },
+ "removeLimit": "Remove limit",
+ "reset": "Reset",
+ "restoreDefaults": "Restore defaults",
+ "resumable": "Resumable",
+ "resume": "Resume",
+ "retries": "Retries",
+ "retriesSub": "Falcon waits longer after each failed try.",
+ "retriesValue": "10 tries, from 1 s, doubling",
+ "save": "Save",
+ "saveAs": "Save as",
+ "search": "Search",
+ "setAppearance": "Toolbar and columns",
+ "setAppearanceSub": "Choose the toolbar buttons and the columns in the list.",
+ "setCategories": "Categories",
+ "setCategoriesSub": "Where each type of file is saved.",
+ "setConnections": "Connections",
+ "setConnectionsSub": "How Falcon splits and retries each download.",
+ "setGeneral": "General",
+ "setGeneralSub": "Look, language, folders and how Falcon runs with Windows.",
+ "setSpeed": "Speed and quota",
+ "setSpeedSub": "Keep some bandwidth for everything else.",
+ "settings": "Settings",
+ "showDetails": "Details panel",
+ "showDetailsSub": "Show connections and the segment map for the selected download.",
+ "sideAll": "All downloads",
+ "sideCategories": "Categories",
+ "sideCompleted": "Completed",
+ "sideDownloading": "Downloading",
+ "sideDownloads": "Downloads",
+ "sideFailed": "Failed",
+ "sideQueues": "Queues",
+ "sideUnfinished": "Unfinished",
+ "siteRules": "Remembered sites",
+ "sizeUnknown": "Size unknown",
+ "speedLimit": "Speed limit",
+ "speedLimitSub": "The most all downloads may use together.",
+ "stChanged": "File changed",
+ "stChecksum": "Checksum mismatch",
+ "stCompleted": "Completed",
+ "stDiskFull": "Disk full",
+ "stDownloading": "Downloading",
+ "stFailed": "Failed",
+ "stNeedsLink": "Needs new link",
+ "stPaused": "Paused",
+ "stQueued": "Queued",
+ "stQuota": "Waiting for quota",
+ "stVerifying": "Verifying",
+ "startQueue": "Start queue",
+ "stopAll": "Stop all",
+ "stopQueue": "Stop queue",
+ "theme": "Theme",
+ "themeDark": "Dark",
+ "themeLight": "Light",
+ "themeSystem": "Windows setting",
+ "todayAt": "Today {time}",
+ "@todayAt": {
+  "placeholders": {
+   "time": {
+    "type": "String"
+   }
+  }
+ },
+ "toolbarButtons": "Toolbar buttons",
+ "upToConnections": "up to {n} connections",
+ "@upToConnections": {
+  "placeholders": {
+   "n": {
+    "type": "int"
+   }
+  }
+ },
+ "validatorChecked": "ETag checked",
+ "yesterday": "Yesterday",
+ "trayShow": "Show Falcon",
+ "trayPauseAll": "Pause all",
+ "trayResumeAll": "Resume all",
+ "trayQuit": "Quit Falcon",
+ "notifyDone": "Download complete",
+ "notifyFailed": "{name} stopped",
+ "@notifyFailed": {
+  "placeholders": {
+   "name": {
+    "type": "String"
+   }
+  }
+ },
+ "notifyLinkCopied": "Download link copied",
+ "downloadEllipsis": "Download…",
+ "dropHere": "Drop links here to download",
+ "language": "Language",
+ "clipboardWatch": "Watch the clipboard",
+ "clipboardWatchSub": "When you copy a download link, Falcon offers to download it.",
+ "closeToTray": "Keep running in the tray",
+ "closeToTraySub": "Closing the window hides Falcon next to the clock; downloads continue.",
+ "startWithWindows": "Start with Windows",
+ "startWithWindowsSub": "Falcon starts in the tray when you sign in, and its queues run.",
+ "notifyComplete": "Notify when a download finishes",
+ "notifyError": "Notify when a download stops with a problem",
+ "playSound": "Play a sound when a download finishes"
+}

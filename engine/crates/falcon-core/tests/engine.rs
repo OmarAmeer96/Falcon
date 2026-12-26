@@ -213,7 +213,7 @@ async fn progress_events_are_batched_at_most_five_per_second() {
     let dir = tempfile::tempdir().unwrap();
     let engine = Engine::open(EngineConfig { adaptive: false, default_connections: 8, ..cfg(None) }).await.unwrap();
     let mut rx = engine.subscribe();
-    let size = 8 << 20;
+    let size = 24 << 20; // about 2 s at 8 x 1.5 MB/s
     let id = engine.add(AddRequest { url: srv.url(&format!("/file?size={size}&seed=13&rate=1500000")), dir: dir.path().into(), start: true, ..Default::default() }).await.unwrap();
     let t0 = std::time::Instant::now();
     let mut batches = 0u32;
@@ -230,7 +230,8 @@ async fn progress_events_are_batched_at_most_five_per_second() {
     drop(engine);
     batches += tokio::time::timeout(Duration::from_secs(2), counter).await.map(|r| r.unwrap()).unwrap_or(0);
     assert!(batches >= 3, "expected progress batches, got {batches}");
-    let rate = batches as f64 / secs;
+    // one more batch may arrive after the end (the final state)
+    let rate = (batches.saturating_sub(1)) as f64 / secs;
     assert!(rate <= 5.5, "{batches} batches in {secs:.1}s");
 }
 

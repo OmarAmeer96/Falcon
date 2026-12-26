@@ -18,6 +18,7 @@ pub struct RemoteInfo {
     pub etag: Option<String>,
     pub last_modified: Option<String>,
     pub filename: String,
+    pub content_type: Option<String>,
 }
 
 /// Values used to make sure we keep downloading the same file.
@@ -110,6 +111,7 @@ impl HttpSource {
         let etag = hdr(&h, ETAG);
         let last_modified = hdr(&h, LAST_MODIFIED);
         let cd = hdr(&h, CONTENT_DISPOSITION);
+        let content_type = hdr(&h, reqwest::header::CONTENT_TYPE);
         let (total, resumable) = match status {
             206 => {
                 let total = hdr(&h, CONTENT_RANGE).and_then(|v| parse_content_range(&v)).and_then(|r| r.2);
@@ -120,7 +122,7 @@ impl HttpSource {
             c => return Err(status_error(c)),
         };
         let u = url::Url::parse(&final_url).map_err(|e| Error::Invalid(e.to_string()))?;
-        Ok(RemoteInfo { final_url, total, resumable, etag, last_modified, filename: filename::pick_filename(cd.as_deref(), &u) })
+        Ok(RemoteInfo { final_url, total, resumable, etag, last_modified, filename: filename::pick_filename(cd.as_deref(), &u), content_type })
     }
 
     /// Opens `[start, end)` (end `None` = to the end of the file).

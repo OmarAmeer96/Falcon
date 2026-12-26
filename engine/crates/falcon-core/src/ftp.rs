@@ -78,7 +78,7 @@ impl FtpSource {
         } && total.is_some();
         let _ = ftp.quit().await;
         let u = url::Url::parse(&self.url).map_err(|e| Error::Invalid(e.to_string()))?;
-        Ok(RemoteInfo { final_url: self.url.clone(), total, resumable, etag: None, last_modified, filename: filename::pick_filename(None, &u) })
+        Ok(RemoteInfo { final_url: self.url.clone(), total, resumable, etag: None, last_modified, filename: filename::pick_filename(None, &u), content_type: None })
     }
 
     pub async fn open(&self, start: u64, _end: Option<u64>, v: &Validator, want_range: bool) -> Result<(ByteStream, bool)> {

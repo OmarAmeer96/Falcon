@@ -1,15 +1,19 @@
 //! Falcon's download engine. Portable Rust: only `platform` has OS-specific code.
 
+pub mod batch;
+pub mod categories;
 pub mod checksum;
 pub mod engine;
 pub mod error;
 pub mod filename;
 pub mod ftp;
+pub mod import_export;
 pub mod limiter;
+pub mod links;
 pub mod platform;
 pub mod source;
 pub mod store;
 
-pub use engine::{AddRequest, Engine, EngineConfig, Progress, ProgressBatch};
+pub use engine::{AddRequest, Engine, EngineConfig, JobEvent, Progress, ProgressBatch};
 pub use error::{Error, Result};
-pub use store::{HashAlgo, State};
+pub use store::{HashAlgo, QueueRecord, State};

@@ -3,21 +3,142 @@ import 'dart:async';
 /// What the UI needs from the engine. The real one talks to Rust; tests use a fake.
 abstract class EngineApi {
   Future<void> start({required String dbPath, required int connections});
-  Future<int> add(String url, String dir, {int connections = 16, String? sha256});
+  Future<ProbeInfo> probe(String url, {String? referer, String? cookie, String? userAgent});
+  Future<int> add(AddArgs args);
+
+  /// Adds several at once; returns how many were added and the first error, if any.
+  Future<(int, String?)> addMany(List<AddArgs> items);
   Future<void> pause(int id);
   Future<void> resume(int id);
+  Future<void> enqueue(int id);
   Future<void> remove(int id, {bool deleteFile = false});
   Future<void> refreshUrl(int id, String url);
   Future<List<DownloadItem>> list();
   Stream<List<DownloadItem>> progress();
   Future<void> shutdown();
+
+  Future<void> setSpeedLimit(int bytesPerSec);
+  Future<void> setDownloadSpeedLimit(int id, int bytesPerSec);
+  Future<void> setHourlyQuota(int bytesPerHour);
+  Future<QuotaInfo> quotaStatus();
+  Future<void> setMaxActiveTotal(int n);
+  Future<void> setAdaptive(bool on);
+  Future<void> setCategory(int id, String category);
+  Future<String> classify(String fileName, {String? contentType});
+
+  Future<List<QueueInfo>> queues();
+  Future<int> addQueue(String name, int maxActive);
+  Future<void> updateQueue(QueueInfo q);
+  Future<void> deleteQueue(int id);
+  Future<void> moveToQueue(int id, int queueId);
+  Future<void> reorderQueue(int queueId, List<int> ids);
+
+  Future<List<String>> expandBatch(String pattern);
+  Future<List<String>> expandWildcard(String pattern, String from, String to, int width);
+  Future<List<String>> findLinks(String text, {bool onlyKnownTypes = false});
+  Future<List<ListItem>> parseList(String text);
+  Future<String> exportList(List<int> ids, String format);
+
+  /// One event per download that stops (completed, failed...): cheap, kept open in the tray.
+  Stream<StopInfo> stopEvents();
+
+  /// New download links copied to the clipboard (Windows).
+  Stream<String> clipboardLinks();
+  Future<void> stopClipboard();
+
+  Future<String?> getSetting(String key);
+  Future<void> setSetting(String key, String value);
+  Future<int> diskFree(String path);
+}
+
+class AddArgs {
+  const AddArgs({
+    required this.url,
+    required this.dir,
+    this.fileName,
+    this.connections = 16,
+    this.checksum,
+    this.start = true,
+    this.category,
+    this.queueId,
+    this.speedLimit = 0,
+    this.referer,
+    this.cookie,
+    this.userAgent,
+    this.deferProbe = false,
+  });
+  final String url;
+  final String dir;
+  final String? fileName;
+  final int connections;
+  final String? checksum;
+  final bool start;
+  final String? category;
+  final int? queueId;
+  final int speedLimit;
+  final String? referer;
+  final String? cookie;
+  final String? userAgent;
+  final bool deferProbe;
+}
+
+class StopInfo {
+  const StopInfo({required this.id, required this.state, required this.fileName, required this.filePath, this.error});
+  final int id;
+  final String state;
+  final String fileName;
+  final String filePath;
+  final String? error;
+}
+
+class ProbeInfo {
+  const ProbeInfo({required this.fileName, this.total, required this.resumable, required this.hasEtag, this.contentType, required this.category});
+  final String fileName;
+  final int? total;
+  final bool resumable;
+  final bool hasEtag;
+  final String? contentType;
+  final String category;
+}
+
+class QueueInfo {
+  const QueueInfo({required this.id, required this.name, required this.maxActive, required this.running});
+  final int id;
+  final String name;
+  final int maxActive;
+  final bool running;
+
+  QueueInfo copyWith({String? name, int? maxActive, bool? running}) =>
+      QueueInfo(id: id, name: name ?? this.name, maxActive: maxActive ?? this.maxActive, running: running ?? this.running);
+}
+
+class QuotaInfo {
+  const QuotaInfo({required this.limit, required this.used, required this.resetsInSecs});
+  final int limit;
+  final int used;
+  final int resetsInSecs;
+}
+
+class ListItem {
+  const ListItem({required this.url, this.fileName, this.referer, this.userAgent, this.cookie, this.category, this.sha256});
+  final String url;
+  final String? fileName;
+  final String? referer;
+  final String? userAgent;
+  final String? cookie;
+  final String? category;
+  final String? sha256;
 }
 
 class Segment {
-  const Segment(this.start, this.end, this.pos);
+  const Segment(this.start, this.end, this.pos, [this.speed = 0]);
   final int start;
   final int end;
   final int pos;
+  final int speed;
+
+  bool get done => pos >= end;
+  double get fraction => end <= start ? 1 : ((pos - start) / (end - start)).clamp(0, 1);
 }
 
 /// One row of the download list (plain Dart values; the engine sends at most 5 batches a second).
@@ -27,27 +148,64 @@ class DownloadItem {
     required this.state,
     required this.fileName,
     required this.filePath,
+    this.url = '',
     required this.downloaded,
     required this.total,
     required this.speed,
     required this.etaSecs,
     required this.connections,
+    this.maxConnections = 0,
+    this.resumable = false,
+    this.hasValidator = false,
     required this.segments,
     required this.error,
+    this.category = 'general',
+    this.queueId = 1,
+    this.queuePos = 0,
+    this.createdAt = 0,
+    this.completedAt,
+    this.speedLimit = 0,
+    this.waitingForQuota = false,
   });
 
   final int id;
   final String state;
   final String fileName;
   final String filePath;
+  final String url;
   final int downloaded;
   final int? total;
   final int speed;
   final int? etaSecs;
   final int connections;
+  final int maxConnections;
+  final bool resumable;
+  final bool hasValidator;
   final List<Segment> segments;
   final String? error;
+  final String category;
+  final int queueId;
+  final int queuePos;
 
-  double? get fraction => (total == null || total == 0) ? null : downloaded / total!;
+  /// Seconds since 1970 (UTC).
+  final int createdAt;
+  final int? completedAt;
+  final int speedLimit;
+  final bool waitingForQuota;
+
+  double? get fraction => (total == null || total == 0) ? (state == 'completed' ? 1 : null) : (downloaded / total!).clamp(0, 1);
   bool get isActive => state == 'downloading' || state == 'verifying';
+  bool get isFinished => state == 'completed' || state == 'checksum_mismatch';
+  bool get isFailed => const {'failed', 'needs_new_address', 'remote_changed', 'disk_full', 'checksum_mismatch'}.contains(state);
+  bool get canResume => !isActive && !isFinished;
+
+  String get host {
+    final u = Uri.tryParse(url);
+    return (u == null || u.host.isEmpty) ? '' : u.host;
+  }
+
+  String get folder {
+    final i = filePath.lastIndexOf(RegExp(r'[\\/]'));
+    return i < 0 ? '' : filePath.substring(0, i);
+  }
 }

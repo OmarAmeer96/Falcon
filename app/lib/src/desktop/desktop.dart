@@ -1,0 +1,361 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:launch_at_startup/launch_at_startup.dart';
+import 'package:local_notifier/local_notifier.dart';
+import 'package:tray_manager/tray_manager.dart';
+import 'package:window_manager/window_manager.dart';
+import 'package:windows_taskbar/windows_taskbar.dart';
+
+import '../engine/engine_api.dart';
+import '../engine/providers.dart';
+import '../l10n/gen/app_localizations.dart';
+import '../settings/app_settings.dart';
+import '../ui/dialogs/new_download_dialog.dart';
+
+/// Used to open dialogs from the tray, notifications and the clipboard watcher.
+final navigatorKey = GlobalKey<NavigatorState>();
+
+/// Windows integration: tray, closing to the tray, taskbar progress, notifications,
+/// start with Windows and the clipboard watcher. Nothing here runs in widget tests.
+class Desktop with TrayListener, WindowListener {
+  Desktop(this.container, this.engine);
+  final ProviderContainer container;
+  final EngineApi engine;
+
+  bool _inTray = false;
+  bool _minimized = false;
+  StreamSubscription<List<DownloadItem>>? _taskbarSub;
+  StreamSubscription<StopInfo>? _eventsSub;
+  StreamSubscription<String>? _clipSub;
+  final _active = <int, DownloadItem>{};
+  int _lastPct = -1;
+  final _offered = <String>{};
+
+  static bool get supported => Platform.isWindows;
+
+  S get l => lookupS(Locale(container.read(settingsProvider).locale));
+
+  /// Command line: `falcon.exe <url>... [--dir D] [--name N] [--silent] [--minimized]`.
+  /// One address opens "New download" (or starts at once with --silent); several go to the main queue.
+  Future<void> handleArgs(List<String> args) async {
+    final urls = <String>[];
+    String? dir, name;
+    var silent = false;
+    for (var i = 0; i < args.length; i++) {
+      final a = args[i].trim();
+      if (a == '--silent' || a == '/s') {
+        silent = true;
+      } else if (a == '--dir' && i + 1 < args.length) {
+        dir = args[++i];
+      } else if (a == '--name' && i + 1 < args.length) {
+        name = args[++i];
+      } else if (RegExp(r'^(https?|ftp)://', caseSensitive: false).hasMatch(a)) {
+        urls.add(a);
+      }
+    }
+    if (urls.isEmpty) return;
+    final s = container.read(settingsProvider);
+    if (urls.length == 1 && !silent) {
+      await showWindow();
+      _openNewDownload(urls.single);
+      return;
+    }
+    for (final u in urls) {
+      final file = Uri.tryParse(u)?.pathSegments.where((p) => p.isNotEmpty).lastOrNull ?? '';
+      final cat = await engine.classify(Uri.decodeComponent(file));
+      await engine.add(
+        AddArgs(
+          url: u,
+          dir: dir ?? s.folderFor(cat, categoryFolderNames[cat] ?? ''),
+          fileName: urls.length == 1 ? name : null,
+          connections: s.connections,
+          start: silent && urls.length == 1,
+          category: cat,
+          deferProbe: true,
+        ),
+      );
+    }
+    await container.read(downloadsProvider.notifier).reload();
+  }
+
+  /// A second `falcon.exe` start leaves its arguments here (see windows/runner/main.cpp).
+  void _watchInbox() {
+    final base = Platform.environment['LOCALAPPDATA'];
+    if (base == null) return;
+    final inbox = Directory('$base\\Falcon\\inbox');
+    inbox.createSync(recursive: true);
+    Future<void> drain() async {
+      for (final f in inbox.listSync().whereType<File>()) {
+        try {
+          final lines = await f.readAsLines();
+          await f.delete();
+          await handleArgs(lines);
+        } catch (_) {}
+      }
+    }
+
+    drain();
+    inbox.watch(events: FileSystemEvent.create | FileSystemEvent.modify).listen((_) => Future.delayed(const Duration(milliseconds: 150), drain));
+  }
+
+  Future<void> init({required bool startHidden, List<String> args = const []}) async {
+    await windowManager.ensureInitialized();
+    await windowManager.setPreventClose(true);
+    windowManager.addListener(this);
+
+    await trayManager.setIcon('assets/tray.ico');
+    await trayManager.setToolTip('Falcon');
+    trayManager.addListener(this);
+    await _buildTrayMenu();
+
+    await localNotifier.setup(appName: 'Falcon');
+    _eventsSub = engine.stopEvents().listen(_onStop);
+
+    launchAtStartup.setup(appName: 'Falcon', appPath: Platform.resolvedExecutable, args: const ['--minimized']);
+
+    container.listen<AppSettings>(settingsProvider, (old, next) => _applySettings(old, next), fireImmediately: true);
+    if (startHidden) {
+      _inTray = true;
+      container.read(downloadsProvider.notifier).pauseUpdates();
+    } else {
+      _startTaskbar();
+    }
+    _watchInbox();
+    await handleArgs(args);
+  }
+
+  Future<void> _applySettings(AppSettings? old, AppSettings s) async {
+    if (old == null || old.startWithWindows != s.startWithWindows) {
+      try {
+        s.startWithWindows ? await launchAtStartup.enable() : await launchAtStartup.disable();
+      } catch (_) {}
+    }
+    if (old == null || old.clipboardWatch != s.clipboardWatch) {
+      await _clipSub?.cancel();
+      _clipSub = null;
+      if (s.clipboardWatch) {
+        _clipSub = engine.clipboardLinks().listen(_onClipboardLink);
+      } else {
+        await engine.stopClipboard();
+      }
+    }
+    if (old == null || old.locale != s.locale || old.speedLimitOn != s.speedLimitOn) await _buildTrayMenu();
+  }
+
+  // ------------------------------------------------------------------ tray
+
+  Future<void> _buildTrayMenu() async {
+    final s = container.read(settingsProvider);
+    final l = this.l;
+    await trayManager.setContextMenu(
+      Menu(
+        items: [
+          MenuItem(key: 'show', label: l.trayShow),
+          MenuItem(key: 'new', label: l.newDownload),
+          MenuItem.separator(),
+          MenuItem(key: 'pause_all', label: l.trayPauseAll),
+          MenuItem(key: 'resume_all', label: l.trayResumeAll),
+          MenuItem.checkbox(key: 'limit', label: l.speedLimit, checked: s.speedLimitOn),
+          MenuItem.separator(),
+          MenuItem(key: 'quit', label: l.trayQuit),
+        ],
+      ),
+    );
+  }
+
+  @override
+  void onTrayIconMouseDown() => showWindow();
+
+  @override
+  void onTrayIconRightMouseDown() => trayManager.popUpContextMenu();
+
+  @override
+  void onTrayMenuItemClick(MenuItem item) async {
+    switch (item.key) {
+      case 'show':
+        await showWindow();
+      case 'new':
+        await showWindow();
+        _openNewDownload(null);
+      case 'pause_all':
+        for (final d in (await engine.list()).where((d) => d.isActive || d.state == 'queued')) {
+          await engine.pause(d.id);
+        }
+      case 'resume_all':
+        for (final d in (await engine.list()).where((d) => d.canResume && d.state != 'needs_new_address')) {
+          await engine.resume(d.id);
+        }
+      case 'limit':
+        await container.read(settingsProvider.notifier).update((s) => s.copyWith(speedLimitOn: !s.speedLimitOn));
+      case 'quit':
+        await quit();
+    }
+  }
+
+  // ---------------------------------------------------------------- window
+
+  /// Back from the tray: show the window and resume UI updates.
+  Future<void> showWindow() async {
+    await windowManager.show();
+    if (await windowManager.isMinimized()) await windowManager.restore();
+    await windowManager.focus();
+    _leaveTray();
+  }
+
+  void _leaveTray() {
+    if (!_inTray) return;
+    _inTray = false;
+    container.read(downloadsProvider.notifier).resumeUpdates();
+    _startTaskbar();
+  }
+
+  /// To the tray: the window is hidden and all UI updates stop.
+  Future<void> hideToTray() async {
+    _inTray = true;
+    await windowManager.hide();
+    container.read(downloadsProvider.notifier).pauseUpdates();
+    await _stopTaskbar();
+  }
+
+  Future<void> quit() async {
+    await _stopTaskbar();
+    await _clipSub?.cancel();
+    await _eventsSub?.cancel();
+    await engine.shutdown();
+    await trayManager.destroy();
+    await windowManager.setPreventClose(false);
+    await windowManager.destroy();
+  }
+
+  @override
+  void onWindowClose() async {
+    if (container.read(settingsProvider).minimizeToTray) {
+      await hideToTray();
+    } else {
+      await quit();
+    }
+  }
+
+  // A second Falcon start, or Windows itself, may show the window directly.
+  @override
+  void onWindowFocus() => _leaveTray();
+
+  @override
+  void onWindowMinimize() => _minimized = true;
+
+  @override
+  void onWindowRestore() {
+    _minimized = false;
+    _leaveTray();
+  }
+
+  // --------------------------------------------------------------- taskbar
+
+  /// Taskbar progress has its own light subscription, so it keeps moving while the window
+  /// is minimized (the list itself stops updating then). It stops in the tray.
+  void _startTaskbar() {
+    _taskbarSub ??= engine.progress().listen((batch) {
+      for (final d in batch) {
+        if (d.isActive && d.total != null) {
+          _active[d.id] = d;
+        } else {
+          _active.remove(d.id);
+        }
+      }
+      _updateTaskbar();
+    });
+  }
+
+  Future<void> _stopTaskbar() async {
+    await _taskbarSub?.cancel();
+    _taskbarSub = null;
+    _active.clear();
+    _lastPct = -1;
+    try {
+      await WindowsTaskbar.setProgressMode(TaskbarProgressMode.noProgress);
+    } catch (_) {}
+  }
+
+  void _updateTaskbar() {
+    var done = 0, total = 0;
+    for (final d in _active.values) {
+      done += d.downloaded;
+      total += d.total!;
+    }
+    final pct = total == 0 ? -1 : (done * 100 ~/ total);
+    if (pct == _lastPct) return;
+    _lastPct = pct;
+    if (pct < 0) {
+      WindowsTaskbar.setProgressMode(TaskbarProgressMode.noProgress);
+    } else {
+      WindowsTaskbar.setProgressMode(TaskbarProgressMode.normal);
+      WindowsTaskbar.setProgress(pct, 100);
+    }
+  }
+
+  // --------------------------------------------------------- notifications
+
+  void _onStop(StopInfo e) {
+    final s = container.read(settingsProvider);
+    final l = this.l;
+    if (e.state == 'completed' && s.playSound) SystemSound.play(SystemSoundType.alert);
+    if (e.state == 'completed' && s.notifyOnComplete) {
+      final n = LocalNotification(
+        title: l.notifyDone,
+        body: e.fileName,
+        actions: [
+          LocalNotificationAction(text: l.openFile),
+          LocalNotificationAction(text: l.openFolder),
+        ],
+      );
+      n.onClickAction = (i) => i == 0 ? Process.run('explorer.exe', [e.filePath]) : Process.run('explorer.exe', ['/select,', e.filePath]);
+      n.onClick = () => Process.run('explorer.exe', ['/select,', e.filePath]);
+      n.show();
+    } else if (e.state != 'paused' && e.state != 'completed' && e.state != 'queued' && s.notifyOnError) {
+      final n = LocalNotification(title: l.notifyFailed(e.fileName), body: e.error ?? '');
+      n.onClick = showWindow;
+      n.show();
+    }
+  }
+
+  // -------------------------------------------------------------- clipboard
+
+  Future<void> _onClipboardLink(String url) async {
+    if (_offered.contains(url)) return;
+    _offered.add(url);
+    final known = container.read(downloadsProvider).values.any((d) => d.url == url) || (await engine.list()).any((d) => d.url == url);
+    if (known) return;
+    final visible = !_inTray && !_minimized && await windowManager.isFocused();
+    if (visible) {
+      _openNewDownload(url);
+    } else {
+      final name = Uri.tryParse(url)?.pathSegments.where((p) => p.isNotEmpty).lastOrNull ?? url;
+      final n = LocalNotification(
+        title: l.notifyLinkCopied,
+        body: Uri.decodeComponent(name),
+        actions: [LocalNotificationAction(text: l.downloadEllipsis)],
+      );
+      Future<void> open() async {
+        await showWindow();
+        _openNewDownload(url);
+      }
+
+      n.onClick = open;
+      n.onClickAction = (_) => open();
+      n.show();
+    }
+  }
+
+  void _openNewDownload(String? url) {
+    final ctx = navigatorKey.currentContext;
+    if (ctx == null) return;
+    showDialog<void>(
+      context: ctx,
+      builder: (_) => NewDownloadDialog(initialUrl: url),
+    );
+  }
+}

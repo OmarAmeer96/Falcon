@@ -1,0 +1,170 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../engine/providers.dart';
+import 'actions.dart';
+import 'settings_page.dart';
+import 'theme.dart';
+import 'widgets.dart';
+
+/// Toolbar: buttons chosen in Settings (customizable), then the search box.
+class FalconToolbar extends ConsumerStatefulWidget {
+  const FalconToolbar({super.key, required this.searchFocus});
+  final FocusNode searchFocus;
+
+  @override
+  ConsumerState<FalconToolbar> createState() => _FalconToolbarState();
+}
+
+class _FalconToolbarState extends ConsumerState<FalconToolbar> {
+  final _search = TextEditingController();
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.fc;
+    final l = context.l;
+    final items = ref.watch(settingsProvider.select((s) => s.toolbar));
+    final sel = ref.watch(selectionProvider).ids;
+    final all = ref.watch(downloadsProvider);
+    final selected = [
+      for (final id in sel)
+        if (all[id] != null) all[id]!,
+    ];
+    final a = FalconActions(ref, context);
+    final view = ref.watch(viewProvider);
+    final queues = ref.watch(queuesProvider);
+    final queueId = view is QueueView ? view.id : 1;
+    final queueRunning = queues.any((q) => q.id == queueId && q.running);
+
+    Widget? button(String key) => switch (key) {
+      'resume' => _TbButton(
+        key: const Key('tb-resume'),
+        icon: Icons.play_arrow_outlined,
+        label: l.resume,
+        onTap: selected.any((d) => d.canResume) ? a.resume : null,
+      ),
+      'pause' => _TbButton(
+        key: const Key('tb-pause'),
+        icon: Icons.pause_outlined,
+        label: l.pause,
+        onTap: selected.any((d) => d.isActive || d.state == 'queued') ? a.pause : null,
+      ),
+      'stopAll' => _TbButton(
+        key: const Key('tb-stop-all'),
+        icon: Icons.stop_outlined,
+        label: l.stopAll,
+        onTap: all.values.any((d) => d.isActive) || queues.any((q) => q.running) ? a.stopAll : null,
+      ),
+      'delete' => _TbButton(
+        key: const Key('tb-delete'),
+        icon: Icons.delete_outline_rounded,
+        label: l.delete,
+        danger: true,
+        onTap: selected.isNotEmpty ? a.delete : null,
+      ),
+      'startQueue' =>
+        queueRunning
+            ? _TbButton(key: const Key('tb-stop-queue'), icon: Icons.stop_circle_outlined, label: l.stopQueue, onTap: () => a.setQueueRunning(false))
+            : _TbButton(key: const Key('tb-start-queue'), icon: Icons.format_list_bulleted_rounded, label: l.startQueue, onTap: () => a.setQueueRunning(true)),
+      'stopQueue' => _TbButton(icon: Icons.stop_circle_outlined, label: l.stopQueue, onTap: queueRunning ? () => a.setQueueRunning(false) : null),
+      'batch' => _TbButton(key: const Key('tb-batch'), icon: Icons.dynamic_feed_outlined, label: l.batch, onTap: a.batch),
+      'import' => _TbButton(icon: Icons.file_download_outlined, label: l.importList, onTap: a.importList),
+      'export' => _TbButton(icon: Icons.file_upload_outlined, label: l.exportList, onTap: a.exportList),
+      'openFolder' => _TbButton(icon: Icons.folder_open_outlined, label: l.openFolder, onTap: selected.length == 1 ? () => a.openFolder(selected.first) : null),
+      'settings' => _TbButton(key: const Key('tb-settings'), icon: Icons.tune_rounded, label: l.settings, onTap: () => showSettings(context)),
+      '|' => Container(width: 1, height: 20, margin: const EdgeInsets.symmetric(horizontal: 4), color: c.line),
+      _ => null,
+    };
+
+    return Container(
+      height: 52,
+      padding: const EdgeInsetsDirectional.only(start: 12, end: 12),
+      decoration: BoxDecoration(
+        color: c.bg,
+        border: Border(bottom: BorderSide(color: c.line)),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(children: [for (final k in items) ?button(k)]),
+            ),
+          ),
+          const SizedBox(width: 12),
+          SizedBox(
+            width: 220,
+            height: 32,
+            child: TextField(
+              key: const Key('search'),
+              controller: _search,
+              focusNode: widget.searchFocus,
+              style: ui(13, c.text),
+              onChanged: (v) => ref.read(searchProvider.notifier).set(v),
+              decoration: InputDecoration(
+                contentPadding: const EdgeInsets.symmetric(vertical: 6),
+                prefixIcon: Icon(Icons.search_rounded, size: 17, color: c.muted),
+                prefixIconConstraints: const BoxConstraints(minWidth: 36),
+                hintText: l.search,
+                hintStyle: ui(13, c.muted),
+                suffixIcon: Padding(
+                  padding: const EdgeInsets.all(6),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(4),
+                      border: Border.all(color: c.line),
+                    ),
+                    child: Text('Ctrl F', style: mono(10, c.muted)),
+                  ),
+                ),
+                suffixIconConstraints: const BoxConstraints(maxHeight: 32),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _TbButton extends StatelessWidget {
+  const _TbButton({super.key, required this.icon, required this.label, this.onTap, this.danger = false});
+  final IconData icon;
+  final String label;
+  final VoidCallback? onTap;
+  final bool danger;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.fc;
+    final enabled = onTap != null;
+    final iconColor = danger ? c.danger : c.text;
+    return Opacity(
+      opacity: enabled ? 1 : 0.4,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(6),
+        hoverColor: c.surface2,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 17, color: iconColor),
+              const SizedBox(width: 7),
+              Text(label, style: ui(13, c.text)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

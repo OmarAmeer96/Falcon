@@ -25,25 +25,27 @@ M1 done: HTTP/HTTPS/FTP, segmentation, resume, fallback, retries, expired links,
 
 ## M2 — App
 
+M2 built: everything below; the rows marked Partial say what differs. Tested by the Windows CI run of the v0.2.0-m2 pre-release, not by hand on a real PC.
+
 | Feature | Plan | Limits |
 |---|---|---|
 | Download list, search, sortable columns | Full | Virtualized, tested with 1,000 rows |
 | Live per-segment progress map | Full | |
-| "Download file info" and "Download complete" dialogs | Full | |
+| "Download file info" and "Download complete" dialogs | Partial | M2: the New download dialog shows the file info; "complete" is a Windows notification with Open / Open folder instead of a dialog |
 | Auto categories with their own folders | Full | Default set: Compressed, Documents, Music, Programs, Video, General |
 | Multiple queues, concurrency limits, drag to reorder | Full | |
 | Speed limiter (global and per download) | Full | |
 | MB-per-hour quota | Full | |
 | Batch URLs with wildcards (`file[01-50].zip`) | Full | |
-| Import / export (text list, and own JSON format) | Partial | Can't import IDM's own `.ef2` files unless you want that format read too |
+| Import / export (text list, own JSON format, `.ef2`) | Full | M2: `.ef2` import and export added; cookies are never exported |
 | Clipboard monitoring | Full | |
-| Drag and drop links onto the window / a drop target | Full | |
+| Drag and drop links onto the window / a drop target | Partial | M2: links, `.url` files and link lists dropped on the main window; no separate floating drop box |
 | System tray, taskbar progress, Windows notifications | Full | |
 | Start with Windows | Full | |
-| Command-line interface (add URL, folder, name, silent) | Full | Own switches, not IDM's |
+| Command-line interface (add URL, folder, name, silent) | Full | `falcon.exe <url> [--dir D] [--name N] [--silent]`; a running Falcon receives them |
 | Dark / light themes, customizable toolbar and columns | Full | Dark is the default |
 | English + Arabic with full RTL | Full | Other languages not planned |
-| Sounds on events | Full | |
+| Sounds on events | Partial | M2: one optional Windows sound when a download finishes |
 
 ## M3 — Browser
 

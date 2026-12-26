@@ -79,17 +79,73 @@ ThemeData falconTheme(Brightness b) {
     useMaterial3: true,
     colorScheme: ColorScheme.fromSeed(seedColor: c.accent, brightness: b, surface: c.surface, primary: c.accent),
     scaffoldBackgroundColor: c.bg,
-    fontFamily: 'Segoe UI',
+    fontFamily: 'Readex Pro',
+    fontFamilyFallback: const ['Segoe UI', 'Tahoma'],
     extensions: [c],
   );
   return base.copyWith(
     dividerColor: c.line,
+    splashFactory: NoSplash.splashFactory,
+    tooltipTheme: TooltipThemeData(
+      waitDuration: const Duration(milliseconds: 500),
+      decoration: BoxDecoration(
+        color: c.surface2,
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: c.line),
+      ),
+      textStyle: TextStyle(color: c.text, fontSize: 12),
+    ),
+    popupMenuTheme: PopupMenuThemeData(
+      color: c.surface2,
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(8),
+        side: BorderSide(color: c.line),
+      ),
+      textStyle: TextStyle(color: c.text, fontSize: 13),
+    ),
+    dialogTheme: DialogThemeData(
+      backgroundColor: c.surface,
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(color: c.line),
+      ),
+    ),
+    scrollbarTheme: ScrollbarThemeData(
+      thumbColor: WidgetStatePropertyAll(c.muted.withValues(alpha: 0.35)),
+      radius: const Radius.circular(4),
+      thickness: const WidgetStatePropertyAll(6),
+    ),
+    sliderTheme: SliderThemeData(
+      activeTrackColor: c.accent,
+      inactiveTrackColor: c.track,
+      thumbColor: c.accent,
+      overlayShape: SliderComponentShape.noOverlay,
+      trackHeight: 4,
+    ),
+    switchTheme: SwitchThemeData(
+      thumbColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? c.bg : c.muted),
+      trackColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? c.accent : c.track),
+      trackOutlineColor: const WidgetStatePropertyAll(Colors.transparent),
+    ),
+    checkboxTheme: CheckboxThemeData(
+      fillColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? c.accent : Colors.transparent),
+      side: BorderSide(color: c.muted),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
+    ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
       fillColor: c.surface2,
       isDense: true,
-      border: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide(color: c.line)),
-      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide(color: c.line)),
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(8),
+        borderSide: BorderSide(color: c.line),
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(8),
+        borderSide: BorderSide(color: c.line),
+      ),
     ),
   );
 }
@@ -97,3 +153,25 @@ ThemeData falconTheme(Brightness b) {
 extension FalconTheme on BuildContext {
   FalconColors get fc => Theme.of(this).extension<FalconColors>()!;
 }
+
+/// Readex Pro is a variable font: weight is set through its 'wght' axis as well.
+TextStyle ui(double size, Color color, {FontWeight weight = FontWeight.w400, double? height}) => TextStyle(
+  fontFamily: 'Readex Pro',
+  fontFamilyFallback: const ['Segoe UI', 'Tahoma'],
+  fontSize: size,
+  color: color,
+  fontWeight: weight,
+  fontVariations: [FontVariation('wght', weight.value.toDouble())],
+  height: height,
+);
+
+/// Numbers (sizes, speeds, times) in Geist Mono so columns don't jitter.
+TextStyle mono(double size, Color color, {FontWeight weight = FontWeight.w400}) => TextStyle(
+  fontFamily: 'Geist Mono',
+  fontFamilyFallback: const ['Cascadia Mono', 'Consolas'],
+  fontSize: size,
+  color: color,
+  fontWeight: weight,
+  fontVariations: [FontVariation('wght', weight.value.toDouble())],
+  fontFeatures: const [FontFeature.tabularFigures()],
+);
