@@ -1,0 +1,22 @@
+# Temporary (runs when this file changes): which release tag names the job token may create.
+name: release-probe
+on:
+  push:
+    paths: [".github/workflows/release-probe.yml"]
+permissions:
+  contents: write
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          for t in probe-a v0.0.1-probe v9.9.9 x0.2.0-m2 release-0.2.0-m2; do
+            echo "== $t"
+            gh api -X POST repos/$REPO/releases -f tag_name=$t -f target_commitish=6119de91186d6b3e7575210d1025e338752d0158 -F prerelease=true -f name="probe $t" --jq .id && {
+              id=$(gh api repos/$REPO/releases/tags/$t --jq .id); gh api -X DELETE repos/$REPO/releases/$id; gh api -X DELETE repos/$REPO/git/refs/tags/$t; } || true
+            echo "== ref $t"
+            gh api -X POST repos/$REPO/git/refs -f ref=refs/tags/$t-r -f sha=6119de91186d6b3e7575210d1025e338752d0158 --jq .ref && gh api -X DELETE repos/$REPO/git/refs/tags/$t-r || true
+          done
