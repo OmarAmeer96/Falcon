@@ -34,8 +34,11 @@ class BrowserBridge {
   }
 
   Future<void> stop() async {
-    await _sub?.cancel();
+    // don't wait for the cancel: a Rust stream ends on Rust's side, and its cancel can take until
+    // the next request arrives
+    final sub = _sub;
     _sub = null;
+    unawaited(sub?.cancel());
   }
 
   static String? _s(Map<String, dynamic> m, String k) {
