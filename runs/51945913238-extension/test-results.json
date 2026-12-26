@@ -1,0 +1,59 @@
+{
+  "passed": 8,
+  "failed": 4,
+  "results": [
+    {
+      "name": "extension loads with the fixed id",
+      "ok": true
+    },
+    {
+      "name": "the host reaches Falcon (ping and rules)",
+      "ok": true
+    },
+    {
+      "name": "a zip download goes to Falcon with the cookie and referrer, and the browser drops it",
+      "ok": false,
+      "error": "no download request reached Falcon"
+    },
+    {
+      "name": "a type that is not listed (pdf) stays in the browser",
+      "ok": true
+    },
+    {
+      "name": "Alt+click keeps the download in the browser",
+      "ok": true
+    },
+    {
+      "name": "\"Download all links\" sends the page links with the referrer",
+      "ok": true
+    },
+    {
+      "name": "the video button sends the page HLS stream",
+      "ok": false,
+      "error": "no media request"
+    },
+    {
+      "name": "the popup shows the connection",
+      "ok": true
+    },
+    {
+      "name": "a burst of 40 downloads: at most 20 go to Falcon in 10 s, the rest stay in the browser",
+      "ok": false,
+      "error": "sent 0"
+    },
+    {
+      "name": "the extension ignores downloads from the browser history",
+      "ok": true
+    },
+    {
+      "name": "with Falcon not there, a download is tried once and stays in the browser",
+      "ok": false,
+      "error": "[]"
+    },
+    {
+      "name": "after a browser restart, downloads in its history do not go to Falcon and their files stay",
+      "ok": true
+    }
+  ],
+  "requests": 4
+}
