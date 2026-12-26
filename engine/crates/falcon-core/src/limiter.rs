@@ -51,3 +51,112 @@ impl RateLimiter {
         }
     }
 }
+
+/// "No more than N bytes per hour" quota shared by all downloads (0 = none).
+/// When the hour's allowance is used up, connections wait until the next hour starts.
+pub struct Quota {
+    per_hour: AtomicU64,
+    state: Mutex<(Instant, u64)>, // (window start, bytes used in window)
+    window: Duration,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+pub struct QuotaStatus {
+    pub limit: u64,
+    pub used: u64,
+    pub resets_in_secs: u64,
+}
+
+impl Default for Quota {
+    fn default() -> Self {
+        Self::new(0)
+    }
+}
+
+impl Quota {
+    pub fn new(bytes_per_hour: u64) -> Self {
+        Self::with_window(bytes_per_hour, Duration::from_secs(3600))
+    }
+
+    /// For tests: a shorter window than an hour.
+    pub fn with_window(limit: u64, window: Duration) -> Self {
+        Quota { per_hour: AtomicU64::new(limit), state: Mutex::new((Instant::now(), 0)), window }
+    }
+
+    pub fn set_limit(&self, bytes_per_hour: u64) {
+        self.per_hour.store(bytes_per_hour, Ordering::Relaxed);
+    }
+
+    pub fn status(&self) -> QuotaStatus {
+        let mut st = self.state.lock().unwrap();
+        self.roll(&mut st);
+        QuotaStatus {
+            limit: self.per_hour.load(Ordering::Relaxed),
+            used: st.1,
+            resets_in_secs: self.window.saturating_sub(st.0.elapsed()).as_secs(),
+        }
+    }
+
+    fn roll(&self, st: &mut (Instant, u64)) {
+        if st.0.elapsed() >= self.window {
+            *st = (Instant::now(), 0);
+        }
+    }
+
+    /// True while the allowance is used up.
+    pub fn exhausted(&self) -> bool {
+        let limit = self.per_hour.load(Ordering::Relaxed);
+        if limit == 0 {
+            return false;
+        }
+        let mut st = self.state.lock().unwrap();
+        self.roll(&mut st);
+        st.1 >= limit
+    }
+
+    /// Counts `n` bytes, waiting first while the allowance is used up.
+    /// (Bytes already received are always counted, so a window can go slightly over.)
+    pub async fn acquire(&self, n: usize) {
+        loop {
+            let limit = self.per_hour.load(Ordering::Relaxed);
+            let wait = {
+                let mut st = self.state.lock().unwrap();
+                self.roll(&mut st);
+                if limit == 0 || st.1 < limit {
+                    st.1 += n as u64;
+                    return;
+                }
+                self.window.saturating_sub(st.0.elapsed())
+            };
+            tokio::time::sleep(wait.clamp(Duration::from_millis(10), Duration::from_millis(500))).await;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn quota_blocks_until_next_window() {
+        let q = Quota::with_window(1000, Duration::from_millis(300));
+        q.acquire(600).await;
+        q.acquire(600).await; // still under the limit when asked
+        assert!(q.exhausted());
+        let t = Instant::now();
+        q.acquire(10).await;
+        assert!(t.elapsed() >= Duration::from_millis(150), "should wait for the next window");
+        assert_eq!(q.status().used, 10);
+    }
+
+    #[tokio::test]
+    async fn rate_limiter_paces() {
+        let r = RateLimiter::new(200_000);
+        let t = Instant::now();
+        for _ in 0..10 {
+            r.acquire(50_000).await;
+        }
+        // 500 KB at 200 KB/s, first second's burst allowed
+        assert!(t.elapsed() >= Duration::from_millis(1200), "{:?}", t.elapsed());
+    }
+}

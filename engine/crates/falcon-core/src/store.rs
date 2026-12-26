@@ -98,6 +98,25 @@ pub struct DownloadRecord {
     pub downloaded: u64,
     pub created_at: i64,
     pub completed_at: Option<i64>,
+    /// Category key (video, music, documents, compressed, programs, general).
+    pub category: String,
+    /// Queue this download belongs to (1 = main queue).
+    pub queue_id: i64,
+    /// Order inside its queue (lower runs first).
+    pub queue_pos: i64,
+    /// Per-download speed limit in bytes/s (0 = none).
+    pub speed_limit: u64,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct QueueRecord {
+    pub id: i64,
+    pub name: String,
+    /// Downloads this queue runs at the same time (0 = no limit).
+    pub max_active: u32,
+    /// Whether the queue is processing its waiting downloads.
+    pub running: bool,
+    pub position: i64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -162,6 +181,7 @@ impl Store {
             INSERT OR IGNORE INTO meta(key, value) VALUES ('schema_version', '1');
             "#,
         )?;
+        migrate(&conn)?;
         conn.pragma_update(None, "foreign_keys", "ON")?;
         Ok(Store { conn: Arc::new(Mutex::new(conn)) })
     }
@@ -170,8 +190,10 @@ impl Store {
         let c = self.conn.lock().unwrap();
         c.execute(
             "INSERT INTO downloads (url, final_url, file_path, total, resumable, etag, last_modified, state, max_connections,
-              checksum_algo, checksum_expected, error, headers_json, downloaded, created_at, completed_at)
-             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16)",
+              checksum_algo, checksum_expected, error, headers_json, downloaded, created_at, completed_at,
+              category, queue_id, queue_pos, speed_limit)
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,
+               COALESCE(NULLIF(?19, 0), (SELECT COALESCE(MAX(queue_pos), 0) + 1 FROM downloads WHERE queue_id=?18)), ?20)",
             params![
                 r.url,
                 r.final_url,
@@ -189,6 +211,10 @@ impl Store {
                 r.downloaded as i64,
                 r.created_at,
                 r.completed_at,
+                r.category,
+                r.queue_id,
+                r.queue_pos,
+                r.speed_limit as i64,
             ],
         )?;
         Ok(c.last_insert_rowid())
@@ -265,6 +291,100 @@ impl Store {
         Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
     }
 
+    pub fn set_category(&self, id: i64, category: &str) -> Result<()> {
+        self.conn.lock().unwrap().execute("UPDATE downloads SET category=?2 WHERE id=?1", params![id, category])?;
+        Ok(())
+    }
+
+    pub fn set_speed_limit(&self, id: i64, bytes_per_sec: u64) -> Result<()> {
+        self.conn.lock().unwrap().execute("UPDATE downloads SET speed_limit=?2 WHERE id=?1", params![id, bytes_per_sec as i64])?;
+        Ok(())
+    }
+
+    /// Moves a download to a queue, at the end unless `pos` is given.
+    pub fn set_queue(&self, id: i64, queue_id: i64) -> Result<()> {
+        self.conn.lock().unwrap().execute(
+            "UPDATE downloads SET queue_id=?2, queue_pos=(SELECT COALESCE(MAX(queue_pos), 0) + 1 FROM downloads WHERE queue_id=?2) WHERE id=?1",
+            params![id, queue_id],
+        )?;
+        Ok(())
+    }
+
+    /// Rewrites the order of a queue: `ids` first, in that order, then any others as they were.
+    pub fn reorder_queue(&self, queue_id: i64, ids: &[i64]) -> Result<()> {
+        let mut c = self.conn.lock().unwrap();
+        let tx = c.transaction()?;
+        let rest: Vec<i64> = {
+            let mut st = tx.prepare("SELECT id FROM downloads WHERE queue_id=?1 ORDER BY queue_pos, id")?;
+            let rows = st.query_map(params![queue_id], |r| r.get::<_, i64>(0))?;
+            rows.collect::<std::result::Result<Vec<_>, _>>()?.into_iter().filter(|i| !ids.contains(i)).collect()
+        };
+        {
+            let mut up = tx.prepare("UPDATE downloads SET queue_pos=?2 WHERE id=?1 AND queue_id=?3")?;
+            for (pos, id) in ids.iter().chain(rest.iter()).enumerate() {
+                up.execute(params![id, pos as i64 + 1, queue_id])?;
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn queues(&self) -> Result<Vec<QueueRecord>> {
+        let c = self.conn.lock().unwrap();
+        let mut st = c.prepare("SELECT id, name, max_active, running, position FROM queues ORDER BY position, id")?;
+        let rows = st.query_map([], |r| {
+            Ok(QueueRecord { id: r.get(0)?, name: r.get(1)?, max_active: r.get::<_, i64>(2)? as u32, running: r.get::<_, i64>(3)? != 0, position: r.get(4)? })
+        })?;
+        Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
+    }
+
+    pub fn add_queue(&self, name: &str, max_active: u32) -> Result<i64> {
+        let c = self.conn.lock().unwrap();
+        c.execute(
+            "INSERT INTO queues (name, max_active, running, position) VALUES (?1, ?2, 0, (SELECT COALESCE(MAX(position), 0) + 1 FROM queues))",
+            params![name, max_active as i64],
+        )?;
+        Ok(c.last_insert_rowid())
+    }
+
+    pub fn update_queue(&self, q: &QueueRecord) -> Result<()> {
+        self.conn.lock().unwrap().execute(
+            "UPDATE queues SET name=?2, max_active=?3, running=?4 WHERE id=?1",
+            params![q.id, q.name, q.max_active as i64, q.running as i64],
+        )?;
+        Ok(())
+    }
+
+    /// Deletes a queue; its downloads move to the main queue. The main queue can't be deleted.
+    pub fn delete_queue(&self, id: i64) -> Result<()> {
+        if id == 1 {
+            return Ok(());
+        }
+        let mut c = self.conn.lock().unwrap();
+        let tx = c.transaction()?;
+        tx.execute(
+            "UPDATE downloads SET queue_id=1, queue_pos=queue_pos + (SELECT COALESCE(MAX(queue_pos), 0) FROM downloads WHERE queue_id=1) WHERE queue_id=?1",
+            params![id],
+        )?;
+        tx.execute("DELETE FROM queues WHERE id=?1", params![id])?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// A free-form setting kept with the downloads (the app stores its settings JSON here).
+    pub fn get_meta(&self, key: &str) -> Result<Option<String>> {
+        let c = self.conn.lock().unwrap();
+        Ok(c.query_row("SELECT value FROM meta WHERE key=?1", params![key], |r| r.get(0)).optional()?)
+    }
+
+    pub fn set_meta(&self, key: &str, value: &str) -> Result<()> {
+        self.conn.lock().unwrap().execute(
+            "INSERT INTO meta(key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+            params![key, value],
+        )?;
+        Ok(())
+    }
+
     pub fn delete(&self, id: i64) -> Result<()> {
         let c = self.conn.lock().unwrap();
         c.execute("DELETE FROM segments WHERE download_id=?1", params![id])?;
@@ -274,7 +394,37 @@ impl Store {
 }
 
 const SELECT: &str = "SELECT id, url, final_url, file_path, total, resumable, etag, last_modified, state, max_connections,
-    checksum_algo, checksum_expected, error, headers_json, downloaded, created_at, completed_at FROM downloads";
+    checksum_algo, checksum_expected, error, headers_json, downloaded, created_at, completed_at,
+    category, queue_id, queue_pos, speed_limit FROM downloads";
+
+/// Schema upgrades. Version 2 (M2) adds categories, queues and per-download limits.
+fn migrate(conn: &Connection) -> rusqlite::Result<()> {
+    let v: i64 = conn.query_row("SELECT value FROM meta WHERE key='schema_version'", [], |r| r.get::<_, String>(0)).map(|s| s.parse().unwrap_or(1))?;
+    if v < 2 {
+        conn.execute_batch(
+            r#"
+            BEGIN;
+            ALTER TABLE downloads ADD COLUMN category TEXT NOT NULL DEFAULT 'general';
+            ALTER TABLE downloads ADD COLUMN queue_id INTEGER NOT NULL DEFAULT 1;
+            ALTER TABLE downloads ADD COLUMN queue_pos INTEGER NOT NULL DEFAULT 0;
+            ALTER TABLE downloads ADD COLUMN speed_limit INTEGER NOT NULL DEFAULT 0;
+            UPDATE downloads SET queue_pos = id;
+            CREATE TABLE IF NOT EXISTS queues (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL,
+                max_active INTEGER NOT NULL DEFAULT 3,
+                running INTEGER NOT NULL DEFAULT 1,
+                position INTEGER NOT NULL DEFAULT 0
+            );
+            INSERT OR IGNORE INTO queues (id, name, max_active, running, position) VALUES (1, 'Main queue', 3, 1, 0);
+            CREATE INDEX IF NOT EXISTS downloads_queue ON downloads(queue_id, queue_pos);
+            UPDATE meta SET value='2' WHERE key='schema_version';
+            COMMIT;
+            "#,
+        )?;
+    }
+    Ok(())
+}
 
 fn row_to_record(r: &rusqlite::Row) -> rusqlite::Result<DownloadRecord> {
     let algo: Option<String> = r.get(10)?;
@@ -300,5 +450,9 @@ fn row_to_record(r: &rusqlite::Row) -> rusqlite::Result<DownloadRecord> {
         downloaded: r.get::<_, i64>(14)? as u64,
         created_at: r.get(15)?,
         completed_at: r.get(16)?,
+        category: r.get(17)?,
+        queue_id: r.get(18)?,
+        queue_pos: r.get(19)?,
+        speed_limit: r.get::<_, i64>(20)? as u64,
     })
 }

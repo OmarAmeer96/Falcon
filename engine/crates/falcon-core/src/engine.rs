@@ -3,16 +3,17 @@
 use crate::checksum;
 use crate::error::{Error, Result};
 use crate::filename;
-use crate::limiter::RateLimiter;
+use crate::categories;
+use crate::limiter::{Quota, QuotaStatus, RateLimiter};
 use crate::platform;
 use crate::source::{build_client, header_map, HttpSource, RemoteInfo, Source, Validator};
-use crate::store::{now_secs, DownloadRecord, HashAlgo, SegRecord, State, Store};
+use crate::store::{now_secs, DownloadRecord, HashAlgo, QueueRecord, SegRecord, State, Store};
 use futures_util::StreamExt;
 use serde::Serialize;
 use std::collections::HashMap;
 use std::fs::{File, OpenOptions};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::sync::{broadcast, watch};
@@ -44,6 +45,10 @@ pub struct EngineConfig {
     pub user_agent: String,
     /// Global speed limit in bytes/s (0 = none).
     pub speed_limit: u64,
+    /// Bytes allowed per hour across all downloads (0 = no quota).
+    pub hourly_quota: u64,
+    /// Most downloads running at once across all queues (0 = only the queues' own limits).
+    pub max_active_total: u32,
 }
 
 impl Default for EngineConfig {
@@ -63,6 +68,8 @@ impl Default for EngineConfig {
             retry_max: Duration::from_secs(30),
             user_agent: format!("Falcon/{}", env!("CARGO_PKG_VERSION")),
             speed_limit: 0,
+            hourly_quota: 0,
+            max_active_total: 0,
         }
     }
 }
@@ -75,8 +82,15 @@ pub struct AddRequest {
     pub connections: Option<u32>,
     pub checksum: Option<(HashAlgo, String)>,
     pub headers: Vec<(String, String)>,
-    /// Start right away (otherwise it stays queued).
+    /// Start right away. Otherwise it waits in its queue, which starts it when a slot is free
+    /// (if the queue is running).
     pub start: bool,
+    /// Category key; picked from the file type when `None`.
+    pub category: Option<String>,
+    /// Queue to wait in (default: the main queue, id 1).
+    pub queue_id: Option<i64>,
+    /// Per-download speed limit in bytes/s (0 = none).
+    pub speed_limit: u64,
 }
 
 #[derive(Clone, Debug, Serialize, PartialEq)]
@@ -90,7 +104,11 @@ pub struct Progress {
     pub eta_secs: Option<u64>,
     pub connections: u32,
     pub segments: Vec<SegRecord>,
+    /// Live speed of each connection's segment, in the same order as `segments` (0 when idle).
+    pub segment_speeds: Vec<u64>,
     pub error: Option<String>,
+    /// True while waiting because the hourly quota is used up.
+    pub waiting_for_quota: bool,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -104,6 +122,9 @@ struct Seg {
     end: u64,
     pos: u64,
     active: bool,
+    /// For per-connection speed: position at the last speed sample.
+    sample_pos: u64,
+    speed: u64,
 }
 
 impl Seg {
@@ -130,6 +151,9 @@ struct Job {
     file_path: Mutex<String>,
     finished: watch::Sender<Option<State>>,
     dirty: AtomicBool,
+    queue_id: AtomicI64,
+    limiter: Arc<RateLimiter>,
+    quota_wait: AtomicBool,
 }
 
 impl Job {
@@ -137,7 +161,7 @@ impl Job {
         let (tx, _) = watch::channel(None);
         Job {
             id: rec.id,
-            segs: Mutex::new(segs.into_iter().map(|s| Seg { start: s.start, end: s.end, pos: s.pos, active: false }).collect()),
+            segs: Mutex::new(segs.into_iter().map(|s| Seg { start: s.start, end: s.end, pos: s.pos, active: false, sample_pos: s.pos, speed: 0 }).collect()),
             downloaded: AtomicU64::new(rec.downloaded),
             total: Mutex::new(rec.total),
             state: Mutex::new(rec.state),
@@ -149,6 +173,9 @@ impl Job {
             file_path: Mutex::new(rec.file_path.clone()),
             finished: tx,
             dirty: AtomicBool::new(true),
+            queue_id: AtomicI64::new(rec.queue_id),
+            limiter: Arc::new(RateLimiter::new(rec.speed_limit)),
+            quota_wait: AtomicBool::new(false),
         }
     }
 
@@ -167,6 +194,7 @@ impl Job {
         let downloaded = self.downloaded.load(Ordering::Relaxed);
         let speed = self.speed.load(Ordering::Relaxed);
         let state = *self.state.lock().unwrap();
+        let segs: Vec<Seg> = self.segs.lock().unwrap().iter().filter(|s| s.end != UNKNOWN_END).copied().collect();
         Progress {
             id: self.id,
             state,
@@ -179,8 +207,10 @@ impl Job {
                 _ => None,
             },
             connections: self.connections.load(Ordering::Relaxed) as u32,
-            segments: self.snapshot().into_iter().filter(|s| s.end != UNKNOWN_END).collect(),
+            segments: segs.iter().map(|s| SegRecord { start: s.start, end: s.end, pos: s.pos }).collect(),
+            segment_speeds: segs.iter().map(|s| if s.active && state == State::Downloading { s.speed } else { 0 }).collect(),
             error: self.error.lock().unwrap().clone(),
+            waiting_for_quota: state == State::Downloading && self.quota_wait.load(Ordering::Relaxed),
         }
     }
 }
@@ -193,6 +223,9 @@ struct Inner {
     jobs: Mutex<HashMap<i64, Arc<Job>>>,
     progress_tx: broadcast::Sender<ProgressBatch>,
     shutdown: CancellationToken,
+    quota: Arc<Quota>,
+    max_active_total: AtomicU32,
+    pump_lock: tokio::sync::Mutex<()>,
 }
 
 #[derive(Clone)]
@@ -212,6 +245,9 @@ impl Engine {
         let (progress_tx, _) = broadcast::channel(64);
         let inner = Arc::new(Inner {
             limiter: Arc::new(RateLimiter::new(cfg.speed_limit)),
+            quota: Arc::new(Quota::new(cfg.hourly_quota)),
+            max_active_total: AtomicU32::new(cfg.max_active_total),
+            pump_lock: tokio::sync::Mutex::new(()),
             cfg,
             store,
             client,
@@ -229,6 +265,7 @@ impl Engine {
         }
         let e = Engine { inner };
         e.spawn_reporter();
+        e.pump();
         Ok(e)
     }
 
@@ -243,6 +280,135 @@ impl Engine {
 
     pub fn set_speed_limit(&self, bytes_per_sec: u64) {
         self.inner.limiter.set_rate(bytes_per_sec);
+    }
+
+    pub fn speed_limit(&self) -> u64 {
+        self.inner.limiter.rate()
+    }
+
+    /// Sets one download's own speed limit (0 = none). Applies right away.
+    pub fn set_download_speed_limit(&self, id: i64, bytes_per_sec: u64) -> Result<()> {
+        if let Some(j) = self.job(id) {
+            j.limiter.set_rate(bytes_per_sec);
+        }
+        self.inner.store.set_speed_limit(id, bytes_per_sec)
+    }
+
+    /// Sets the "bytes per hour" quota across all downloads (0 = none).
+    pub fn set_hourly_quota(&self, bytes_per_hour: u64) {
+        self.inner.quota.set_limit(bytes_per_hour);
+    }
+
+    pub fn quota_status(&self) -> QuotaStatus {
+        self.inner.quota.status()
+    }
+
+    /// Most downloads running at once, across all queues (0 = only queue limits).
+    pub fn set_max_active_total(&self, n: u32) {
+        self.inner.max_active_total.store(n, Ordering::Relaxed);
+        self.pump();
+    }
+
+    /// All stored downloads with their details (name, address, category, queue...).
+    pub fn records(&self) -> Result<Vec<DownloadRecord>> {
+        self.inner.store.all()
+    }
+
+    pub fn record(&self, id: i64) -> Result<Option<DownloadRecord>> {
+        self.inner.store.get(id)
+    }
+
+    pub fn set_category(&self, id: i64, category: &str) -> Result<()> {
+        self.inner.store.set_category(id, categories::by_key(category).key)
+    }
+
+    // ------------------------------------------------------------- queues
+
+    pub fn queues(&self) -> Result<Vec<QueueRecord>> {
+        self.inner.store.queues()
+    }
+
+    pub fn add_queue(&self, name: &str, max_active: u32) -> Result<i64> {
+        self.inner.store.add_queue(name, max_active)
+    }
+
+    /// Renames a queue, changes its limit, or starts/stops it.
+    pub fn update_queue(&self, q: &QueueRecord) -> Result<()> {
+        self.inner.store.update_queue(q)?;
+        self.pump();
+        Ok(())
+    }
+
+    /// Deletes a queue; its downloads move to the main queue.
+    pub fn delete_queue(&self, id: i64) -> Result<()> {
+        self.inner.store.delete_queue(id)?;
+        for j in self.inner.jobs.lock().unwrap().values() {
+            if j.queue_id.load(Ordering::Relaxed) == id {
+                j.queue_id.store(1, Ordering::Relaxed);
+            }
+        }
+        self.pump();
+        Ok(())
+    }
+
+    /// Moves a download to another queue (at its end).
+    pub fn set_queue(&self, id: i64, queue_id: i64) -> Result<()> {
+        self.inner.store.set_queue(id, queue_id)?;
+        if let Some(j) = self.job(id) {
+            j.queue_id.store(queue_id, Ordering::Relaxed);
+        }
+        self.pump();
+        Ok(())
+    }
+
+    /// Sets the order of a queue (drag and drop): `ids` first, in that order.
+    pub fn reorder_queue(&self, queue_id: i64, ids: &[i64]) -> Result<()> {
+        self.inner.store.reorder_queue(queue_id, ids)?;
+        self.pump();
+        Ok(())
+    }
+
+    /// Puts a stopped download back in its queue to wait for a free slot.
+    pub fn enqueue(&self, id: i64) -> Result<()> {
+        let job = self.job(id).ok_or_else(|| Error::Invalid("no such download".into()))?;
+        if job.running.load(Ordering::SeqCst) || job.state.lock().unwrap().is_finished() {
+            return Ok(());
+        }
+        job.set_state(State::Queued, None);
+        self.inner.store.set_state(id, State::Queued, None)?;
+        self.pump();
+        Ok(())
+    }
+
+    /// Starts waiting downloads while their queues (and the overall limit) have free slots.
+    pub fn pump(&self) {
+        let eng = self.clone();
+        tokio::spawn(async move {
+            let _g = eng.inner.pump_lock.lock().await;
+            if eng.inner.shutdown.is_cancelled() {
+                return;
+            }
+            let Ok(queues) = eng.inner.store.queues() else { return };
+            let Ok(records) = eng.inner.store.all() else { return };
+            let jobs: Vec<Arc<Job>> = eng.inner.jobs.lock().unwrap().values().cloned().collect();
+            let running_in = |qid: i64| jobs.iter().filter(|j| j.running.load(Ordering::SeqCst) && j.queue_id.load(Ordering::Relaxed) == qid).count() as u32;
+            let mut total_running = jobs.iter().filter(|j| j.running.load(Ordering::SeqCst)).count() as u32;
+            let total_max = eng.inner.max_active_total.load(Ordering::Relaxed);
+            let mut waiting: Vec<&DownloadRecord> = records.iter().filter(|r| r.state == State::Queued).collect();
+            waiting.sort_by_key(|r| (r.queue_pos, r.id));
+            for q in queues.iter().filter(|q| q.running) {
+                let mut running = running_in(q.id);
+                for r in waiting.iter().filter(|r| r.queue_id == q.id) {
+                    if (q.max_active > 0 && running >= q.max_active) || (total_max > 0 && total_running >= total_max) {
+                        break;
+                    }
+                    if eng.start(r.id).is_ok() {
+                        running += 1;
+                        total_running += 1;
+                    }
+                }
+            }
+        });
     }
 
     pub fn list(&self) -> Vec<Progress> {
@@ -280,6 +446,10 @@ impl Engine {
         let name = req.filename.as_deref().map(filename::sanitize).unwrap_or(info.filename.clone());
         let path = filename::unique_path(&req.dir, &name);
         let conns = req.connections.unwrap_or(self.inner.cfg.default_connections).clamp(1, 32);
+        let category = match &req.category {
+            Some(c) => categories::by_key(c).key.to_string(),
+            None => categories::classify(&name, info.content_type.as_deref(), &[]).to_string(),
+        };
         let mut rec = DownloadRecord {
             id: 0,
             url: req.url.clone(),
@@ -297,12 +467,18 @@ impl Engine {
             downloaded: 0,
             created_at: now_secs(),
             completed_at: None,
+            category,
+            queue_id: req.queue_id.unwrap_or(1),
+            queue_pos: 0,
+            speed_limit: req.speed_limit,
         };
         rec.id = self.inner.store.insert(&rec)?;
         let job = Arc::new(Job::new(&rec, vec![]));
         self.inner.jobs.lock().unwrap().insert(rec.id, job);
         if req.start {
             self.start(rec.id)?;
+        } else {
+            self.pump();
         }
         Ok(rec.id)
     }
@@ -326,6 +502,7 @@ impl Engine {
         let eng = self.clone();
         tokio::spawn(async move {
             let res = eng.run(job.clone(), token.clone()).await;
+            let eng = eng; // keep for the pump below
             let (state, err) = match res {
                 Ok(s) => (s, None),
                 Err(Error::Cancelled) => (State::Paused, None),
@@ -339,8 +516,10 @@ impl Engine {
             job.connections.store(0, Ordering::Relaxed);
             job.set_state(state, err.clone());
             let _ = inner.store.set_state(job.id, state, err.as_deref());
+            job.quota_wait.store(false, Ordering::Relaxed);
             job.running.store(false, Ordering::SeqCst);
             job.finished.send_replace(Some(state));
+            eng.pump();
         });
         Ok(())
     }
@@ -508,7 +687,7 @@ impl Engine {
 
         {
             let mut js = job.segs.lock().unwrap();
-            *js = segs.iter().map(|s| Seg { start: s.start, end: s.end, pos: s.pos, active: false }).collect();
+            *js = segs.iter().map(|s| Seg { start: s.start, end: s.end, pos: s.pos, active: false, sample_pos: s.pos, speed: 0 }).collect();
         }
         job.downloaded.store(segs.iter().map(|s| s.pos - s.start).sum(), Ordering::Relaxed);
         *job.total.lock().unwrap() = rec.total;
@@ -516,12 +695,14 @@ impl Engine {
 
         let validator = Arc::new(Validator { etag: rec.etag.clone(), last_modified: rec.last_modified.clone(), total: rec.total });
         let max_conns = if resumable { rec.max_connections.max(1) } else { 1 };
-        let mut target = if cfg.adaptive { max_conns.min(2) } else { max_conns };
+        // Adaptive mode starts with a few connections and grows while that raises the speed.
+        let mut target = if cfg.adaptive { max_conns.min(4) } else { max_conns };
         let ctx = Arc::new(WorkerCtx {
             src,
             file: file.clone(),
             job: job.clone(),
             limiter: inner.limiter.clone(),
+            quota: inner.quota.clone(),
             validator,
             cancel: cancel.clone(),
             want_range: resumable,
@@ -602,16 +783,29 @@ impl Engine {
                     samples.retain(|(t, _)| now.duration_since(*t) <= Duration::from_secs(3));
                     let speed = window_speed(&samples, Duration::from_secs(2));
                     job.speed.store(speed as u64, Ordering::Relaxed);
+                    {
+                        // per-connection speed, smoothed (each tick is 250 ms)
+                        let mut segs = job.segs.lock().unwrap();
+                        for sg in segs.iter_mut() {
+                            let inst = sg.pos.saturating_sub(sg.sample_pos) * 4;
+                            sg.speed = if sg.active { (sg.speed * 3 + inst) / 4 } else { 0 };
+                            sg.sample_pos = sg.pos;
+                        }
+                    }
                     job.dirty.store(true, Ordering::Relaxed);
 
                     // Adaptive connections: double while doubling keeps paying off.
-                    if !saturated && active >= target && now.duration_since(level_started) >= Duration::from_millis(800) {
-                        let level_speed = window_speed(&samples, Duration::from_millis(500));
+                    // A level lasts 0.45 s; its speed is measured over the last 0.3 s, after new
+                    // connections have warmed up. When doubling nearly doubled the speed (servers that
+                    // cap each connection), the next step quadruples.
+                    if !saturated && active >= target && now.duration_since(level_started) >= Duration::from_millis(450) {
+                        let level_speed = window_speed(&samples, Duration::from_millis(300));
                         if target >= max_conns {
                             saturated = true;
                         } else if prev_level_speed <= 0.0 || level_speed >= prev_level_speed * 1.10 {
+                            let factor = if prev_level_speed > 0.0 && level_speed >= prev_level_speed * 1.6 { 4 } else { 2 };
                             prev_level_speed = level_speed;
-                            target = (target * 2).min(max_conns);
+                            target = (target * factor).min(max_conns);
                             level_started = now;
                         } else {
                             saturated = true;
@@ -695,7 +889,7 @@ impl Engine {
         let mid = mid - (mid % (64 * 1024)).min(mid - s.pos - 1); // align to 64 KiB when possible
         let old_end = s.end;
         segs[i].end = mid;
-        segs.push(Seg { start: mid, end: old_end, pos: mid, active: true });
+        segs.push(Seg { start: mid, end: old_end, pos: mid, active: true, sample_pos: mid, speed: 0 });
         Some(segs.len() - 1)
     }
 }
@@ -727,6 +921,7 @@ struct WorkerCtx {
     file: Arc<File>,
     job: Arc<Job>,
     limiter: Arc<RateLimiter>,
+    quota: Arc<Quota>,
     validator: Arc<Validator>,
     cancel: CancellationToken,
     want_range: bool,
@@ -822,7 +1017,22 @@ async fn worker(ctx: Arc<WorkerCtx>, idx: usize) -> Result<()> {
                                     got_data = true;
                                     attempt = 0;
                                 }
-                                ctx.limiter.acquire(chunk.len()).await;
+                                if ctx.quota.exhausted() {
+                                    ctx.job.quota_wait.store(true, Ordering::Relaxed);
+                                }
+                                let paced = async {
+                                    ctx.quota.acquire(chunk.len()).await;
+                                    ctx.job.limiter.acquire(chunk.len()).await;
+                                    ctx.limiter.acquire(chunk.len()).await;
+                                };
+                                tokio::select! {
+                                    _ = ctx.cancel.cancelled() => {
+                                        commit(&ctx, idx, &mut buf)?;
+                                        return Err(Error::Cancelled);
+                                    }
+                                    _ = paced => {}
+                                }
+                                ctx.job.quota_wait.store(false, Ordering::Relaxed);
                                 buf.extend_from_slice(&chunk);
                                 if buf.len() >= ctx.write_buffer && commit(&ctx, idx, &mut buf)? {
                                     break Ok(true);
