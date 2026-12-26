@@ -34,12 +34,17 @@ Future<AppSettings> loadSettings(EngineApi engine) async {
   return s;
 }
 
-Future<void> main() async {
+Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
   final engine = await startEngine();
   final settings = await loadSettings(engine);
-  runApp(ProviderScope(overrides: [engineProvider.overrideWithValue(engine), initialSettingsProvider.overrideWithValue(settings)], child: const FalconApp()));
+  final container = ProviderContainer(overrides: [engineProvider.overrideWithValue(engine), initialSettingsProvider.overrideWithValue(settings)]);
+  runApp(UncontrolledProviderScope(container: container, child: const FalconApp()));
   _markFirstFrame();
+  if (Desktop.supported) {
+    // tray, notifications, taskbar progress, clipboard watcher, command line
+    await Desktop(container, engine).init(startHidden: args.contains('--minimized'), args: args);
+  }
 }
 
 /// For the cold-start benchmark: when FALCON_BENCH_DIR is set, write a marker after the first frame.

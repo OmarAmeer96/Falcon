@@ -8,6 +8,14 @@ if (typeof shouldTakeOver === 'undefined' && typeof importScripts === 'function'
 
 const api = globalThis.browser ?? globalThis.chrome;
 
+// a short record of recent decisions (read by the tests; never sent anywhere)
+const falconDebug = [];
+function note(...a) {
+  falconDebug.push(a.map((x) => (typeof x === 'string' ? x : JSON.stringify(x))).join(' '));
+  if (falconDebug.length > 50) falconDebug.shift();
+}
+globalThis.falconDebug = falconDebug;
+
 // ------------------------------------------------------------------ talking to Falcon
 
 async function native(msg) {
@@ -61,7 +69,9 @@ async function takeOver(item) {
   const cfg = await currentConfig();
   const size = item.totalBytes > 0 ? item.totalBytes : item.fileSize > 0 ? item.fileSize : null;
   const d = { url, filename: baseName(item.filename), mime: item.mime, size, incognito: item.incognito };
-  if (!shouldTakeOver(d, cfg, { altHeld: Date.now() < altUntil }).take) return false;
+  const decision = shouldTakeOver(d, cfg, { altHeld: Date.now() < altUntil });
+  note('decide', item.id, d.url, d.filename, decision.reason, !!cfg);
+  if (!decision.take) return false;
   const cookies = await cookieHeader(url, item.incognito);
   const r = await native({
     type: 'download',
@@ -76,17 +86,29 @@ async function takeOver(item) {
       size: size || undefined,
     },
   });
+  note('sent', item.id, r);
   if (!r || !r.ok) return false; // Falcon not there: the browser keeps the download
   try {
-    await api.downloads.cancel(item.id);
+    const [cur] = await api.downloads.search({ id: item.id });
+    // a small file can finish before the decision: then remove the browser's copy
+    if (cur && cur.state === 'complete') await api.downloads.removeFile(item.id).catch(() => {});
+    else await api.downloads.cancel(item.id).catch(() => {});
     await api.downloads.erase({ id: item.id });
   } catch (_) {}
   return true;
 }
 
+const seen = new Set(); // downloads already looked at (each is decided once)
+
 if (api.downloads.onDeterminingFilename) {
   // Chrome and Edge: the file name and type are known here, before anything is saved.
   api.downloads.onDeterminingFilename.addListener((item, suggest) => {
+    note('determining', item.id, item.url);
+    if (seen.has(item.id)) {
+      suggest();
+      return;
+    }
+    seen.add(item.id);
     takeOver(item).then(
       (taken) => {
         if (!taken) suggest();
@@ -94,6 +116,23 @@ if (api.downloads.onDeterminingFilename) {
       () => suggest(),
     );
     return true;
+  });
+  // When something else names the file (another extension, or an automation tool), Chrome skips
+  // the step above: decide here instead, a moment after the download appears.
+  api.downloads.onCreated.addListener((item) => {
+    note('created', item.id, item.url, item.state);
+    // Some downloads skip the file-naming step (a saved "always ask" choice, other extensions,
+    // automation). Decide those here: hold the browser's copy while Falcon is asked.
+    setTimeout(async () => {
+      if (seen.has(item.id)) return;
+      seen.add(item.id);
+      const [cur] = await api.downloads.search({ id: item.id });
+      if (!cur || cur.state === 'interrupted') return;
+      const wasRunning = cur.state === 'in_progress';
+      if (wasRunning) await api.downloads.pause(item.id).catch(() => {});
+      const taken = await takeOver(cur);
+      if (!taken && wasRunning) await api.downloads.resume(item.id).catch(() => {});
+    }, 250);
   });
 } else {
   // Firefox

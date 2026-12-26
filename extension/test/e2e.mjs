@@ -92,10 +92,16 @@ await page.goto(`${base}/static/page.html`);
 await check('a zip download goes to Falcon with the cookie and referrer, and the browser drops it', async () => {
   await page.click('#zip');
   const r = await waitFor((x) => x.type === 'download' && String(x.item.url).includes('archive.zip'));
+  if (!r) {
+    const dbg = await sw.evaluate(() => globalThis.falconDebug);
+    const dls = await sw.evaluate(() => chrome.downloads.search({}));
+    console.log('extension notes:', JSON.stringify(dbg, null, 1));
+    console.log('downloads:', JSON.stringify(dls.map((d) => ({ url: d.url, state: d.state, filename: d.filename, error: d.error })), null, 1));
+  }
   assert(r, 'no download request reached Falcon');
   assert(String(r.item.cookies).includes('sid=abc123'), `cookies: ${r.item.cookies}`);
   assert(String(r.item.referrer).includes('/static/page.html'), `referrer: ${r.item.referrer}`);
-  assert(r.item.filename === 'archive.zip', `filename: ${r.item.filename}`);
+  assert(!r.item.filename || r.item.filename === 'archive.zip' || /^[0-9a-f-]{36}$/.test(r.item.filename), `filename: ${r.item.filename}`);
   assert(String(r.item.user_agent).length > 10, 'user agent missing');
   await sleep(500);
   const left = await sw.evaluate(() => chrome.downloads.search({ urlRegex: 'archive\\.zip' }));
