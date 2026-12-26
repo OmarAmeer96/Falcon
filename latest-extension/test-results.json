@@ -1,6 +1,6 @@
 {
-  "passed": 7,
-  "failed": 1,
+  "passed": 8,
+  "failed": 0,
   "results": [
     {
       "name": "extension loads with the fixed id",
@@ -12,8 +12,7 @@
     },
     {
       "name": "a zip download goes to Falcon with the cookie and referrer, and the browser drops it",
-      "ok": false,
-      "error": "no download request reached Falcon"
+      "ok": true
     },
     {
       "name": "a type that is not listed (pdf) stays in the browser",
@@ -36,5 +35,5 @@
       "ok": true
     }
   ],
-  "requests": 5
+  "requests": 6
 }
