@@ -65,7 +65,7 @@ jobs:
             exit 0
           fi
           echo "GitHub refused to create the release for this job's token; using the prereleases branch"
-          if gh api "repos/${{ github.repository }}/contents/$tag?ref=prereleases" >/dev/null 2>&1; then echo "already on the prereleases branch"; exit 1; fi
+          if gh api "repos/${{ github.repository }}/contents/$tag?ref=prereleases" >/dev/null 2>&1; then echo "::notice::$tag is already on the prereleases branch; nothing to add"; exit 0; fi
           out=$(mktemp -d)
           git config --global user.name "falcon-ci"; git config --global user.email "falcon-ci@users.noreply.github.com"
           if git ls-remote --exit-code origin prereleases >/dev/null; then
