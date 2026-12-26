@@ -21,6 +21,7 @@ use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 
 mod media_run;
+mod scheduler;
 
 /// Engine settings. Defaults follow the plan in docs/ARCHITECTURE.md.
 #[derive(Clone, Debug)]
@@ -51,6 +52,8 @@ pub struct EngineConfig {
     pub hourly_quota: u64,
     /// Most downloads running at once across all queues (0 = only the queues' own limits).
     pub max_active_total: u32,
+    /// Run the scheduler clock (tests drive it by hand with `scheduler_tick`).
+    pub scheduler: bool,
 }
 
 impl Default for EngineConfig {
@@ -72,6 +75,7 @@ impl Default for EngineConfig {
             speed_limit: 0,
             hourly_quota: 0,
             max_active_total: 0,
+            scheduler: true,
         }
     }
 }
@@ -247,6 +251,9 @@ struct Inner {
     pump_lock: tokio::sync::Mutex<()>,
     /// FFmpeg for joining video and audio (None = look next to Falcon and on PATH).
     ffmpeg_path: Mutex<Option<PathBuf>>,
+    schedule_tx: broadcast::Sender<crate::schedule::ScheduleEvent>,
+    /// Schedules that started their queue and haven't seen it finish yet.
+    armed: Mutex<std::collections::HashSet<i64>>,
 }
 
 #[derive(Clone)]
@@ -272,6 +279,8 @@ impl Engine {
             adaptive: AtomicBool::new(cfg.adaptive),
             pump_lock: tokio::sync::Mutex::new(()),
             ffmpeg_path: Mutex::new(None),
+            schedule_tx: broadcast::channel(64).0,
+            armed: Mutex::new(Default::default()),
             cfg,
             store,
             client,
@@ -290,6 +299,9 @@ impl Engine {
         }
         let e = Engine { inner };
         e.spawn_reporter();
+        if e.inner.cfg.scheduler {
+            e.spawn_scheduler();
+        }
         e.pump();
         Ok(e)
     }
@@ -501,7 +513,7 @@ impl Engine {
         };
         std::fs::create_dir_all(platform::long_path(&req.dir)).map_err(Error::from_io)?;
         let name = req.filename.as_deref().map(filename::sanitize).unwrap_or(info.filename.clone());
-        let path = filename::unique_path(&req.dir, &name);
+        let path = self.free_name(&req.dir, &name, None);
         let conns = req.connections.unwrap_or(self.inner.cfg.default_connections).clamp(1, 32);
         let category = match &req.category {
             Some(c) => categories::by_key(c).key.to_string(),
@@ -539,6 +551,20 @@ impl Engine {
             self.pump();
         }
         Ok(rec.id)
+    }
+
+    /// A file name in `dir` that no file and no other download uses.
+    fn free_name(&self, dir: &Path, name: &str, except: Option<i64>) -> PathBuf {
+        let taken: std::collections::HashSet<PathBuf> = self
+            .inner
+            .jobs
+            .lock()
+            .unwrap()
+            .values()
+            .filter(|j| Some(j.id) != except && !j.state.lock().unwrap().is_finished())
+            .map(|j| PathBuf::from(j.file_path.lock().unwrap().as_str()))
+            .collect();
+        filename::unique_path_avoiding(dir, name, |p| taken.contains(p))
     }
 
     /// Starts or resumes a download.
@@ -712,7 +738,7 @@ impl Engine {
             let dir = old.parent().map(Path::to_path_buf).unwrap_or_else(|| PathBuf::from("."));
             let from_url = old.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
             if info.filename != from_url {
-                let p = filename::unique_path(&dir, &info.filename);
+                let p = self.free_name(&dir, &info.filename, Some(job.id));
                 inner.store.set_file_path(job.id, &p.to_string_lossy())?;
                 *job.file_path.lock().unwrap() = p.to_string_lossy().into_owned();
             }
@@ -935,6 +961,11 @@ impl Engine {
         }
         drop(ctx);
         drop(file);
+        if inner.store.replace_file(job.id).unwrap_or(false) && platform::long_path(&final_path).exists() {
+            // periodic sync: the new copy replaces the old file now that it is complete
+            std::fs::remove_file(platform::long_path(&final_path)).map_err(Error::from_io)?;
+            inner.store.clear_replace_file(job.id)?;
+        }
         let final_path = if platform::long_path(&final_path).exists() {
             let p = filename::unique_path(final_path.parent().unwrap_or(Path::new(".")), &final_path.file_name().unwrap_or_default().to_string_lossy());
             inner.store.set_file_path(job.id, &p.to_string_lossy())?;

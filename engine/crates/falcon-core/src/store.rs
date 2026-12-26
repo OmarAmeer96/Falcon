@@ -2,6 +2,7 @@
 //! so after a crash or power cut the stored progress is never ahead of the file.
 
 use crate::error::Result;
+use crate::schedule::{AfterDone, ScheduleRecord};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
@@ -238,6 +239,29 @@ impl Store {
         Ok(())
     }
 
+    /// Starts a finished download over (periodic sync found the file changed). The old file is
+    /// replaced only when the new one is complete.
+    pub fn restart_for_sync(&self, id: i64) -> Result<()> {
+        let mut c = self.conn.lock().unwrap();
+        let tx = c.transaction()?;
+        tx.execute("DELETE FROM segments WHERE download_id=?1", params![id])?;
+        tx.execute(
+            "UPDATE downloads SET state='queued', error=NULL, downloaded=0, completed_at=NULL, replace_file=1 WHERE id=?1",
+            params![id],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn replace_file(&self, id: i64) -> Result<bool> {
+        Ok(self.conn.lock().unwrap().query_row("SELECT replace_file FROM downloads WHERE id=?1", params![id], |r| r.get::<_, i64>(0))? != 0)
+    }
+
+    pub fn clear_replace_file(&self, id: i64) -> Result<()> {
+        self.conn.lock().unwrap().execute("UPDATE downloads SET replace_file=0 WHERE id=?1", params![id])?;
+        Ok(())
+    }
+
     pub fn set_url(&self, id: i64, url: &str) -> Result<()> {
         self.conn.lock().unwrap().execute("UPDATE downloads SET url=?2 WHERE id=?1", params![id, url])?;
         Ok(())
@@ -394,6 +418,66 @@ impl Store {
         Ok(())
     }
 
+    pub fn schedules(&self) -> Result<Vec<ScheduleRecord>> {
+        let c = self.conn.lock().unwrap();
+        let mut st = c.prepare(
+            "SELECT id, queue_id, enabled, start_min, stop_min, days, once_date, after_done, sync_minutes, last_start, last_stop, last_sync FROM schedules ORDER BY id",
+        )?;
+        let rows = st.query_map([], |r| {
+            Ok(ScheduleRecord {
+                id: r.get(0)?,
+                queue_id: r.get(1)?,
+                enabled: r.get::<_, i64>(2)? != 0,
+                start_min: r.get::<_, Option<i64>>(3)?.map(|v| v as u32),
+                stop_min: r.get::<_, Option<i64>>(4)?.map(|v| v as u32),
+                days: r.get::<_, i64>(5)? as u8,
+                once_date: r.get(6)?,
+                after_done: AfterDone::parse(&r.get::<_, String>(7)?),
+                sync_minutes: r.get::<_, i64>(8)? as u32,
+                last_start: r.get(9)?,
+                last_stop: r.get(10)?,
+                last_sync: r.get(11)?,
+            })
+        })?;
+        Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
+    }
+
+    /// Adds or replaces (when `id` > 0) a schedule. Returns its id.
+    pub fn save_schedule(&self, s: &ScheduleRecord) -> Result<i64> {
+        let c = self.conn.lock().unwrap();
+        let p = params![
+            s.queue_id,
+            s.enabled as i64,
+            s.start_min.map(|v| v as i64),
+            s.stop_min.map(|v| v as i64),
+            s.days as i64,
+            s.once_date,
+            s.after_done.as_str(),
+            s.sync_minutes as i64,
+            s.last_start,
+            s.last_stop,
+            s.last_sync
+        ];
+        if s.id > 0 {
+            c.execute(
+                "UPDATE schedules SET queue_id=?1, enabled=?2, start_min=?3, stop_min=?4, days=?5, once_date=?6, after_done=?7, sync_minutes=?8, last_start=?9, last_stop=?10, last_sync=?11 WHERE id=?12",
+                rusqlite::params_from_iter(p.iter().copied().chain(std::iter::once(&s.id as &dyn rusqlite::ToSql))),
+            )?;
+            Ok(s.id)
+        } else {
+            c.execute(
+                "INSERT INTO schedules (queue_id, enabled, start_min, stop_min, days, once_date, after_done, sync_minutes, last_start, last_stop, last_sync) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)",
+                p,
+            )?;
+            Ok(c.last_insert_rowid())
+        }
+    }
+
+    pub fn delete_schedule(&self, id: i64) -> Result<()> {
+        self.conn.lock().unwrap().execute("DELETE FROM schedules WHERE id=?1", params![id])?;
+        Ok(())
+    }
+
     pub fn delete(&self, id: i64) -> Result<()> {
         let c = self.conn.lock().unwrap();
         c.execute("DELETE FROM segments WHERE download_id=?1", params![id])?;
@@ -439,6 +523,31 @@ fn migrate(conn: &Connection) -> rusqlite::Result<()> {
             BEGIN;
             ALTER TABLE downloads ADD COLUMN media TEXT;
             UPDATE meta SET value='3' WHERE key='schema_version';
+            COMMIT;
+            "#,
+        )?;
+    }
+    if v < 4 {
+        // M4: schedules (one per queue or more)
+        conn.execute_batch(
+            r#"
+            BEGIN;
+            CREATE TABLE IF NOT EXISTS schedules (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                queue_id INTEGER NOT NULL,
+                enabled INTEGER NOT NULL DEFAULT 1,
+                start_min INTEGER,
+                stop_min INTEGER,
+                days INTEGER NOT NULL DEFAULT 127,
+                once_date TEXT,
+                after_done TEXT NOT NULL DEFAULT 'nothing',
+                sync_minutes INTEGER NOT NULL DEFAULT 0,
+                last_start INTEGER NOT NULL DEFAULT 0,
+                last_stop INTEGER NOT NULL DEFAULT 0,
+                last_sync INTEGER NOT NULL DEFAULT 0
+            );
+            ALTER TABLE downloads ADD COLUMN replace_file INTEGER NOT NULL DEFAULT 0;
+            UPDATE meta SET value='4' WHERE key='schema_version';
             COMMIT;
             "#,
         )?;
