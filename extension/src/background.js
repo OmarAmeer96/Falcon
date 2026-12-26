@@ -89,7 +89,10 @@ async function takeOver(item) {
   note('sent', item.id, r);
   if (!r || !r.ok) return false; // Falcon not there: the browser keeps the download
   try {
-    await api.downloads.cancel(item.id);
+    const [cur] = await api.downloads.search({ id: item.id });
+    // a small file can finish before the decision: then remove the browser's copy
+    if (cur && cur.state === 'complete') await api.downloads.removeFile(item.id).catch(() => {});
+    else await api.downloads.cancel(item.id).catch(() => {});
     await api.downloads.erase({ id: item.id });
   } catch (_) {}
   return true;
@@ -118,12 +121,18 @@ if (api.downloads.onDeterminingFilename) {
   // the step above: decide here instead, a moment after the download appears.
   api.downloads.onCreated.addListener((item) => {
     note('created', item.id, item.url, item.state);
+    // Some downloads skip the file-naming step (a saved "always ask" choice, other extensions,
+    // automation). Decide those here: hold the browser's copy while Falcon is asked.
     setTimeout(async () => {
       if (seen.has(item.id)) return;
       seen.add(item.id);
       const [cur] = await api.downloads.search({ id: item.id });
-      if (cur && cur.state === 'in_progress') takeOver(cur);
-    }, 700);
+      if (!cur || cur.state === 'interrupted') return;
+      const wasRunning = cur.state === 'in_progress';
+      if (wasRunning) await api.downloads.pause(item.id).catch(() => {});
+      const taken = await takeOver(cur);
+      if (!taken && wasRunning) await api.downloads.resume(item.id).catch(() => {});
+    }, 250);
   });
 } else {
   // Firefox
