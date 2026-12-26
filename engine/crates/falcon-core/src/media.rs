@@ -83,6 +83,52 @@ pub struct TrackPlan {
     pub container: String,
 }
 
+/// What to download for a streaming video, stored with the download.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct MediaSpec {
+    pub kind: MediaKind,
+    /// The master playlist / manifest address.
+    pub manifest_url: String,
+    /// HLS: the chosen variant's playlist address (or the manifest itself for a media playlist).
+    /// DASH: the video representation id.
+    pub video: String,
+    /// HLS: an audio playlist address; DASH: the audio representation id.
+    pub audio: Option<String>,
+}
+
+/// Where FFmpeg is: the configured path, next to Falcon, or on PATH. A configured path of "-"
+/// turns joining off (tests use it).
+pub fn find_ffmpeg(configured: Option<&std::path::Path>) -> Option<std::path::PathBuf> {
+    let exe = if cfg!(windows) { "ffmpeg.exe" } else { "ffmpeg" };
+    if configured == Some(std::path::Path::new("-")) {
+        return None;
+    }
+    if let Some(p) = configured {
+        if p.is_file() {
+            return Some(p.to_path_buf());
+        }
+        let inside = p.join(exe);
+        if inside.is_file() {
+            return Some(inside);
+        }
+    }
+    if let Some(dir) = std::env::current_exe().ok().and_then(|e| e.parent().map(|d| d.to_path_buf())) {
+        for p in [dir.join(exe), dir.join("ffmpeg").join(exe)] {
+            if p.is_file() {
+                return Some(p);
+            }
+        }
+    }
+    if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+        let p = std::path::PathBuf::from(local).join("Falcon").join("ffmpeg").join(exe);
+        if p.is_file() {
+            return Some(p);
+        }
+    }
+    let path = std::env::var_os("PATH")?;
+    std::env::split_paths(&path).map(|d| d.join(exe)).find(|p| p.is_file())
+}
+
 pub fn resolve(base: &str, rel: &str) -> String {
     match url::Url::parse(base).and_then(|b| b.join(rel.trim())) {
         Ok(u) => u.to_string(),

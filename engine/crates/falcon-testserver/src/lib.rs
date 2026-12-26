@@ -19,6 +19,16 @@
 //! | `nolength=1` | Stream without Content-Length (chunked) |
 //! | `name` | Filename for Content-Disposition (UTF-8, sent as RFC 5987 `filename*`) |
 //! | `max_conns` | Answer 503 when more than this many responses are in flight for the token |
+//! | `need_cookie` | Answer 403 unless the `Cookie` header contains this text (browser hand-off tests) |
+//! | `need_referer` | Answer 403 unless the `Referer` header starts with this text |
+//!
+//! Streaming video playlists (segments are `/file/...` addresses, so every option above works on them):
+//!
+//! | Path | Meaning |
+//! |---|---|
+//! | `/hls/master.m3u8?segs=N&seg_size=B` | Master playlist with two qualities (360p, 720p) |
+//! | `/hls/<q>/index.m3u8?segs=N&seg_size=B` | Media playlist; `enc=1` adds AES-128 encryption, `live=1` leaves out the end tag, `extra=` is appended to segment queries |
+//! | `/dash/manifest.mpd?segs=N&seg_size=B` | DASH manifest with video (720p, 360p) and audio; `drm=1` adds ContentProtection |
 
 pub mod ftp;
 
@@ -48,6 +58,7 @@ pub struct Stats {
     pub bytes_sent: AtomicU64,
     tokens: Mutex<HashMap<String, u64>>,
     token_in_flight: Mutex<HashMap<String, usize>>,
+    static_root: Mutex<Option<std::path::PathBuf>>,
 }
 
 impl Stats {
@@ -57,6 +68,11 @@ impl Stats {
         *e += 1;
         *e
     }
+    /// Serves files under `dir` at `/static/...` (real media files for FFmpeg tests).
+    pub fn set_static_root(&self, dir: &std::path::Path) {
+        *self.static_root.lock().unwrap() = Some(dir.to_path_buf());
+    }
+
     pub fn token_count(&self, token: &str) -> u64 {
         *self.tokens.lock().unwrap().get(token).unwrap_or(&0)
     }
@@ -163,6 +179,8 @@ struct Params {
     etag: bool,
     nolength: bool,
     name: Option<String>,
+    need_cookie: Option<String>,
+    need_referer: Option<String>,
     max_conns: Option<usize>,
 }
 
@@ -188,6 +206,8 @@ fn parse(q: Option<&str>) -> Params {
         etag: m.get("etag").map(|v| v != "0").unwrap_or(true),
         nolength: m.get("nolength").map(|v| v == "1").unwrap_or(false),
         name: m.get("name").cloned(),
+        need_cookie: m.get("need_cookie").cloned(),
+        need_referer: m.get("need_referer").cloned(),
         max_conns: num("max_conns").map(|v| v as usize),
     }
 }
@@ -212,12 +232,115 @@ impl Drop for InFlightGuard {
     }
 }
 
+/// Seed of segment `i` of quality `q` (so every segment has distinct content).
+pub fn segment_seed(q: &str, i: u64) -> u64 {
+    let base: u64 = q.bytes().fold(0u64, |a, b| a.wrapping_mul(31).wrapping_add(b as u64));
+    base.wrapping_mul(1000).wrapping_add(i)
+}
+
+/// The bytes the server generates for `size` bytes of `seed`.
+pub fn content(size: u64, seed: u64) -> Vec<u8> {
+    let mut v = vec![0u8; size as usize];
+    fill_content(seed, 0, &mut v);
+    v
+}
+
+fn text(status: StatusCode, ctype: &str, body: String) -> Response<Body> {
+    Response::builder().status(status).header("content-type", ctype).body(Full::new(Bytes::from(body)).boxed()).unwrap()
+}
+
+fn playlist(req: &Request<hyper::body::Incoming>) -> Option<Response<Body>> {
+    let path = req.uri().path();
+    let mut m: HashMap<String, String> = HashMap::new();
+    if let Some(q) = req.uri().query() {
+        for (k, v) in url::form_urlencoded::parse(q.as_bytes()) {
+            m.insert(k.into_owned(), v.into_owned());
+        }
+    }
+    let segs: u64 = m.get("segs").and_then(|v| v.parse().ok()).unwrap_or(5);
+    let seg_size: u64 = m.get("seg_size").and_then(|v| v.parse().ok()).unwrap_or(100_000);
+    let extra = m.get("extra").map(|e| format!("&{e}")).unwrap_or_default();
+    if path == "/hls/master.m3u8" {
+        let q = format!("?segs={segs}&seg_size={seg_size}{}", m.get("extra").map(|e| format!("&extra={}", url::form_urlencoded::byte_serialize(e.as_bytes()).collect::<String>())).unwrap_or_default());
+        let body = format!(
+            "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-STREAM-INF:BANDWIDTH=800000,RESOLUTION=640x360\n360p/index.m3u8{q}\n#EXT-X-STREAM-INF:BANDWIDTH=2500000,RESOLUTION=1280x720\n720p/index.m3u8{q}\n"
+        );
+        return Some(text(StatusCode::OK, "application/vnd.apple.mpegurl", body));
+    }
+    if let Some(rest) = path.strip_prefix("/hls/") {
+        let (q, file) = rest.split_once('/')?;
+        if file != "index.m3u8" {
+            return Some(empty(StatusCode::NOT_FOUND));
+        }
+        let mut body = String::from("#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:4\n#EXT-X-MEDIA-SEQUENCE:0\n");
+        if m.get("enc").map(|v| v == "1").unwrap_or(false) {
+            body.push_str("#EXT-X-KEY:METHOD=AES-128,URI=\"key.bin\"\n");
+        }
+        for i in 0..segs {
+            body.push_str(&format!("#EXTINF:4.000,\n/file/{q}-{i}.ts?size={seg_size}&seed={}{extra}\n", segment_seed(q, i)));
+        }
+        if !m.get("live").map(|v| v == "1").unwrap_or(false) {
+            body.push_str("#EXT-X-ENDLIST\n");
+        }
+        return Some(text(StatusCode::OK, "application/vnd.apple.mpegurl", body));
+    }
+    if path == "/dash/manifest.mpd" {
+        let drm = if m.get("drm").map(|v| v == "1").unwrap_or(false) { "<ContentProtection schemeIdUri=\"urn:mpeg:dash:mp4protection:2011\" value=\"cenc\"/>" } else { "" };
+        let dur = segs * 4;
+        let a_size = (seg_size / 4).max(1);
+        // $Number$ starts at 1; the seed is the number plus a per-track offset
+        let body = format!(r#"<?xml version="1.0"?>
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="static" mediaPresentationDuration="PT{dur}S" minBufferTime="PT2S">
+  <Period>
+    <AdaptationSet contentType="video" mimeType="video/mp4">{drm}
+      <SegmentTemplate timescale="1" duration="4" startNumber="1" initialization="/file/$RepresentationID$-init.mp4?size=1000&amp;seed=900{extra_x}" media="/file/$RepresentationID$-$Number$.m4s?size={seg_size}&amp;seed=$Number${extra_x}"/>
+      <Representation id="v720" bandwidth="2500000" width="1280" height="720" codecs="avc1.64001f"/>
+      <Representation id="v360" bandwidth="800000" width="640" height="360" codecs="avc1.4d401e"/>
+    </AdaptationSet>
+    <AdaptationSet contentType="audio" mimeType="audio/mp4" lang="en">
+      <SegmentTemplate timescale="1" duration="4" startNumber="1" initialization="/file/a-init.mp4?size=500&amp;seed=901{extra_x}" media="/file/a-$Number$.m4s?size={a_size}&amp;seed=$Number${extra_x}"/>
+      <Representation id="a128" bandwidth="128000" codecs="mp4a.40.2"/>
+    </AdaptationSet>
+  </Period>
+</MPD>"#, extra_x = extra.replace('&', "&amp;"));
+        return Some(text(StatusCode::OK, "application/dash+xml", body));
+    }
+    None
+}
+
 async fn handle(req: Request<hyper::body::Incoming>, stats: Arc<Stats>) -> Result<Response<Body>, Infallible> {
+    if let Some(rest) = req.uri().path().strip_prefix("/static/") {
+        let root = stats.static_root.lock().unwrap().clone();
+        let resp = match root {
+            Some(root) if !rest.split('/').any(|p| p == ".." || p.is_empty()) => match std::fs::read(root.join(rest)) {
+                Ok(b) => Response::builder().status(StatusCode::OK).header("content-length", b.len().to_string()).body(Full::new(Bytes::from(b)).boxed()).unwrap(),
+                Err(_) => empty(StatusCode::NOT_FOUND),
+            },
+            _ => empty(StatusCode::NOT_FOUND),
+        };
+        return Ok(resp);
+    }
+    if let Some(resp) = playlist(&req) {
+        stats.requests.fetch_add(1, Ordering::SeqCst);
+        return Ok(resp);
+    }
     if req.uri().path() != "/file" && !req.uri().path().starts_with("/file/") {
         return Ok(empty(StatusCode::NOT_FOUND));
     }
     let p = parse(req.uri().query());
     stats.requests.fetch_add(1, Ordering::SeqCst);
+    if let Some(c) = &p.need_cookie {
+        let ok = req.headers().get(hyper::header::COOKIE).and_then(|v| v.to_str().ok()).map(|v| v.contains(c.as_str())).unwrap_or(false);
+        if !ok {
+            return Ok(empty(StatusCode::FORBIDDEN));
+        }
+    }
+    if let Some(r) = &p.need_referer {
+        let ok = req.headers().get(hyper::header::REFERER).and_then(|v| v.to_str().ok()).map(|v| v.starts_with(r.as_str())).unwrap_or(false);
+        if !ok {
+            return Ok(empty(StatusCode::FORBIDDEN));
+        }
+    }
     let n = stats.bump_token(&p.token);
     if let Some(l) = p.latency {
         tokio::time::sleep(l).await;

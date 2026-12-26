@@ -20,6 +20,8 @@ use tokio::sync::{broadcast, watch};
 use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 
+mod media_run;
+
 /// Engine settings. Defaults follow the plan in docs/ARCHITECTURE.md.
 #[derive(Clone, Debug)]
 pub struct EngineConfig {
@@ -94,6 +96,8 @@ pub struct AddRequest {
     /// Add without contacting the server (batch and imported lists): the name comes from the
     /// address, and the size and resume support are checked when the download starts.
     pub defer_probe: bool,
+    /// Streaming video (HLS/DASH) instead of a plain file.
+    pub media: Option<crate::media::MediaSpec>,
 }
 
 #[derive(Clone, Debug, Serialize, PartialEq)]
@@ -241,6 +245,8 @@ struct Inner {
     max_active_total: AtomicU32,
     adaptive: AtomicBool,
     pump_lock: tokio::sync::Mutex<()>,
+    /// FFmpeg for joining video and audio (None = look next to Falcon and on PATH).
+    ffmpeg_path: Mutex<Option<PathBuf>>,
 }
 
 #[derive(Clone)]
@@ -265,6 +271,7 @@ impl Engine {
             max_active_total: AtomicU32::new(cfg.max_active_total),
             adaptive: AtomicBool::new(cfg.adaptive),
             pump_lock: tokio::sync::Mutex::new(()),
+            ffmpeg_path: Mutex::new(None),
             cfg,
             store,
             client,
@@ -468,9 +475,25 @@ impl Engine {
         self.source_for(url, headers)?.probe().await
     }
 
+    /// Where FFmpeg is (for joining video and audio); `None` = look next to Falcon and on PATH.
+    pub fn set_ffmpeg_path(&self, p: Option<PathBuf>) {
+        *self.inner.ffmpeg_path.lock().unwrap() = p;
+    }
+
+    pub fn ffmpeg(&self) -> Option<PathBuf> {
+        crate::media::find_ffmpeg(self.inner.ffmpeg_path.lock().unwrap().as_deref())
+    }
+
     pub async fn add(&self, req: AddRequest) -> Result<i64> {
         let src = self.source_for(&req.url, &req.headers)?;
-        let info = if req.defer_probe {
+        let info = if req.media.is_some() {
+            let u = url::Url::parse(&req.url).map_err(|e| Error::Invalid(format!("bad address: {e}")))?;
+            let mut name = filename::pick_filename(None, &u);
+            if let Some(stem) = Path::new(&name).file_stem().map(|s| s.to_string_lossy().into_owned()) {
+                name = format!("{stem}.mp4");
+            }
+            RemoteInfo { final_url: req.url.clone(), total: None, resumable: true, etag: None, last_modified: None, filename: name, content_type: Some("video/mp4".into()) }
+        } else if req.defer_probe {
             let u = url::Url::parse(&req.url).map_err(|e| Error::Invalid(format!("bad address: {e}")))?;
             RemoteInfo { final_url: String::new(), total: None, resumable: false, etag: None, last_modified: None, filename: filename::pick_filename(None, &u), content_type: None }
         } else {
@@ -505,6 +528,7 @@ impl Engine {
             queue_id: req.queue_id.unwrap_or(1),
             queue_pos: 0,
             speed_limit: req.speed_limit,
+            media: req.media.as_ref().and_then(|m| serde_json::to_string(m).ok()),
         };
         rec.id = self.inner.store.insert(&rec)?;
         let job = Arc::new(Job::new(&rec, vec![]));
@@ -544,6 +568,7 @@ impl Engine {
                 Err(Error::RemoteChanged) => (State::RemoteChanged, Some("The file changed on the server since this download started.".into())),
                 Err(Error::DiskFull) => (State::DiskFull, Some("The disk is full. Free some space and resume.".into())),
                 Err(Error::Checksum { expected, actual }) => (State::ChecksumMismatch, Some(format!("Checksum mismatch: expected {expected}, got {actual}"))),
+                Err(Error::NeedsFfmpeg(m)) => (State::Failed, Some(m)),
                 Err(e) => (State::Failed, Some(e.to_string())),
             };
             job.speed.store(0, Ordering::Relaxed);
@@ -675,6 +700,10 @@ impl Engine {
         let inner = &self.inner;
         let cfg = &inner.cfg;
         let mut rec = inner.store.get(job.id)?.ok_or_else(|| Error::Invalid("missing record".into()))?;
+        if let Some(m) = rec.media.as_deref() {
+            let spec: crate::media::MediaSpec = serde_json::from_str(m).map_err(|e| Error::Invalid(format!("bad video record: {e}")))?;
+            return self.run_media(job, cancel, rec, spec).await;
+        }
         let src = self.source_for(&rec.url, &rec.headers)?;
         if rec.final_url.is_empty() {
             // Added without a probe (batch / import): learn the file now, and take the server's name.
