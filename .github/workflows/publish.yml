@@ -45,5 +45,8 @@ jobs:
           notes="docs/releases/$tag.md"; [ -f "$notes" ] || echo "Falcon $tag (pre-release)" > "$notes"
           files=$(ls "$dir"dist/*.exe "$dir"dist/*.zip "$dir"dist/*.txt 2>/dev/null || true)
           extra=$(ls "$dir"ci-out/SUMMARY.md "$dir"ci-out/perf.json "$dir"ci-out/frames.json "$dir"ci-out/screenshots/*.png 2>/dev/null || true)
-          gh release create "$tag" $files $extra --prerelease --target "${{ steps.req.outputs.sha }}" --title "Falcon $tag" --notes-file "$notes"
+          # create it published (gh's draft-first create was refused here), then attach the files
+          gh api -X POST repos/${{ github.repository }}/releases -f tag_name="$tag" -f target_commitish="${{ steps.req.outputs.sha }}" \
+            -f name="Falcon $tag" -F prerelease=true -F body=@"$notes" --jq .html_url
+          gh release upload "$tag" $files $extra --clobber
           gh release view "$tag" --json url,assets --jq '.url, (.assets[].name)'
