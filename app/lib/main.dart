@@ -1,13 +1,16 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'src/engine/engine_api.dart';
 import 'src/engine/providers.dart';
 import 'src/engine/rust_engine.dart';
+import 'src/l10n/gen/app_localizations.dart';
 import 'src/rust/frb_generated.dart';
-import 'src/ui/home.dart';
+import 'src/settings/app_settings.dart';
+import 'src/ui/shell.dart';
 import 'src/ui/theme.dart';
 
 String appDataDir() {
@@ -23,10 +26,18 @@ Future<EngineApi> startEngine({String? dataDir}) async {
   return engine;
 }
 
+/// Reads the saved settings and applies the engine-side ones (limits, quota, adaptive mode).
+Future<AppSettings> loadSettings(EngineApi engine) async {
+  final s = AppSettings.decode(await engine.getSetting('settings'));
+  await applyToEngine(engine, s);
+  return s;
+}
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final engine = await startEngine();
-  runApp(ProviderScope(overrides: [engineProvider.overrideWithValue(engine)], child: const FalconApp()));
+  final settings = await loadSettings(engine);
+  runApp(ProviderScope(overrides: [engineProvider.overrideWithValue(engine), initialSettingsProvider.overrideWithValue(settings)], child: const FalconApp()));
   _markFirstFrame();
 }
 
@@ -39,19 +50,32 @@ void _markFirstFrame() {
   });
 }
 
-class FalconApp extends StatelessWidget {
-  const FalconApp({super.key, this.downloadDir});
-  final String? downloadDir;
+class FalconApp extends ConsumerWidget {
+  const FalconApp({super.key});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = ref.watch(settingsProvider.select((s) => s.theme));
+    final locale = ref.watch(settingsProvider.select((s) => s.locale));
     return MaterialApp(
       title: 'Falcon',
       debugShowCheckedModeBanner: false,
-      themeMode: ThemeMode.dark, // dark is the default (light comes as a setting in M2)
+      themeMode: switch (theme) {
+        'light' => ThemeMode.light,
+        'system' => ThemeMode.system,
+        _ => ThemeMode.dark, // dark is the default
+      },
       theme: falconTheme(Brightness.light),
       darkTheme: falconTheme(Brightness.dark),
-      home: HomeScreen(downloadDir: downloadDir),
+      locale: Locale(locale),
+      supportedLocales: S.supportedLocales,
+      localizationsDelegates: const [
+        S.delegate,
+        GlobalMaterialLocalizations.delegate,
+        GlobalWidgetsLocalizations.delegate,
+        GlobalCupertinoLocalizations.delegate,
+      ],
+      home: const MainWindow(),
     );
   }
 }

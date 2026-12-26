@@ -1,3 +1,7 @@
+import 'package:flutter/widgets.dart';
+
+import '../l10n/gen/app_localizations.dart';
+
 String formatBytes(int? b) {
   if (b == null) return '—';
   const units = ['B', 'KB', 'MB', 'GB', 'TB'];
@@ -20,15 +24,31 @@ String formatEta(int? s) {
 }
 
 String stateLabel(String s) => switch (s) {
-      'downloading' => 'Downloading',
-      'paused' => 'Paused',
-      'completed' => 'Completed',
-      'queued' => 'Queued',
-      'failed' => 'Failed',
-      'needs_new_address' => 'Needs new link',
-      'remote_changed' => 'File changed',
-      'disk_full' => 'Disk full',
-      'verifying' => 'Verifying',
-      'checksum_mismatch' => 'Checksum mismatch',
-      _ => s,
-    };
+  'downloading' => 'Downloading',
+  'paused' => 'Paused',
+  'completed' => 'Completed',
+  'queued' => 'Queued',
+  'failed' => 'Failed',
+  'needs_new_address' => 'Needs new link',
+  'remote_changed' => 'File changed',
+  'disk_full' => 'Disk full',
+  'verifying' => 'Verifying',
+  'checksum_mismatch' => 'Checksum mismatch',
+  _ => s,
+};
+
+/// "Today 21:40", "Yesterday", "Dec 23" (localized month names come from the l10n file).
+String formatAdded(BuildContext context, int createdAtSecs) {
+  if (createdAtSecs <= 0) return '—';
+  final t = DateTime.fromMillisecondsSinceEpoch(createdAtSecs * 1000);
+  final now = DateTime.now();
+  final today = DateTime(now.year, now.month, now.day);
+  final day = DateTime(t.year, t.month, t.day);
+  final hm = '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
+  final s = S.of(context);
+  if (day == today) return s.todayAt(hm);
+  if (day == today.subtract(const Duration(days: 1))) return s.yesterday;
+  final months = s.monthsShort.split(',');
+  final m = months.length == 12 ? months[t.month - 1] : '${t.month}';
+  return t.year == now.year ? '$m ${t.day}' : '$m ${t.day}, ${t.year}';
+}

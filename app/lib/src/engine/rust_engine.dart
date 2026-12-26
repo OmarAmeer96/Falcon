@@ -1,36 +1,86 @@
 import 'dart:async';
 
+import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart' show Int64List;
+
 import '../rust/api/falcon.dart' as rust;
 import 'engine_api.dart';
 
 /// EngineApi backed by the Rust engine through flutter_rust_bridge.
 class RustEngine implements EngineApi {
   DownloadItem _map(rust.DownloadView v) => DownloadItem(
-        id: v.id.toInt(),
-        state: v.state,
-        fileName: v.fileName,
-        filePath: v.filePath,
-        downloaded: v.downloaded.toInt(),
-        total: v.total?.toInt(),
-        speed: v.speed.toInt(),
-        etaSecs: v.etaSecs?.toInt(),
-        connections: v.connections,
-        segments: [for (final s in v.segments) Segment(s.start.toInt(), s.end.toInt(), s.pos.toInt())],
-        error: v.error,
-      );
+    id: v.id.toInt(),
+    state: v.state,
+    fileName: v.fileName,
+    filePath: v.filePath,
+    url: v.url,
+    downloaded: v.downloaded.toInt(),
+    total: v.total?.toInt(),
+    speed: v.speed.toInt(),
+    etaSecs: v.etaSecs?.toInt(),
+    connections: v.connections,
+    maxConnections: v.maxConnections,
+    resumable: v.resumable,
+    hasValidator: v.hasValidator,
+    segments: [for (final s in v.segments) Segment(s.start.toInt(), s.end.toInt(), s.pos.toInt(), s.speed.toInt())],
+    error: v.error,
+    category: v.category,
+    queueId: v.queueId.toInt(),
+    queuePos: v.queuePos.toInt(),
+    createdAt: v.createdAt.toInt(),
+    completedAt: v.completedAt?.toInt(),
+    speedLimit: v.speedLimit.toInt(),
+    waitingForQuota: v.waitingForQuota,
+  );
+
+  rust.AddArgs _args(AddArgs a) => rust.AddArgs(
+    url: a.url,
+    dir: a.dir,
+    fileName: a.fileName,
+    connections: a.connections,
+    checksum: a.checksum,
+    start: a.start,
+    category: a.category,
+    queueId: a.queueId,
+    speedLimit: BigInt.from(a.speedLimit),
+    referer: a.referer,
+    cookie: a.cookie,
+    userAgent: a.userAgent,
+    deferProbe: a.deferProbe,
+  );
 
   @override
   Future<void> start({required String dbPath, required int connections}) => rust.startEngine(dbPath: dbPath, connections: connections);
 
   @override
-  Future<int> add(String url, String dir, {int connections = 16, String? sha256}) async =>
-      (await rust.addDownload(url: url, dir: dir, connections: connections, sha256: sha256)).toInt();
+  Future<ProbeInfo> probe(String url, {String? referer, String? cookie, String? userAgent}) async {
+    final p = await rust.probeUrl(url: url, referer: referer, cookie: cookie, userAgent: userAgent);
+    return ProbeInfo(
+      fileName: p.fileName,
+      total: p.total?.toInt(),
+      resumable: p.resumable,
+      hasEtag: p.hasEtag,
+      contentType: p.contentType,
+      category: p.category,
+    );
+  }
+
+  @override
+  Future<int> add(AddArgs args) async => (await rust.addDownload(args: _args(args))).toInt();
+
+  @override
+  Future<(int, String?)> addMany(List<AddArgs> items) async {
+    final r = await rust.addMany(items: items.map(_args).toList());
+    return (r.$1, r.$2);
+  }
 
   @override
   Future<void> pause(int id) => rust.pauseDownload(id: id);
 
   @override
   Future<void> resume(int id) => rust.resumeDownload(id: id);
+
+  @override
+  Future<void> enqueue(int id) => rust.enqueueDownload(id: id);
 
   @override
   Future<void> remove(int id, {bool deleteFile = false}) => rust.removeDownload(id: id, deleteFile: deleteFile);
@@ -46,4 +96,81 @@ class RustEngine implements EngineApi {
 
   @override
   Future<void> shutdown() => rust.shutdownEngine();
+
+  @override
+  Future<void> setSpeedLimit(int bytesPerSec) => rust.setSpeedLimit(bytesPerSec: BigInt.from(bytesPerSec));
+
+  @override
+  Future<void> setDownloadSpeedLimit(int id, int bytesPerSec) => rust.setDownloadSpeedLimit(id: id, bytesPerSec: BigInt.from(bytesPerSec));
+
+  @override
+  Future<void> setHourlyQuota(int bytesPerHour) => rust.setHourlyQuota(bytesPerHour: BigInt.from(bytesPerHour));
+
+  @override
+  Future<QuotaInfo> quotaStatus() async {
+    final q = await rust.quotaStatus();
+    return QuotaInfo(limit: q.limit.toInt(), used: q.used.toInt(), resetsInSecs: q.resetsInSecs.toInt());
+  }
+
+  @override
+  Future<void> setMaxActiveTotal(int n) => rust.setMaxActiveTotal(n: n);
+
+  @override
+  Future<void> setAdaptive(bool on) => rust.setAdaptive(on_: on);
+
+  @override
+  Future<void> setCategory(int id, String category) => rust.setCategory(id: id, category: category);
+
+  @override
+  Future<String> classify(String fileName, {String? contentType}) => rust.classifyFile(fileName: fileName, contentType: contentType);
+
+  @override
+  Future<List<QueueInfo>> queues() async => [
+    for (final q in await rust.listQueues()) QueueInfo(id: q.id.toInt(), name: q.name, maxActive: q.maxActive, running: q.running),
+  ];
+
+  @override
+  Future<int> addQueue(String name, int maxActive) async => (await rust.addQueue(name: name, maxActive: maxActive)).toInt();
+
+  @override
+  Future<void> updateQueue(QueueInfo q) => rust.updateQueue(id: q.id, name: q.name, maxActive: q.maxActive, running: q.running);
+
+  @override
+  Future<void> deleteQueue(int id) => rust.deleteQueue(id: id);
+
+  @override
+  Future<void> moveToQueue(int id, int queueId) => rust.moveToQueue(id: id, queueId: queueId);
+
+  @override
+  Future<void> reorderQueue(int queueId, List<int> ids) => rust.reorderQueue(queueId: queueId, ids: _i64(ids));
+
+  @override
+  Future<List<String>> expandBatch(String pattern) => rust.expandBatch(pattern: pattern);
+
+  @override
+  Future<List<String>> expandWildcard(String pattern, String from, String to, int width) =>
+      rust.expandWildcard(pattern: pattern, from: from, to: to, width: width);
+
+  @override
+  Future<List<String>> findLinks(String text, {bool onlyKnownTypes = false}) => rust.findLinks(text: text, onlyKnownTypes: onlyKnownTypes);
+
+  @override
+  Future<List<ListItem>> parseList(String text) async => [
+    for (final i in await rust.parseList(text: text))
+      ListItem(url: i.url, fileName: i.fileName, referer: i.referer, userAgent: i.userAgent, cookie: i.cookie, category: i.category, sha256: i.sha256),
+  ];
+
+  @override
+  Future<String> exportList(List<int> ids, String format) => rust.exportList(ids: _i64(ids), format: format);
+
+  @override
+  Future<String?> getSetting(String key) => rust.getSetting(key: key);
+
+  @override
+  Future<void> setSetting(String key, String value) => rust.setSetting(key: key, value: value);
+
+  @override
+  Future<int> diskFree(String path) async => (await rust.diskFree(path: path)).toInt();
 }
+
+Int64List _i64(List<int> ids) => Int64List.fromList(ids);

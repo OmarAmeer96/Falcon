@@ -91,6 +91,9 @@ pub struct AddRequest {
     pub queue_id: Option<i64>,
     /// Per-download speed limit in bytes/s (0 = none).
     pub speed_limit: u64,
+    /// Add without contacting the server (batch and imported lists): the name comes from the
+    /// address, and the size and resume support are checked when the download starts.
+    pub defer_probe: bool,
 }
 
 #[derive(Clone, Debug, Serialize, PartialEq)]
@@ -225,6 +228,7 @@ struct Inner {
     shutdown: CancellationToken,
     quota: Arc<Quota>,
     max_active_total: AtomicU32,
+    adaptive: AtomicBool,
     pump_lock: tokio::sync::Mutex<()>,
 }
 
@@ -247,6 +251,7 @@ impl Engine {
             limiter: Arc::new(RateLimiter::new(cfg.speed_limit)),
             quota: Arc::new(Quota::new(cfg.hourly_quota)),
             max_active_total: AtomicU32::new(cfg.max_active_total),
+            adaptive: AtomicBool::new(cfg.adaptive),
             pump_lock: tokio::sync::Mutex::new(()),
             cfg,
             store,
@@ -301,6 +306,11 @@ impl Engine {
 
     pub fn quota_status(&self) -> QuotaStatus {
         self.inner.quota.status()
+    }
+
+    /// Adaptive connections on or off (applies to downloads that start after this).
+    pub fn set_adaptive(&self, on: bool) {
+        self.inner.adaptive.store(on, Ordering::Relaxed);
     }
 
     /// Most downloads running at once, across all queues (0 = only queue limits).
@@ -441,7 +451,12 @@ impl Engine {
 
     pub async fn add(&self, req: AddRequest) -> Result<i64> {
         let src = self.source_for(&req.url, &req.headers)?;
-        let info = src.probe().await?;
+        let info = if req.defer_probe {
+            let u = url::Url::parse(&req.url).map_err(|e| Error::Invalid(format!("bad address: {e}")))?;
+            RemoteInfo { final_url: String::new(), total: None, resumable: false, etag: None, last_modified: None, filename: filename::pick_filename(None, &u), content_type: None }
+        } else {
+            src.probe().await?
+        };
         std::fs::create_dir_all(platform::long_path(&req.dir)).map_err(Error::from_io)?;
         let name = req.filename.as_deref().map(filename::sanitize).unwrap_or(info.filename.clone());
         let path = filename::unique_path(&req.dir, &name);
@@ -527,6 +542,12 @@ impl Engine {
     /// Pauses a download. Everything received so far is flushed and kept.
     pub async fn pause(&self, id: i64) -> Result<()> {
         if let Some(job) = self.job(id) {
+            // a download waiting in a queue just leaves the queue
+            if !job.running.load(Ordering::SeqCst) && *job.state.lock().unwrap() == State::Queued {
+                job.set_state(State::Paused, None);
+                self.inner.store.set_state(id, State::Paused, None)?;
+                return Ok(());
+            }
             let token = job.cancel.lock().unwrap().clone();
             token.cancel();
             if job.running.load(Ordering::SeqCst) {
@@ -632,6 +653,24 @@ impl Engine {
         let cfg = &inner.cfg;
         let mut rec = inner.store.get(job.id)?.ok_or_else(|| Error::Invalid("missing record".into()))?;
         let src = self.source_for(&rec.url, &rec.headers)?;
+        if rec.final_url.is_empty() {
+            // Added without a probe (batch / import): learn the file now, and take the server's name.
+            let info = src.probe().await?;
+            let old = PathBuf::from(&rec.file_path);
+            let dir = old.parent().map(Path::to_path_buf).unwrap_or_else(|| PathBuf::from("."));
+            let from_url = old.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+            if info.filename != from_url {
+                let p = filename::unique_path(&dir, &info.filename);
+                inner.store.set_file_path(job.id, &p.to_string_lossy())?;
+                *job.file_path.lock().unwrap() = p.to_string_lossy().into_owned();
+            }
+            if rec.category == "general" {
+                inner.store.set_category(job.id, categories::classify(&info.filename, info.content_type.as_deref(), &[]))?;
+            }
+            inner.store.update_remote(job.id, &info.final_url, info.total, info.resumable, info.etag.as_deref(), info.last_modified.as_deref())?;
+            rec = inner.store.get(job.id)?.ok_or_else(|| Error::Invalid("missing record".into()))?;
+            *job.total.lock().unwrap() = rec.total;
+        }
         let final_path = PathBuf::from(&rec.file_path);
         let part = filename::part_path(&final_path);
         let mut segs = inner.store.segments(job.id)?;
@@ -696,7 +735,8 @@ impl Engine {
         let validator = Arc::new(Validator { etag: rec.etag.clone(), last_modified: rec.last_modified.clone(), total: rec.total });
         let max_conns = if resumable { rec.max_connections.max(1) } else { 1 };
         // Adaptive mode starts with a few connections and grows while that raises the speed.
-        let mut target = if cfg.adaptive { max_conns.min(4) } else { max_conns };
+        let adaptive = inner.adaptive.load(Ordering::Relaxed);
+        let mut target = if adaptive { max_conns.min(4) } else { max_conns };
         let ctx = Arc::new(WorkerCtx {
             src,
             file: file.clone(),
@@ -721,7 +761,7 @@ impl Engine {
         let mut last_checkpoint_bytes = job.downloaded.load(Ordering::Relaxed);
         let mut samples: Vec<(Instant, u64)> = vec![(Instant::now(), job.downloaded.load(Ordering::Relaxed))];
         // adaptive state
-        let mut saturated = !cfg.adaptive;
+        let mut saturated = !adaptive;
         let mut level_started = Instant::now();
         let mut prev_level_speed: f64 = 0.0;
         let mut fatal: Option<Error> = None;

@@ -7,92 +7,235 @@ import '../frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `engine`, `rt`, `state_name`, `view`
+// These functions are ignored because they are not marked as `pub`: `add_request`, `engine`, `file_name_of`, `headers`, `item_view`, `queue_view`, `rt`, `view`
 
 /// Opens the engine with its SQLite file. Safe to call more than once.
 Future<void> startEngine({required String dbPath, required int connections}) =>
-    RustLib.instance.api.crateApiFalconStartEngine(
-      dbPath: dbPath,
-      connections: connections,
-    );
+    RustLib.instance.api.crateApiFalconStartEngine(dbPath: dbPath, connections: connections);
 
-Future<String> engineVersion() =>
-    RustLib.instance.api.crateApiFalconEngineVersion();
+Future<String> engineVersion() => RustLib.instance.api.crateApiFalconEngineVersion();
 
-Future<ProbeView> probeUrl({required String url}) =>
-    RustLib.instance.api.crateApiFalconProbeUrl(url: url);
+Future<ProbeView> probeUrl({required String url, String? referer, String? cookie, String? userAgent}) =>
+    RustLib.instance.api.crateApiFalconProbeUrl(url: url, referer: referer, cookie: cookie, userAgent: userAgent);
 
-Future<PlatformInt64> addDownload({
-  required String url,
-  required String dir,
-  required int connections,
-  String? sha256,
-}) => RustLib.instance.api.crateApiFalconAddDownload(
-  url: url,
-  dir: dir,
-  connections: connections,
-  sha256: sha256,
-);
+Future<PlatformInt64> addDownload({required AddArgs args}) => RustLib.instance.api.crateApiFalconAddDownload(args: args);
 
-Future<void> pauseDownload({required PlatformInt64 id}) =>
-    RustLib.instance.api.crateApiFalconPauseDownload(id: id);
+/// Adds several downloads (batch, import, "download all links"). Returns how many were added,
+/// and the first error message if some failed.
+Future<(int, String?)> addMany({required List<AddArgs> items}) => RustLib.instance.api.crateApiFalconAddMany(items: items);
 
-Future<void> resumeDownload({required PlatformInt64 id}) =>
-    RustLib.instance.api.crateApiFalconResumeDownload(id: id);
+Future<void> pauseDownload({required PlatformInt64 id}) => RustLib.instance.api.crateApiFalconPauseDownload(id: id);
 
-Future<void> removeDownload({
-  required PlatformInt64 id,
-  required bool deleteFile,
-}) => RustLib.instance.api.crateApiFalconRemoveDownload(
-  id: id,
-  deleteFile: deleteFile,
-);
+Future<void> resumeDownload({required PlatformInt64 id}) => RustLib.instance.api.crateApiFalconResumeDownload(id: id);
 
-Future<void> refreshDownloadUrl({
-  required PlatformInt64 id,
-  required String url,
-}) => RustLib.instance.api.crateApiFalconRefreshDownloadUrl(id: id, url: url);
+/// Puts a stopped download back in its queue.
+Future<void> enqueueDownload({required PlatformInt64 id}) => RustLib.instance.api.crateApiFalconEnqueueDownload(id: id);
 
-Future<void> setSpeedLimit({required BigInt bytesPerSec}) =>
-    RustLib.instance.api.crateApiFalconSetSpeedLimit(bytesPerSec: bytesPerSec);
+Future<void> removeDownload({required PlatformInt64 id, required bool deleteFile}) =>
+    RustLib.instance.api.crateApiFalconRemoveDownload(id: id, deleteFile: deleteFile);
 
-Future<List<DownloadView>> listDownloads() =>
-    RustLib.instance.api.crateApiFalconListDownloads();
+Future<void> refreshDownloadUrl({required PlatformInt64 id, required String url}) => RustLib.instance.api.crateApiFalconRefreshDownloadUrl(id: id, url: url);
+
+Future<void> setSpeedLimit({required BigInt bytesPerSec}) => RustLib.instance.api.crateApiFalconSetSpeedLimit(bytesPerSec: bytesPerSec);
+
+Future<void> setDownloadSpeedLimit({required PlatformInt64 id, required BigInt bytesPerSec}) =>
+    RustLib.instance.api.crateApiFalconSetDownloadSpeedLimit(id: id, bytesPerSec: bytesPerSec);
+
+Future<void> setHourlyQuota({required BigInt bytesPerHour}) => RustLib.instance.api.crateApiFalconSetHourlyQuota(bytesPerHour: bytesPerHour);
+
+Future<QuotaView> quotaStatus() => RustLib.instance.api.crateApiFalconQuotaStatus();
+
+Future<void> setMaxActiveTotal({required int n}) => RustLib.instance.api.crateApiFalconSetMaxActiveTotal(n: n);
+
+Future<void> setAdaptive({required bool on_}) => RustLib.instance.api.crateApiFalconSetAdaptive(on_: on_);
+
+Future<void> setCategory({required PlatformInt64 id, required String category}) => RustLib.instance.api.crateApiFalconSetCategory(id: id, category: category);
+
+Future<String> classifyFile({required String fileName, String? contentType}) =>
+    RustLib.instance.api.crateApiFalconClassifyFile(fileName: fileName, contentType: contentType);
+
+Future<List<CategoryView>> listCategories() => RustLib.instance.api.crateApiFalconListCategories();
+
+Future<List<QueueView>> listQueues() => RustLib.instance.api.crateApiFalconListQueues();
+
+Future<PlatformInt64> addQueue({required String name, required int maxActive}) => RustLib.instance.api.crateApiFalconAddQueue(name: name, maxActive: maxActive);
+
+Future<void> updateQueue({required PlatformInt64 id, required String name, required int maxActive, required bool running}) =>
+    RustLib.instance.api.crateApiFalconUpdateQueue(id: id, name: name, maxActive: maxActive, running: running);
+
+Future<void> deleteQueue({required PlatformInt64 id}) => RustLib.instance.api.crateApiFalconDeleteQueue(id: id);
+
+Future<void> moveToQueue({required PlatformInt64 id, required PlatformInt64 queueId}) =>
+    RustLib.instance.api.crateApiFalconMoveToQueue(id: id, queueId: queueId);
+
+Future<void> reorderQueue({required PlatformInt64 queueId, required Int64List ids}) =>
+    RustLib.instance.api.crateApiFalconReorderQueue(queueId: queueId, ids: ids);
+
+Future<List<String>> expandBatch({required String pattern}) => RustLib.instance.api.crateApiFalconExpandBatch(pattern: pattern);
+
+Future<List<String>> expandWildcard({required String pattern, required String from, required String to, required int width}) =>
+    RustLib.instance.api.crateApiFalconExpandWildcard(pattern: pattern, from: from, to: to, width: width);
+
+Future<List<String>> findLinks({required String text, required bool onlyKnownTypes}) =>
+    RustLib.instance.api.crateApiFalconFindLinks(text: text, onlyKnownTypes: onlyKnownTypes);
+
+Future<List<ListItemView>> parseList({required String text}) => RustLib.instance.api.crateApiFalconParseList(text: text);
+
+/// Exports downloads as `txt` (addresses), `json` (Falcon) or `ef2`.
+Future<String> exportList({required Int64List ids, required String format}) => RustLib.instance.api.crateApiFalconExportList(ids: ids, format: format);
+
+Future<String?> getSetting({required String key}) => RustLib.instance.api.crateApiFalconGetSetting(key: key);
+
+Future<void> setSetting({required String key, required String value}) => RustLib.instance.api.crateApiFalconSetSetting(key: key, value: value);
+
+/// Free space on the drive that holds `path` (0 if unknown).
+Future<BigInt> diskFree({required String path}) => RustLib.instance.api.crateApiFalconDiskFree(path: path);
+
+Future<List<DownloadView>> listDownloads() => RustLib.instance.api.crateApiFalconListDownloads();
 
 /// Streams progress batches (at most 5 a second, only changed downloads).
 /// When Dart cancels the subscription (window hidden in the tray), the engine stops building updates.
-Stream<List<DownloadView>> watchProgress() =>
-    RustLib.instance.api.crateApiFalconWatchProgress();
+Stream<List<DownloadView>> watchProgress() => RustLib.instance.api.crateApiFalconWatchProgress();
 
 /// Flushes and stops everything before the app exits.
-Future<void> shutdownEngine() =>
-    RustLib.instance.api.crateApiFalconShutdownEngine();
+Future<void> shutdownEngine() => RustLib.instance.api.crateApiFalconShutdownEngine();
 
+/// A download to add. Headers (referer, cookie, user agent) come from the browser or an imported list.
+class AddArgs {
+  final String url;
+  final String dir;
+  final String? fileName;
+  final int connections;
+
+  /// Expected MD5, SHA-1 or SHA-256 (picked from the length of the hex text).
+  final String? checksum;
+  final bool start;
+  final String? category;
+  final PlatformInt64? queueId;
+  final BigInt speedLimit;
+  final String? referer;
+  final String? cookie;
+  final String? userAgent;
+
+  /// Add right away without asking the server first (batch and imported lists).
+  final bool deferProbe;
+
+  const AddArgs({
+    required this.url,
+    required this.dir,
+    this.fileName,
+    required this.connections,
+    this.checksum,
+    required this.start,
+    this.category,
+    this.queueId,
+    required this.speedLimit,
+    this.referer,
+    this.cookie,
+    this.userAgent,
+    required this.deferProbe,
+  });
+
+  @override
+  int get hashCode =>
+      url.hashCode ^
+      dir.hashCode ^
+      fileName.hashCode ^
+      connections.hashCode ^
+      checksum.hashCode ^
+      start.hashCode ^
+      category.hashCode ^
+      queueId.hashCode ^
+      speedLimit.hashCode ^
+      referer.hashCode ^
+      cookie.hashCode ^
+      userAgent.hashCode ^
+      deferProbe.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is AddArgs &&
+          runtimeType == other.runtimeType &&
+          url == other.url &&
+          dir == other.dir &&
+          fileName == other.fileName &&
+          connections == other.connections &&
+          checksum == other.checksum &&
+          start == other.start &&
+          category == other.category &&
+          queueId == other.queueId &&
+          speedLimit == other.speedLimit &&
+          referer == other.referer &&
+          cookie == other.cookie &&
+          userAgent == other.userAgent &&
+          deferProbe == other.deferProbe;
+}
+
+class CategoryView {
+  final String key;
+  final String folder;
+  final List<String> extensions;
+
+  const CategoryView({required this.key, required this.folder, required this.extensions});
+
+  @override
+  int get hashCode => key.hashCode ^ folder.hashCode ^ extensions.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CategoryView && runtimeType == other.runtimeType && key == other.key && folder == other.folder && extensions == other.extensions;
+}
+
+/// One download: its fixed details (from the database) and its live progress.
 class DownloadView {
   final PlatformInt64 id;
   final String state;
   final String fileName;
   final String filePath;
+  final String url;
   final BigInt downloaded;
   final BigInt? total;
   final BigInt speed;
   final BigInt? etaSecs;
   final int connections;
+  final int maxConnections;
+  final bool resumable;
+  final bool hasValidator;
   final List<SegmentView> segments;
   final String? error;
+  final String category;
+  final PlatformInt64 queueId;
+  final PlatformInt64 queuePos;
+  final PlatformInt64 createdAt;
+  final PlatformInt64? completedAt;
+  final BigInt speedLimit;
+  final bool waitingForQuota;
 
   const DownloadView({
     required this.id,
     required this.state,
     required this.fileName,
     required this.filePath,
+    required this.url,
     required this.downloaded,
     this.total,
     required this.speed,
     this.etaSecs,
     required this.connections,
+    required this.maxConnections,
+    required this.resumable,
+    required this.hasValidator,
     required this.segments,
     this.error,
+    required this.category,
+    required this.queueId,
+    required this.queuePos,
+    required this.createdAt,
+    this.completedAt,
+    required this.speedLimit,
+    required this.waitingForQuota,
   });
 
   @override
@@ -101,13 +244,24 @@ class DownloadView {
       state.hashCode ^
       fileName.hashCode ^
       filePath.hashCode ^
+      url.hashCode ^
       downloaded.hashCode ^
       total.hashCode ^
       speed.hashCode ^
       etaSecs.hashCode ^
       connections.hashCode ^
+      maxConnections.hashCode ^
+      resumable.hashCode ^
+      hasValidator.hashCode ^
       segments.hashCode ^
-      error.hashCode;
+      error.hashCode ^
+      category.hashCode ^
+      queueId.hashCode ^
+      queuePos.hashCode ^
+      createdAt.hashCode ^
+      completedAt.hashCode ^
+      speedLimit.hashCode ^
+      waitingForQuota.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -118,28 +272,68 @@ class DownloadView {
           state == other.state &&
           fileName == other.fileName &&
           filePath == other.filePath &&
+          url == other.url &&
           downloaded == other.downloaded &&
           total == other.total &&
           speed == other.speed &&
           etaSecs == other.etaSecs &&
           connections == other.connections &&
+          maxConnections == other.maxConnections &&
+          resumable == other.resumable &&
+          hasValidator == other.hasValidator &&
           segments == other.segments &&
-          error == other.error;
+          error == other.error &&
+          category == other.category &&
+          queueId == other.queueId &&
+          queuePos == other.queuePos &&
+          createdAt == other.createdAt &&
+          completedAt == other.completedAt &&
+          speedLimit == other.speedLimit &&
+          waitingForQuota == other.waitingForQuota;
+}
+
+class ListItemView {
+  final String url;
+  final String? fileName;
+  final String? referer;
+  final String? userAgent;
+  final String? cookie;
+  final String? category;
+  final String? sha256;
+
+  const ListItemView({required this.url, this.fileName, this.referer, this.userAgent, this.cookie, this.category, this.sha256});
+
+  @override
+  int get hashCode => url.hashCode ^ fileName.hashCode ^ referer.hashCode ^ userAgent.hashCode ^ cookie.hashCode ^ category.hashCode ^ sha256.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ListItemView &&
+          runtimeType == other.runtimeType &&
+          url == other.url &&
+          fileName == other.fileName &&
+          referer == other.referer &&
+          userAgent == other.userAgent &&
+          cookie == other.cookie &&
+          category == other.category &&
+          sha256 == other.sha256;
 }
 
 class ProbeView {
   final String fileName;
   final BigInt? total;
   final bool resumable;
+  final bool hasEtag;
+  final String? contentType;
 
-  const ProbeView({
-    required this.fileName,
-    this.total,
-    required this.resumable,
-  });
+  /// Suggested category key for this file.
+  final String category;
+
+  const ProbeView({required this.fileName, this.total, required this.resumable, required this.hasEtag, this.contentType, required this.category});
 
   @override
-  int get hashCode => fileName.hashCode ^ total.hashCode ^ resumable.hashCode;
+  int get hashCode => fileName.hashCode ^ total.hashCode ^ resumable.hashCode ^ hasEtag.hashCode ^ contentType.hashCode ^ category.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -148,7 +342,48 @@ class ProbeView {
           runtimeType == other.runtimeType &&
           fileName == other.fileName &&
           total == other.total &&
-          resumable == other.resumable;
+          resumable == other.resumable &&
+          hasEtag == other.hasEtag &&
+          contentType == other.contentType &&
+          category == other.category;
+}
+
+class QueueView {
+  final PlatformInt64 id;
+  final String name;
+  final int maxActive;
+  final bool running;
+
+  const QueueView({required this.id, required this.name, required this.maxActive, required this.running});
+
+  @override
+  int get hashCode => id.hashCode ^ name.hashCode ^ maxActive.hashCode ^ running.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is QueueView &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          name == other.name &&
+          maxActive == other.maxActive &&
+          running == other.running;
+}
+
+class QuotaView {
+  final BigInt limit;
+  final BigInt used;
+  final BigInt resetsInSecs;
+
+  const QuotaView({required this.limit, required this.used, required this.resetsInSecs});
+
+  @override
+  int get hashCode => limit.hashCode ^ used.hashCode ^ resetsInSecs.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is QuotaView && runtimeType == other.runtimeType && limit == other.limit && used == other.used && resetsInSecs == other.resetsInSecs;
 }
 
 class SegmentView {
@@ -156,21 +391,16 @@ class SegmentView {
   final BigInt end;
   final BigInt pos;
 
-  const SegmentView({
-    required this.start,
-    required this.end,
-    required this.pos,
-  });
+  /// This connection's speed in bytes/s (0 when idle).
+  final BigInt speed;
+
+  const SegmentView({required this.start, required this.end, required this.pos, required this.speed});
 
   @override
-  int get hashCode => start.hashCode ^ end.hashCode ^ pos.hashCode;
+  int get hashCode => start.hashCode ^ end.hashCode ^ pos.hashCode ^ speed.hashCode;
 
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
-      other is SegmentView &&
-          runtimeType == other.runtimeType &&
-          start == other.start &&
-          end == other.end &&
-          pos == other.pos;
+      other is SegmentView && runtimeType == other.runtimeType && start == other.start && end == other.end && pos == other.pos && speed == other.speed;
 }

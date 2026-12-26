@@ -197,3 +197,24 @@ async fn upgrades_a_version_one_database() {
 fn rusqlite_conn(p: &std::path::Path) -> rusqlite::Connection {
     rusqlite::Connection::open(p).unwrap()
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn batch_adds_without_probing_then_learns_the_file() {
+    let srv = TestServer::start().await.unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let engine = Engine::open(cfg(None)).await.unwrap();
+    let pattern = srv.url("/file?size=300000&seed=7[0-3]&name=part[0-3].bin");
+    let urls = falcon_core::batch::expand(&pattern).unwrap();
+    assert_eq!(urls.len(), 16);
+    let mut ids = vec![];
+    for u in urls.iter().take(4) {
+        ids.push(engine.add(AddRequest { url: u.clone(), dir: dir.path().into(), defer_probe: true, ..Default::default() }).await.unwrap());
+    }
+    wait_all(&engine, &ids).await;
+    for (i, id) in ids.iter().enumerate() {
+        let rec = engine.record(*id).unwrap().unwrap();
+        assert!(rec.file_path.ends_with(&format!("part{i}.bin")), "server name used: {}", rec.file_path);
+        assert_eq!(rec.total, Some(300000));
+        assert_eq!(falcon_core::checksum::hash_file(std::path::Path::new(&rec.file_path), falcon_core::HashAlgo::Sha256).unwrap(), expected_sha256(300000, 70));
+    }
+}
