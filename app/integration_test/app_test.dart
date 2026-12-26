@@ -382,8 +382,37 @@ for (\$i = 0; \$i -lt 520; \$i += 4) { for (\$j = 0; \$j -lt 360; \$j += 4) { \$
     win.setMenuTheme(mode: 1);
     final dark = await capture('20-tray-menu-dark');
     debugPrint('tray menu near-white pixels: light theme $light, dark theme $dark');
-    expect(light, greaterThan(200), reason: 'the light menu should show up as a white area');
-    expect(dark, lessThan(light ~/ 4), reason: 'the dark menu should have few white pixels');
+    // the area around the menu is the same in both captures; only the menu itself changes, by about
+    // its own size in sampled pixels (a 180 x 140 menu is about 1,500 samples)
+    expect(light - dark, greaterThan(600), reason: 'the menu should turn from white to dark');
     await tester.runAsync(() => trayManager.destroy());
+  });
+
+  testWidgets('a flood of 3,000 browser requests: Falcon stays responsive (real engine, memory measured)', (tester) async {
+    await pumpFalcon(tester, AppSettings(downloadDir: downloads.path));
+    final container = ProviderScope.containerOf(tester.element(find.byType(FalconApp)));
+    final bridge = BrowserBridge(container, engine, context: () => navigatorKey.currentContext, show: () async {});
+    final rssBefore = ProcessInfo.currentRss;
+    final sw = Stopwatch()..start();
+    for (var i = 0; i < 3000; i++) {
+      bridge.handle(BrowserRequest('download', jsonEncode({'item': {'url': '$testUrl/file/flood$i.zip?size=1000', 'filename': 'flood$i.zip'}})));
+    }
+    await settle(tester);
+    final handled = sw.elapsed;
+    // the window still answers: a frame takes well under a second
+    final f = Stopwatch()..start();
+    await tester.pump(const Duration(milliseconds: 16));
+    final frame = f.elapsed;
+    final rssAfter = ProcessInfo.currentRss;
+    debugPrint('flood: 3000 requests handled in ${handled.inMilliseconds} ms, next frame ${frame.inMilliseconds} ms, memory ${rssBefore ~/ 1048576} MB -> ${rssAfter ~/ 1048576} MB, waiting ${bridge.waiting.length}, dropped ${bridge.dropped}');
+    expect(find.byKey(const Key('nd-name')), findsOneWidget);
+    expect(bridge.waiting.length, BrowserBridge.maxWaiting);
+    expect(handled, lessThan(const Duration(seconds: 20)));
+    expect(rssAfter - rssBefore, lessThan(150 * 1048576));
+    await tester.tap(find.text('Cancel'));
+    await settle(tester);
+    expect(find.text('500 more downloads from your browser'), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.close_rounded).last);
+    await settle(tester);
   });
 }
