@@ -1,0 +1,14 @@
+
+::group::✅ Passing tests
+✅ dark mode is the default
+✅ new download: probe, category folder, download now
+✅ a bad link shows the error
+✅ sort, search, sidebar filters and counts
+✅ select, pause, resume, details panel, delete with files
+✅ batch pattern adds every address to the queue without waiting
+✅ queue view: start queue and drag to reorder
+✅ settings: light theme, speed limit and quota reach the engine
+✅ 1,000 downloads: only the visible rows are built, updates stay cheap
+::endgroup::
+
+🎉 9 tests passed.

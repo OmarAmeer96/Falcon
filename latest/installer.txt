@@ -56,6 +56,7 @@ Creating setup files
    Updating icons (Setup.exe)
    Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\falcon.exe
    Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\falcon_bridge.dll
+   Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\file_selector_windows_plugin.dll
    Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\flutter_windows.dll
    Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\msvcp140.dll
    Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\vcruntime140.dll
@@ -66,6 +67,8 @@ Creating setup files
    Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\data\flutter_assets\FontManifest.json
    Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\data\flutter_assets\NativeAssetsManifest.json
    Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\data\flutter_assets\NOTICES.Z
+   Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\data\flutter_assets\assets\fonts\GeistMono.ttf
+   Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\data\flutter_assets\assets\fonts\ReadexPro.ttf
    Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\data\flutter_assets\fonts\MaterialIcons-Regular.otf
    Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\data\flutter_assets\packages\cupertino_icons\assets\CupertinoIcons.ttf
    Compressing: D:\a\IDM-Plus\IDM-Plus\installer\..\app\build\windows\x64\runner\Release\data\flutter_assets\packages\material_ui\shaders\ink_sparkle.frag
@@ -76,11 +79,11 @@ Creating setup files
    Updating manifest (Setup.exe)
 
 
-Successful compile (14.204 sec). Resulting Setup program filename is:
-D:\a\IDM-Plus\IDM-Plus\dist\Falcon-0.1.0-setup.exe
+Successful compile (11.781 sec). Resulting Setup program filename is:
+D:\a\IDM-Plus\IDM-Plus\dist\Falcon-0.2.0-setup.exe
 
 Name                     Length
 ----                     ------
-Falcon-0.1.0-setup.exe 13010057
+Falcon-0.2.0-setup.exe 13779458
 
 

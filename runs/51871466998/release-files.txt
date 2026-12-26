@@ -1,0 +1,13 @@
+
+Name                             Length
+----                             ------
+data                             
+falcon_bridge.dll                8173568
+falcon.exe                       80896
+file_selector_windows_plugin.dll 109568
+flutter_windows.dll              21333504
+msvcp140.dll                     652136
+vcruntime140_1.dll               50544
+vcruntime140.dll                 176488
+
+

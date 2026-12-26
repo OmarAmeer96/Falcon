@@ -1,0 +1,57 @@
+
+Building Windows application...                                   221.8s
+√ Built build\windows\x64\runner\Debug\falcon.exe
+::group::❌ new download, live segments, pause, resume, finish (real engine) (failed)
+══╡ EXCEPTION CAUGHT BY FLUTTER TEST FRAMEWORK ╞════════════════════════════════════════════════════
+The following TestFailure was thrown running a test:
+Expected: true
+  Actual: <false>
+file goes to the Compressed category folder
+
+When the exception was thrown, this was the stack:
+#4      main.<anonymous closure> (file:///D:/a/IDM-Plus/IDM-Plus/app/integration_test/app_test.dart:100:5)
+<asynchronous suspension>
+#5      testWidgets.<anonymous closure>.<anonymous closure> (package:flutter_test/src/widget_tester.dart:192:15)
+<asynchronous suspension>
+#6      TestWidgetsFlutterBinding._runTestBody (package:flutter_test/src/binding.dart:1968:5)
+<asynchronous suspension>
+<asynchronous suspension>
+(elided one frame from package:stack_trace)
+
+This was caught by the test expectation on the following line:
+  file:///D:/a/IDM-Plus/IDM-Plus/app/integration_test/app_test.dart line 100
+The test description was:
+  new download, live segments, pause, resume, finish (real engine)
+════════════════════════════════════════════════════════════════════════════════════════════════════
+Test failed. See exception logs above.
+The test description was: new download, live segments, pause, resume, finish (real engine)
+
+::endgroup::
+::group::❌ batch into a queue that runs two at a time; reorder; light theme (failed)
+══╡ EXCEPTION CAUGHT BY FLUTTER TEST FRAMEWORK ╞════════════════════════════════════════════════════
+The following TestFailure was thrown running a test:
+Expected: a value less than or equal to <2>
+  Actual: <3>
+   Which: is not a value less than or equal to <2>
+
+When the exception was thrown, this was the stack:
+#4      main.<anonymous closure> (file:///D:/a/IDM-Plus/IDM-Plus/app/integration_test/app_test.dart:129:5)
+<asynchronous suspension>
+#5      testWidgets.<anonymous closure>.<anonymous closure> (package:flutter_test/src/widget_tester.dart:192:15)
+<asynchronous suspension>
+#6      TestWidgetsFlutterBinding._runTestBody (package:flutter_test/src/binding.dart:1968:5)
+<asynchronous suspension>
+<asynchronous suspension>
+(elided one frame from package:stack_trace)
+
+This was caught by the test expectation on the following line:
+  file:///D:/a/IDM-Plus/IDM-Plus/app/integration_test/app_test.dart line 129
+The test description was:
+  batch into a queue that runs two at a time; reorder; light theme
+════════════════════════════════════════════════════════════════════════════════════════════════════
+Test failed. See exception logs above.
+The test description was: batch into a queue that runs two at a time; reorder; light theme
+
+::endgroup::
+
+::error::0 tests passed, 2 failed.
