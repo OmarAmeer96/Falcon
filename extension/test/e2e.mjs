@@ -198,7 +198,7 @@ async function clickDownloads(pg, names) {
   }, names);
 }
 
-await check('a burst of 40 downloads: at most 20 go to Falcon in 10 s, the rest stay in the browser', async () => {
+await check('a burst of downloads from one page: no more than 20 go to Falcon in 10 s', async () => {
   const names = Array.from({ length: 40 }, (_, i) => `burst${i}.zip`);
   await clickDownloads(page, names);
   await sleep(8000);

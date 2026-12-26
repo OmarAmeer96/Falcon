@@ -70,6 +70,31 @@ function mediaKind(url, mime) {
   return 'file';
 }
 
+/**
+ * A download the user just started: begun in the last minute, and not before the extension started
+ * (when the browser starts, it reports every download in its history as new).
+ */
+function isFreshDownload(item, now, extensionStart, freshMs = 60000) {
+  const started = Date.parse((item && item.startTime) || '');
+  if (!Number.isFinite(started)) return false;
+  return now - started < freshMs && started > extensionStart - freshMs;
+}
+
+/** Flood guard: the same address twice within the window is one download; at most `max` per window. */
+function makeGate(max = 20, windowMs = 10000) {
+  const recent = new Map();
+  const times = [];
+  return function allow(url, now) {
+    for (const [u, t] of recent) if (now - t > windowMs) recent.delete(u);
+    while (times.length && now - times[0] > windowMs) times.shift();
+    if (recent.has(url)) return 'duplicate';
+    if (times.length >= max) return 'too many at once';
+    recent.set(url, now);
+    times.push(now);
+    return 'ok';
+  };
+}
+
 if (typeof module !== 'undefined') {
-  module.exports = { FALCON_HOST, hostOf, siteMatches, extOf, typeMatches, shouldTakeOver, mediaKind };
+  module.exports = { FALCON_HOST, hostOf, siteMatches, extOf, typeMatches, shouldTakeOver, mediaKind, isFreshDownload, makeGate };
 }

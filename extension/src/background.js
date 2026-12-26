@@ -66,31 +66,11 @@ let altUntil = 0; // an Alt+click on a link lets the browser keep that download
 // Guards against floods. When the browser starts it reports every download in its history as
 // "created"; those must never go to Falcon (that sent thousands of old downloads at once).
 const workerStart = Date.now();
-const FRESH_MS = 60000; // only downloads that started in the last minute...
-const recentUrls = new Map(); // url -> when it was last sent (the same address twice in 10 s is one download)
-const sentTimes = []; // when downloads were sent, for the rate limit
-const RATE_WINDOW_MS = 10000;
-const RATE_MAX = 20; // ...and at most 20 every 10 seconds; more stay in the browser
+const gate = makeGate(20, 10000); // at most 20 every 10 seconds; more stay in the browser
 
 /** A download the user just started (not one from the browser's history or from before a restart). */
-function isFresh(item) {
-  const started = Date.parse(item.startTime || '');
-  if (!Number.isFinite(started)) return false;
-  const now = Date.now();
-  return now - started < FRESH_MS && started > workerStart - FRESH_MS;
-}
-
-/** True when another download may go to Falcon now; records it. */
-function allowSend(url) {
-  const now = Date.now();
-  for (const [u, t] of recentUrls) if (now - t > RATE_WINDOW_MS) recentUrls.delete(u);
-  while (sentTimes.length && now - sentTimes[0] > RATE_WINDOW_MS) sentTimes.shift();
-  if (recentUrls.has(url)) return 'duplicate';
-  if (sentTimes.length >= RATE_MAX) return 'too many at once';
-  recentUrls.set(url, now);
-  sentTimes.push(now);
-  return 'ok';
-}
+const isFresh = (item) => isFreshDownload(item, Date.now(), workerStart);
+const allowSend = (url) => gate(url, Date.now());
 globalThis.falconGuards = { isFresh, allowSend };
 
 async function takeOver(item) {
