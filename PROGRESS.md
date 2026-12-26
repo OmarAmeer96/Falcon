@@ -9,8 +9,15 @@ Last updated: 2026-12-26
 - Figma design done on page "falcon" in "My Side Stuff": main window (light, dark, Arabic RTL), new download, download complete, tray menu, Windows notification, settings (connections), scheduler and queues, browser integration. Theme "Cobalt Sky", Readex Pro + Geist Mono, variables "Falcon" (Light/Dark).
 - Plan approved: `docs/ARCHITECTURE.md`, `docs/PARITY.md`, name ideas in `README.md` (branch `docs/plan`).
 
+## Where it stands (2026-12-26, 06:40 UTC)
+- M1 to M4 built and tested. Pre-releases: v0.1.0-m1 and v0.4.0-m4 are GitHub pre-releases; v0.2.0-m2 and
+  v0.3.0-m3 are on the `prereleases` branch, because GitHub refused the Actions token when creating those releases
+  (HTTP 403, cause unknown; the M4 one went through). PRs #1 to #4 are open, each into the previous milestone.
+- M4 run 51903344262: 79 engine tests, 25 screen tests, 4 app tests with the real engine, install test (quiet
+  update, saved-login cleanup) all passed. Extension browser test 8 of 8 (runs 51910742326, 51911506258).
+
 ## Waiting on
-- Nothing. Omar asked on 2026-12-26 to run M2 → M3 → M4 without pausing and to leave merging the PRs to him.
+- Omar: merging PRs #1 to #4 in order, and the hand tests. Omar asked on 2026-12-26 to run M2 → M3 → M4 without pausing and to leave merging the PRs to him.
 - Publishing the extension in the Chrome Web Store, Edge Add-ons or Mozilla's add-on site needs his OK
   (accounts, and $5 once for Chrome). Until then it's loaded from Falcon's `extension` folder.
 
