@@ -1,6 +1,8 @@
-# Temporary: finds out why the Windows job's token can't create a release. Removed after.
+# Temporary (runs when this file changes): finds out why the Windows job's token can't create a release. Removed after.
 name: release-probe
-on: workflow_dispatch
+on:
+  push:
+    paths: [".github/workflows/release-probe.yml"]
 permissions:
   contents: write
 jobs:
