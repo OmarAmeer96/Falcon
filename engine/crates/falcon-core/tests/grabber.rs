@@ -1,6 +1,7 @@
 //! Site grabber against a small local site: depth, file filters, robots.txt and the offline copy.
 
 use falcon_core::grabber::{Crawler, GrabberProject};
+use falcon_core::{Engine, EngineConfig};
 use falcon_testserver::TestServer;
 use tokio_util::sync::CancellationToken;
 
@@ -128,4 +129,23 @@ async fn one_run_at_a_time_and_edits_stay() {
     })
     .await;
     assert!(e.start_grabber(p.id).is_ok(), "it can start again once the first run has ended");
+}
+
+/// Stop means now, also while a site doesn't answer.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn stop_does_not_wait_for_a_silent_site() {
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let start_url = format!("http://{}/index.html", l.local_addr().unwrap());
+    let engine = Engine::open(EngineConfig::default()).await.unwrap();
+    let id = engine.save_grabber_project(&GrabberProject { start_url, ..Default::default() }).unwrap();
+    engine.start_grabber(id).unwrap();
+    let _silent = l.accept().await.unwrap(); // it asked, and gets no answer
+    engine.stop_grabber(id);
+    for _ in 0..100 {
+        if !engine.grabber_running(id) {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    panic!("still running");
 }

@@ -73,11 +73,13 @@ impl Engine {
         let _ = self.inner.store.touch_grabber_project(id, crate::store::now_secs());
         let crawler = Crawler { web: self.inner.web.clone() };
         let tx = self.inner.grabber_tx.clone();
-        let res = crawler
-            .crawl(&p, token, |pages, files| {
-                let _ = tx.send(GrabberEvent { project_id: id, state: "running".into(), pages: pages as u32, files: files as u32, added: 0, skipped_by_robots: 0, message: None });
-            })
-            .await;
+        let crawl = crawler.crawl(&p, token, |pages, files| {
+            let _ = tx.send(GrabberEvent { project_id: id, state: "running".into(), pages: pages as u32, files: files as u32, added: 0, skipped_by_robots: 0, message: None });
+        });
+        let res = tokio::select! {
+            _ = token.cancelled() => Err(Error::Cancelled), // also while a site doesn't answer
+            r = crawl => r,
+        };
         let r = match res {
             Ok(r) => r,
             Err(Error::Cancelled) => {

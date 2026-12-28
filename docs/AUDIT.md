@@ -49,6 +49,7 @@ Tests without a path are in `engine/crates/*/tests` or next to the code they tes
 | 20f | Low | `zip_dialog.dart` | "Select all" also chose protected files, which can't be unpacked | Only the others | `ZIP preview: pick files...` | Test |
 | 20g | Medium | `zip_preview.rs` | Files taken out of a ZIP had no "came from the internet" mark (so no SmartScreen warning) and weren't scanned for viruses | Both, as for downloads | `unpacked_files_are_marked_as_downloaded` (Windows), `unpacked_files_are_scanned` | Test |
 | 20h | Medium | `scheduler.rs` | While finished files were checked for changes, the clock stood still: a slow server could make it miss a queue's stop time | The check runs on the side, once at a time | `checking_for_changes_does_not_hold_up_the_clock` | Test |
+| 20i | Low | `grabber_run.rs` | Stopping a site grabber waited for sites that didn't answer | It stops at once | `stop_does_not_wait_for_a_silent_site` | Test |
 
 ## Freezes and wasted resources
 
