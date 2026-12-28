@@ -189,7 +189,8 @@ impl Store {
         Ok(Store { conn: Arc::new(Mutex::new(conn)) })
     }
 
-    pub fn insert(&self, r: &DownloadRecord) -> Result<i64> {
+    /// Adds a download. Returns its id and its place in the queue.
+    pub fn insert(&self, r: &DownloadRecord) -> Result<(i64, i64)> {
         let c = self.conn.lock().unwrap();
         c.execute(
             "INSERT INTO downloads (url, final_url, file_path, total, resumable, etag, last_modified, state, max_connections,
@@ -221,7 +222,34 @@ impl Store {
                 r.media,
             ],
         )?;
-        Ok(c.last_insert_rowid())
+        let id = c.last_insert_rowid();
+        let pos = c.query_row("SELECT queue_pos FROM downloads WHERE id=?1", params![id], |r| r.get(0))?;
+        Ok((id, pos))
+    }
+
+    /// (id, queue, place) of every download.
+    pub fn queue_order(&self) -> Result<Vec<(i64, i64, i64)>> {
+        let c = self.conn.lock().unwrap();
+        let mut st = c.prepare("SELECT id, queue_id, queue_pos FROM downloads")?;
+        let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+        Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
+    }
+
+    /// Sets the state of many downloads in one transaction, and clears their errors.
+    pub fn set_states(&self, ids: &[i64], state: State) -> Result<()> {
+        if ids.is_empty() {
+            return Ok(());
+        }
+        let mut c = self.conn.lock().unwrap();
+        let tx = c.transaction()?;
+        {
+            let mut st = tx.prepare_cached("UPDATE downloads SET state=?2, error=NULL WHERE id=?1")?;
+            for id in ids {
+                st.execute(params![id, state.as_str()])?;
+            }
+        }
+        tx.commit()?;
+        Ok(())
     }
 
     /// Updates the remote metadata (after a probe or a link refresh).
@@ -344,13 +372,14 @@ impl Store {
         Ok(())
     }
 
-    /// Moves a download to a queue, at the end unless `pos` is given.
-    pub fn set_queue(&self, id: i64, queue_id: i64) -> Result<()> {
-        self.conn.lock().unwrap().execute(
+    /// Moves a download to the end of a queue. Returns its place there.
+    pub fn set_queue(&self, id: i64, queue_id: i64) -> Result<i64> {
+        let c = self.conn.lock().unwrap();
+        c.execute(
             "UPDATE downloads SET queue_id=?2, queue_pos=(SELECT COALESCE(MAX(queue_pos), 0) + 1 FROM downloads WHERE queue_id=?2) WHERE id=?1",
             params![id, queue_id],
         )?;
-        Ok(())
+        Ok(c.query_row("SELECT queue_pos FROM downloads WHERE id=?1", params![id], |r| r.get(0)).optional()?.unwrap_or(0))
     }
 
     /// Rewrites the order of a queue: `ids` first, in that order, then any others as they were.
@@ -360,7 +389,10 @@ impl Store {
         let rest: Vec<i64> = {
             let mut st = tx.prepare("SELECT id FROM downloads WHERE queue_id=?1 ORDER BY queue_pos, id")?;
             let rows = st.query_map(params![queue_id], |r| r.get::<_, i64>(0))?;
-            rows.collect::<std::result::Result<Vec<_>, _>>()?.into_iter().filter(|i| !ids.contains(i)).collect()
+            {
+                let first: std::collections::HashSet<i64> = ids.iter().copied().collect();
+                rows.collect::<std::result::Result<Vec<_>, _>>()?.into_iter().filter(|i| !first.contains(i)).collect()
+            }
         };
         {
             let mut up = tx.prepare("UPDATE downloads SET queue_pos=?2 WHERE id=?1 AND queue_id=?3")?;

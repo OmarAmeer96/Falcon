@@ -51,6 +51,7 @@ struct SegCtx {
     job: Arc<Job>,
     limiter: Arc<RateLimiter>,
     quota: Arc<Quota>,
+    extra_conns: Arc<tokio::sync::Semaphore>,
     cancel: CancellationToken,
     read_timeout: Duration,
     max_retries: u32,
@@ -209,10 +210,21 @@ async fn download_track(ctx: Arc<SegCtx>, t: &Track, parallel: usize, est: &Esti
     let window = parallel * 3; // don't run too far ahead of the next segment to append
     loop {
         while set.len() < parallel && next < n && next < st.appended + window {
+            let permit = if set.is_empty() {
+                None // one connection is always allowed
+            } else {
+                match ctx.extra_conns.clone().try_acquire_owned() {
+                    Ok(p) => Some(p),
+                    Err(_) => break,
+                }
+            };
             let c = ctx.clone();
             let seg = t.plan.segments[next].clone();
             let i = next;
-            set.spawn(async move { (i, fetch_segment(c, seg).await) });
+            set.spawn(async move {
+                let _permit = permit;
+                (i, fetch_segment(c, seg).await)
+            });
             next += 1;
         }
         if set.is_empty() {
@@ -299,16 +311,16 @@ impl Engine {
         // What to download
         let (video, audio) = match spec.kind {
             MediaKind::Hls => {
-                let text = fetch_text(client, &spec.video, &headers).await?;
+                let text = self.guarded(&cancel, fetch_text(client, &spec.video, &headers)).await?;
                 let (v, _) = media::parse_hls_media(&spec.video, &text)?;
                 let a = match &spec.audio {
-                    Some(u) => Some(media::parse_hls_media(u, &fetch_text(client, u, &headers).await?)?.0),
+                    Some(u) => Some(media::parse_hls_media(u, &self.guarded(&cancel, fetch_text(client, u, &headers)).await?)?.0),
                     None => None,
                 };
                 (v, a)
             }
             MediaKind::Dash => {
-                let text = fetch_text(client, &spec.manifest_url, &headers).await?;
+                let text = self.guarded(&cancel, fetch_text(client, &spec.manifest_url, &headers)).await?;
                 let v = media::dash_plan(&spec.manifest_url, &text, &spec.video)?;
                 let a = match &spec.audio {
                     Some(id) => Some(media::dash_plan(&spec.manifest_url, &text, id)?),
@@ -349,6 +361,7 @@ impl Engine {
             job: job.clone(),
             limiter: inner.limiter.clone(),
             quota: inner.quota.clone(),
+            extra_conns: inner.extra_conns.clone(),
             cancel: cancel.clone(),
             read_timeout: cfg.read_timeout,
             max_retries: cfg.max_retries,
@@ -410,14 +423,14 @@ impl Engine {
             if any_ts {
                 final_path.set_extension("ts");
             }
-            final_path = self.free_path(&job, final_path)?;
+            final_path = self.free_path(&job, final_path).await?;
             std::fs::rename(platform::long_path(&tracks[0].out), platform::long_path(&final_path)).map_err(Error::from_io)?;
         } else {
             let Some(ffmpeg) = ffmpeg else {
                 return Err(Error::NeedsFfmpeg("The video and its sound are downloaded. Add FFmpeg in Settings > Browser, then resume to join them.".into()));
             };
             final_path.set_extension("mp4");
-            final_path = self.free_path(&job, final_path)?;
+            final_path = self.free_path(&job, final_path).await?;
             let tmp = work.join("joined.mp4");
             let inputs: Vec<&Path> = tracks.iter().map(|t| t.out.as_path()).collect();
             ffmpeg_join(&ffmpeg, &inputs, any_ts, &tmp).await?;
@@ -432,15 +445,10 @@ impl Engine {
         Ok(State::Completed)
     }
 
-    /// The path itself if nothing is there, otherwise a free "name (2).ext"; records it.
-    fn free_path(&self, job: &Job, p: PathBuf) -> Result<PathBuf> {
-        let p = if platform::long_path(&p).exists() {
-            filename::unique_path(p.parent().unwrap_or(Path::new(".")), &p.file_name().unwrap_or_default().to_string_lossy())
-        } else {
-            p
-        };
-        self.inner.store.set_file_path(job.id, &p.to_string_lossy())?;
-        *job.file_path.lock().unwrap() = p.to_string_lossy().into_owned();
+    /// The path itself if it's free, otherwise "name (2).ext"; reserved and recorded.
+    async fn free_path(&self, job: &Job, p: PathBuf) -> Result<PathBuf> {
+        let p = self.reserve_name(p.parent().unwrap_or(Path::new(".")), &p.file_name().unwrap_or_default().to_string_lossy(), job.id, false).await?;
+        self.set_path(job, &p)?;
         Ok(p)
     }
 }
@@ -450,7 +458,7 @@ impl Engine {
     /// media playlist comes back as one quality.
     pub async fn probe_media(&self, url: &str, headers: &[(String, String)]) -> Result<media::MediaInfo> {
         let h = header_map(headers);
-        let text = fetch_text(&self.inner.client, url, &h).await?;
+        let text = self.guarded(&CancellationToken::new(), fetch_text(&self.inner.client, url, &h)).await?;
         let t = text.trim_start();
         if t.starts_with("#EXTM3U") {
             if let Some(info) = media::parse_hls_master(url, &text)? {

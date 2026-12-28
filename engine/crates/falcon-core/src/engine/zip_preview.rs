@@ -42,10 +42,10 @@ impl Engine {
     async fn zip_reader(&self, url: &str, headers: &[(String, String)]) -> Result<SourceReader> {
         self.inner.proxies.warm(url).await;
         let mut src = self.source_for(url, headers)?;
-        let info = match src.probe().await {
+        let info = match self.guarded(&self.inner.shutdown, src.probe()).await {
             Err(Error::NeedsWindowsAuth(_)) => {
                 src = self.winhttp_source(url, headers);
-                src.probe().await?
+                self.guarded(&self.inner.shutdown, src.probe()).await?
             }
             r => r?,
         };

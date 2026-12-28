@@ -24,7 +24,9 @@ mod grabber_run;
 pub use grabber_run::GrabberEvent;
 mod media_run;
 mod scheduler;
+mod slots;
 mod zip_preview;
+use slots::{Names, Slots, HARD_MAX_RUNNING, NEW_JOB};
 
 /// Engine settings. Defaults follow the plan in docs/ARCHITECTURE.md.
 #[derive(Clone, Debug)]
@@ -55,6 +57,8 @@ pub struct EngineConfig {
     pub hourly_quota: u64,
     /// Most downloads running at once across all queues (0 = only the queues' own limits).
     pub max_active_total: u32,
+    /// Most connections open at once, across all downloads.
+    pub max_connections_total: u32,
     /// Run the scheduler clock (tests drive it by hand with `scheduler_tick`).
     pub scheduler: bool,
     /// Proxies (default: Windows' settings).
@@ -80,6 +84,7 @@ impl Default for EngineConfig {
             speed_limit: 0,
             hourly_quota: 0,
             max_active_total: 0,
+            max_connections_total: 96,
             scheduler: true,
             proxy: crate::net::ProxyMode::System,
         }
@@ -178,7 +183,13 @@ struct Job {
     file_path: Mutex<String>,
     finished: watch::Sender<Option<State>>,
     dirty: AtomicBool,
+    /// Held while deciding to start, stop or remove this download, so those never overlap.
+    life: Mutex<()>,
+    removed: AtomicBool,
+    /// Asked for by hand while no slot was free: its place in that line (0 = an ordinary queue item).
+    wanted: AtomicU64,
     queue_id: AtomicI64,
+    queue_pos: AtomicI64,
     limiter: Arc<RateLimiter>,
     quota_wait: AtomicBool,
 }
@@ -200,7 +211,11 @@ impl Job {
             file_path: Mutex::new(rec.file_path.clone()),
             finished: tx,
             dirty: AtomicBool::new(true),
+            life: Mutex::new(()),
+            removed: AtomicBool::new(false),
+            wanted: AtomicU64::new(0),
             queue_id: AtomicI64::new(rec.queue_id),
+            queue_pos: AtomicI64::new(rec.queue_pos),
             limiter: Arc::new(RateLimiter::new(rec.speed_limit)),
             quota_wait: AtomicBool::new(false),
         }
@@ -254,7 +269,12 @@ struct Inner {
     quota: Arc<Quota>,
     max_active_total: AtomicU32,
     adaptive: AtomicBool,
-    pump_lock: tokio::sync::Mutex<()>,
+    slots: Mutex<Slots>,
+    names: Mutex<Names>,
+    pump_wake: Arc<tokio::sync::Notify>,
+    wanted_seq: AtomicU64,
+    /// Connections beyond each download's first one (which is always allowed).
+    extra_conns: Arc<tokio::sync::Semaphore>,
     /// FFmpeg for joining video and audio (None = look next to Falcon and on PATH).
     ffmpeg_path: Mutex<Option<PathBuf>>,
     proxies: crate::net::ProxyResolver,
@@ -288,7 +308,11 @@ impl Engine {
             quota: Arc::new(Quota::new(cfg.hourly_quota)),
             max_active_total: AtomicU32::new(cfg.max_active_total),
             adaptive: AtomicBool::new(cfg.adaptive),
-            pump_lock: tokio::sync::Mutex::new(()),
+            slots: Mutex::new(Slots::default()),
+            names: Mutex::new(Names::default()),
+            pump_wake: Arc::default(),
+            wanted_seq: AtomicU64::new(1),
+            extra_conns: Arc::new(tokio::sync::Semaphore::new((cfg.max_connections_total as usize).saturating_sub(HARD_MAX_RUNNING))),
             ffmpeg_path: Mutex::new(None),
             proxies,
             scan: Mutex::new(Default::default()),
@@ -310,9 +334,14 @@ impl Engine {
                 inner.store.set_state(rec.id, State::Paused, None)?;
             }
             let segs = inner.store.segments(rec.id)?;
+            if !rec.state.is_finished() {
+                inner.names.lock().unwrap().claim(Path::new(&rec.file_path), rec.id);
+            }
             inner.jobs.lock().unwrap().insert(rec.id, Arc::new(Job::new(&rec, segs)));
         }
         let e = Engine { inner };
+        e.reload_queues()?;
+        e.spawn_pump();
         e.spawn_reporter();
         if e.inner.cfg.scheduler {
             e.spawn_scheduler();
@@ -391,33 +420,50 @@ impl Engine {
     }
 
     pub fn add_queue(&self, name: &str, max_active: u32) -> Result<i64> {
-        self.inner.store.add_queue(name, max_active)
+        let id = self.inner.store.add_queue(name, max_active)?;
+        self.reload_queues()?;
+        Ok(id)
     }
 
     /// Renames a queue, changes its limit, or starts/stops it.
     pub fn update_queue(&self, q: &QueueRecord) -> Result<()> {
         self.inner.store.update_queue(q)?;
+        self.reload_queues()?;
         self.pump();
         Ok(())
     }
 
     /// Deletes a queue; its downloads move to the main queue.
     pub fn delete_queue(&self, id: i64) -> Result<()> {
+        if id == 1 {
+            return Ok(()); // the main queue stays
+        }
         self.inner.store.delete_queue(id)?;
-        for j in self.inner.jobs.lock().unwrap().values() {
-            if j.queue_id.load(Ordering::Relaxed) == id {
-                j.queue_id.store(1, Ordering::Relaxed);
+        self.reload_queues()?;
+        self.reload_order()?;
+        self.pump();
+        Ok(())
+    }
+
+    /// Reads every download's queue and place in it again (after a change to many of them).
+    fn reload_order(&self) -> Result<()> {
+        for (id, queue, pos) in self.inner.store.queue_order()? {
+            if let Some(j) = self.job(id) {
+                j.queue_id.store(queue, Ordering::Relaxed);
+                j.queue_pos.store(pos, Ordering::Relaxed);
+                self.inner.slots.lock().unwrap().moved(id, queue);
             }
         }
-        self.pump();
         Ok(())
     }
 
     /// Moves a download to another queue (at its end).
     pub fn set_queue(&self, id: i64, queue_id: i64) -> Result<()> {
-        self.inner.store.set_queue(id, queue_id)?;
+        let pos = self.inner.store.set_queue(id, queue_id)?;
         if let Some(j) = self.job(id) {
             j.queue_id.store(queue_id, Ordering::Relaxed);
+            j.queue_pos.store(pos, Ordering::Relaxed);
+            self.inner.slots.lock().unwrap().moved(id, queue_id);
         }
         self.pump();
         Ok(())
@@ -426,52 +472,9 @@ impl Engine {
     /// Sets the order of a queue (drag and drop): `ids` first, in that order.
     pub fn reorder_queue(&self, queue_id: i64, ids: &[i64]) -> Result<()> {
         self.inner.store.reorder_queue(queue_id, ids)?;
+        self.reload_order()?;
         self.pump();
         Ok(())
-    }
-
-    /// Puts a stopped download back in its queue to wait for a free slot.
-    pub fn enqueue(&self, id: i64) -> Result<()> {
-        let job = self.job(id).ok_or_else(|| Error::Invalid("no such download".into()))?;
-        if job.running.load(Ordering::SeqCst) || job.state.lock().unwrap().is_finished() {
-            return Ok(());
-        }
-        job.finished.send_replace(None);
-        job.set_state(State::Queued, None);
-        self.inner.store.set_state(id, State::Queued, None)?;
-        self.pump();
-        Ok(())
-    }
-
-    /// Starts waiting downloads while their queues (and the overall limit) have free slots.
-    pub fn pump(&self) {
-        let eng = self.clone();
-        tokio::spawn(async move {
-            let _g = eng.inner.pump_lock.lock().await;
-            if eng.inner.shutdown.is_cancelled() {
-                return;
-            }
-            let Ok(queues) = eng.inner.store.queues() else { return };
-            let Ok(records) = eng.inner.store.all() else { return };
-            let jobs: Vec<Arc<Job>> = eng.inner.jobs.lock().unwrap().values().cloned().collect();
-            let running_in = |qid: i64| jobs.iter().filter(|j| j.running.load(Ordering::SeqCst) && j.queue_id.load(Ordering::Relaxed) == qid).count() as u32;
-            let mut total_running = jobs.iter().filter(|j| j.running.load(Ordering::SeqCst)).count() as u32;
-            let total_max = eng.inner.max_active_total.load(Ordering::Relaxed);
-            let mut waiting: Vec<&DownloadRecord> = records.iter().filter(|r| r.state == State::Queued).collect();
-            waiting.sort_by_key(|r| (r.queue_pos, r.id));
-            for q in queues.iter().filter(|q| q.running) {
-                let mut running = running_in(q.id);
-                for r in waiting.iter().filter(|r| r.queue_id == q.id) {
-                    if (q.max_active > 0 && running >= q.max_active) || (total_max > 0 && total_running >= total_max) {
-                        break;
-                    }
-                    if eng.start(r.id).is_ok() {
-                        running += 1;
-                        total_running += 1;
-                    }
-                }
-            }
-        });
     }
 
     pub fn list(&self) -> Vec<Progress> {
@@ -500,8 +503,9 @@ impl Engine {
     /// Probes the address without adding anything (for the "New download" dialog).
     pub async fn probe(&self, url: &str, headers: &[(String, String)]) -> Result<RemoteInfo> {
         self.inner.proxies.warm(url).await;
-        match self.source_for(url, headers)?.probe().await {
-            Err(Error::NeedsWindowsAuth(_)) => self.winhttp_source(url, headers).probe().await,
+        let never = CancellationToken::new();
+        match self.guarded(&never, self.source_for(url, headers)?.probe()).await {
+            Err(Error::NeedsWindowsAuth(_)) => self.guarded(&never, self.winhttp_source(url, headers).probe()).await,
             r => r,
         }
     }
@@ -557,17 +561,17 @@ impl Engine {
             let u = url::Url::parse(&req.url).map_err(|e| Error::Invalid(format!("bad address: {e}")))?;
             RemoteInfo { final_url: String::new(), total: None, resumable: false, etag: None, last_modified: None, filename: filename::pick_filename(None, &u), content_type: None }
         } else {
-            match src.probe().await {
+            let never = CancellationToken::new();
+            match self.guarded(&never, src.probe()).await {
                 Err(Error::NeedsWindowsAuth(_)) => {
                     windows_auth = true;
-                    self.winhttp_source(&req.url, &req.headers).probe().await?
+                    self.guarded(&never, self.winhttp_source(&req.url, &req.headers).probe()).await?
                 }
                 r => r?,
             }
         };
-        std::fs::create_dir_all(platform::long_path(&req.dir)).map_err(Error::from_io)?;
         let name = req.filename.as_deref().map(filename::sanitize).unwrap_or(info.filename.clone());
-        let path = self.free_name(&req.dir, &name, None);
+        let path = self.reserve_name(&req.dir, &name, NEW_JOB, true).await?;
         let conns = req.connections.unwrap_or(self.inner.cfg.default_connections).clamp(1, 32);
         let category = match &req.category {
             Some(c) => categories::by_key(c).key.to_string(),
@@ -596,7 +600,17 @@ impl Engine {
             speed_limit: req.speed_limit,
             media: req.media.as_ref().and_then(|m| serde_json::to_string(m).ok()),
         };
-        rec.id = self.inner.store.insert(&rec)?;
+        rec.id = match self.inner.store.insert(&rec) {
+            Ok((id, pos)) => {
+                rec.queue_pos = pos;
+                self.inner.names.lock().unwrap().claim(&path, id);
+                id
+            }
+            Err(e) => {
+                self.inner.names.lock().unwrap().release(&path, NEW_JOB);
+                return Err(e);
+            }
+        };
         if windows_auth {
             self.inner.store.set_windows_auth(rec.id)?;
         }
@@ -610,95 +624,54 @@ impl Engine {
         Ok(rec.id)
     }
 
-    /// A file name in `dir` that no file and no other download uses.
-    fn free_name(&self, dir: &Path, name: &str, except: Option<i64>) -> PathBuf {
-        let taken: std::collections::HashSet<PathBuf> = self
-            .inner
-            .jobs
-            .lock()
-            .unwrap()
-            .values()
-            .filter(|j| Some(j.id) != except && !j.state.lock().unwrap().is_finished())
-            .map(|j| PathBuf::from(j.file_path.lock().unwrap().as_str()))
-            .collect();
-        filename::unique_path_avoiding(dir, name, |p| taken.contains(p))
+    /// A file name in `dir` that no file and no other download uses, reserved for download `id`.
+    async fn reserve_name(&self, dir: &Path, name: &str, id: i64, create_dir: bool) -> Result<PathBuf> {
+        let (inner, dir, name) = (self.inner.clone(), dir.to_path_buf(), name.to_string());
+        // on a blocking thread: the folder may be on a slow or missing drive
+        tokio::task::spawn_blocking(move || {
+            if create_dir {
+                std::fs::create_dir_all(platform::long_path(&dir)).map_err(Error::from_io)?;
+            }
+            Ok(inner.names.lock().unwrap().reserve(&dir, &name, id))
+        })
+        .await
+        .map_err(|e| Error::Io(e.to_string()))?
     }
 
-    /// Starts or resumes a download.
-    pub fn start(&self, id: i64) -> Result<()> {
-        let job = self.job(id).ok_or_else(|| Error::Invalid("no such download".into()))?;
-        if job.running.swap(true, Ordering::SeqCst) {
-            return Ok(());
+    /// Gives a download another file path, and frees the old name.
+    fn set_path(&self, job: &Job, new: &Path) -> Result<()> {
+        self.inner.store.set_file_path(job.id, &new.to_string_lossy())?;
+        let old = std::mem::replace(&mut *job.file_path.lock().unwrap(), new.to_string_lossy().into_owned());
+        if Path::new(&old) != new {
+            self.inner.names.lock().unwrap().release(Path::new(&old), job.id);
         }
-        if job.state.lock().unwrap().is_finished() {
-            job.running.store(false, Ordering::SeqCst);
-            return Ok(());
+        Ok(())
+    }
+
+    /// Waits for `f`, but not longer than a server may stay silent, and not after a pause.
+    async fn guarded<T>(&self, cancel: &CancellationToken, f: impl std::future::Future<Output = Result<T>>) -> Result<T> {
+        let limit = self.inner.cfg.read_timeout + self.inner.cfg.connect_timeout;
+        tokio::select! {
+            _ = cancel.cancelled() => Err(Error::Cancelled),
+            r = tokio::time::timeout(limit, f) => r.unwrap_or(Err(Error::Timeout)),
         }
-        let token = self.inner.shutdown.child_token();
-        *job.cancel.lock().unwrap() = token.clone();
-        job.finished.send_replace(None);
-        job.set_state(State::Downloading, None);
-        let _ = self.inner.store.set_state(id, State::Downloading, None);
-        let inner = self.inner.clone();
-        let eng = self.clone();
-        tokio::spawn(async move {
-            let mut res = eng.run(job.clone(), token.clone()).await;
-            if matches!(res, Ok(State::Completed)) {
-                let scan = inner.scan.lock().unwrap().clone();
-                if scan.enabled {
-                    job.set_state(State::Verifying, None);
-                    let path = PathBuf::from(job.file_path.lock().unwrap().clone());
-                    if let crate::scan::ScanResult::Threat(msg) = crate::scan::scan(&scan, &path).await {
-                        res = Err(Error::Invalid(msg));
-                    }
-                }
-            }
-            let eng = eng; // keep for the pump below
-            let (state, err) = match res {
-                Ok(s) => (s, None),
-                Err(Error::Cancelled) => (State::Paused, None),
-                Err(Error::LinkExpired(c)) => (State::NeedsNewAddress, Some(format!("The link stopped working (HTTP {c}). Give Falcon a fresh link to continue."))),
-                Err(Error::RemoteChanged) => (State::RemoteChanged, Some("The file changed on the server since this download started.".into())),
-                Err(Error::DiskFull) => (State::DiskFull, Some("The disk is full. Free some space and resume.".into())),
-                Err(Error::Checksum { expected, actual }) => (State::ChecksumMismatch, Some(format!("Checksum mismatch: expected {expected}, got {actual}"))),
-                Err(Error::NeedsFfmpeg(m)) => (State::Failed, Some(m)),
-                Err(e) => (State::Failed, Some(e.to_string())),
+    }
+
+    async fn run_and_scan(&self, job: Arc<Job>, cancel: CancellationToken) -> Result<State> {
+        let done = self.run(job.clone(), cancel).await?;
+        let scan = self.inner.scan.lock().unwrap().clone();
+        if done == State::Completed && scan.enabled {
+            job.set_state(State::Verifying, None);
+            let path = PathBuf::from(job.file_path.lock().unwrap().clone());
+            let found = tokio::select! {
+                _ = self.inner.shutdown.cancelled() => return Ok(done), // quitting: the file is complete
+                r = crate::scan::scan(&scan, &path) => r,
             };
-            job.speed.store(0, Ordering::Relaxed);
-            job.connections.store(0, Ordering::Relaxed);
-            job.set_state(state, err.clone());
-            let _ = inner.store.set_state(job.id, state, err.as_deref());
-            job.quota_wait.store(false, Ordering::Relaxed);
-            job.running.store(false, Ordering::SeqCst);
-            job.finished.send_replace(Some(state));
-            let _ = inner.events_tx.send(JobEvent { id: job.id, state, file_path: job.file_path.lock().unwrap().clone(), error: err });
-            eng.pump();
-        });
-        Ok(())
-    }
-
-    /// Pauses a download. Everything received so far is flushed and kept.
-    pub async fn pause(&self, id: i64) -> Result<()> {
-        if let Some(job) = self.job(id) {
-            // a download waiting in a queue just leaves the queue
-            if !job.running.load(Ordering::SeqCst) && *job.state.lock().unwrap() == State::Queued {
-                job.set_state(State::Paused, None);
-                self.inner.store.set_state(id, State::Paused, None)?;
-                job.finished.send_replace(Some(State::Paused));
-                return Ok(());
-            }
-            let token = job.cancel.lock().unwrap().clone();
-            token.cancel();
-            if job.running.load(Ordering::SeqCst) {
-                let mut rx = job.finished.subscribe();
-                while rx.borrow().is_none() {
-                    if rx.changed().await.is_err() {
-                        break;
-                    }
-                }
+            if let crate::scan::ScanResult::Threat(msg) = found {
+                return Err(Error::Invalid(msg));
             }
         }
-        Ok(())
+        Ok(done)
     }
 
     /// Waits until the download stops and returns how it ended.
@@ -722,13 +695,19 @@ impl Engine {
 
     /// Removes a download, optionally deleting its file.
     pub async fn remove(&self, id: i64, delete_file: bool) -> Result<()> {
-        self.pause(id).await?;
-        if let Some(job) = self.inner.jobs.lock().unwrap().remove(&id) {
+        if let Some(job) = self.job(id) {
+            {
+                let _life = job.life.lock().unwrap();
+                job.removed.store(true, Ordering::SeqCst); // nothing can start it any more
+            }
+            self.pause(id).await?;
+            self.inner.jobs.lock().unwrap().remove(&id);
+            let p = PathBuf::from(job.file_path.lock().unwrap().clone());
             if delete_file {
-                let p = PathBuf::from(job.file_path.lock().unwrap().clone());
                 let _ = std::fs::remove_file(platform::long_path(&filename::part_path(&p)));
                 let _ = std::fs::remove_file(platform::long_path(&p));
             }
+            self.inner.names.lock().unwrap().release(&p, id);
         }
         self.inner.store.delete(id)
     }
@@ -738,7 +717,7 @@ impl Engine {
     pub async fn refresh_url(&self, id: i64, new_url: &str) -> Result<()> {
         let rec = self.inner.store.get(id)?.ok_or_else(|| Error::Invalid("no such download".into()))?;
         self.pause(id).await?;
-        let info = self.source_for(new_url, &rec.headers)?.probe().await?;
+        let info = self.probe(new_url, &rec.headers).await?;
         let v = Validator { etag: rec.etag.clone(), last_modified: rec.last_modified.clone(), total: rec.total };
         if v.conflicts_with(info.etag.as_deref(), info.last_modified.as_deref(), info.total) {
             return Err(Error::Invalid("That address serves a different file (size or version doesn't match).".into()));
@@ -746,15 +725,6 @@ impl Engine {
         self.inner.store.set_url(id, new_url)?;
         self.inner.store.update_remote(id, &info.final_url, rec.total.or(info.total), info.resumable, rec.etag.as_deref().or(info.etag.as_deref()), rec.last_modified.as_deref().or(info.last_modified.as_deref()))?;
         self.start(id)
-    }
-
-    /// Stops all downloads (flushing progress) — call before the app exits.
-    pub async fn shutdown(&self) {
-        let ids: Vec<i64> = self.inner.jobs.lock().unwrap().keys().copied().collect();
-        for id in ids {
-            let _ = self.pause(id).await;
-        }
-        self.inner.shutdown.cancel();
     }
 
     fn spawn_reporter(&self) {
@@ -801,21 +771,20 @@ impl Engine {
         let mut src = if inner.store.windows_auth(job.id).unwrap_or(false) { self.winhttp_source(&rec.url, &rec.headers) } else { self.source_for(&rec.url, &rec.headers)? };
         if rec.final_url.is_empty() {
             // added without a probe: find out now whether the site needs Windows sign-in
-            if let Err(Error::NeedsWindowsAuth(_)) = src.probe().await {
+            if let Err(Error::NeedsWindowsAuth(_)) = self.guarded(&cancel, src.probe()).await {
                 inner.store.set_windows_auth(job.id)?;
                 src = self.winhttp_source(&rec.url, &rec.headers);
             }
         }
         if rec.final_url.is_empty() {
             // Added without a probe (batch / import): learn the file now, and take the server's name.
-            let info = src.probe().await?;
+            let info = self.guarded(&cancel, src.probe()).await?;
             let old = PathBuf::from(&rec.file_path);
             let dir = old.parent().map(Path::to_path_buf).unwrap_or_else(|| PathBuf::from("."));
             let from_url = old.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
             if info.filename != from_url {
-                let p = self.free_name(&dir, &info.filename, Some(job.id));
-                inner.store.set_file_path(job.id, &p.to_string_lossy())?;
-                *job.file_path.lock().unwrap() = p.to_string_lossy().into_owned();
+                let p = self.reserve_name(&dir, &info.filename, job.id, false).await?;
+                self.set_path(&job, &p)?;
             }
             if rec.category == "general" {
                 inner.store.set_category(job.id, categories::classify(&info.filename, info.content_type.as_deref(), &[]))?;
@@ -831,7 +800,7 @@ impl Engine {
 
         // Re-check the remote file before resuming.
         if has_progress {
-            let info = src.probe().await?;
+            let info = self.guarded(&cancel, src.probe()).await?;
             let v = Validator { etag: rec.etag.clone(), last_modified: rec.last_modified.clone(), total: rec.total };
             if v.conflicts_with(info.etag.as_deref(), info.last_modified.as_deref(), info.total) {
                 return Err(Error::RemoteChanged);
@@ -922,14 +891,27 @@ impl Engine {
         let mut prev_level_speed: f64 = 0.0;
         let mut fatal: Option<Error> = None;
         let mut soft_failures = 0u32;
+        let mut failed_at = job.downloaded.load(Ordering::Relaxed);
 
         loop {
             // Fill free connection slots.
             while fatal.is_none() && !cancel.is_cancelled() && active < target {
+                // The first connection is always allowed; more only while Falcon's total allows.
+                let permit = if active == 0 {
+                    None
+                } else {
+                    match inner.extra_conns.clone().try_acquire_owned() {
+                        Ok(p) => Some(p),
+                        Err(_) => break,
+                    }
+                };
                 match self.assign(&job, cfg.min_split, resumable) {
                     Some(idx) => {
                         let c = ctx.clone();
-                        workers.spawn(async move { (idx, worker(c, idx).await) });
+                        workers.spawn(async move {
+                            let _permit = permit;
+                            (idx, worker(c, idx).await)
+                        });
                         active += 1;
                     }
                     None => break,
@@ -959,9 +941,14 @@ impl Engine {
                         Err(e) => {
                             // A connection gave up after its retries. If others are still working,
                             // carry on with fewer connections; its part goes back in the pool.
+                            let d = job.downloaded.load(Ordering::Relaxed);
+                            if d >= failed_at + 1024 * 1024 {
+                                soft_failures = 0; // it does get somewhere
+                            }
+                            failed_at = d;
                             soft_failures += 1;
                             if active == 0 && self.has_work(&job) {
-                                if soft_failures > cfg.max_retries {
+                                if soft_failures >= MAX_ROUNDS {
                                     fatal = Some(e);
                                     cancel.cancel();
                                 }
@@ -1045,9 +1032,8 @@ impl Engine {
             inner.store.clear_replace_file(job.id)?;
         }
         let final_path = if platform::long_path(&final_path).exists() {
-            let p = filename::unique_path(final_path.parent().unwrap_or(Path::new(".")), &final_path.file_name().unwrap_or_default().to_string_lossy());
-            inner.store.set_file_path(job.id, &p.to_string_lossy())?;
-            *job.file_path.lock().unwrap() = p.to_string_lossy().into_owned();
+            let p = self.reserve_name(final_path.parent().unwrap_or(Path::new(".")), &final_path.file_name().unwrap_or_default().to_string_lossy(), job.id, false).await?;
+            self.set_path(&job, &p)?;
             p
         } else {
             final_path
@@ -1137,6 +1123,8 @@ struct WorkerCtx {
 /// Progress that proves a connection works: only then does the retry counter start over. (Resetting it
 /// on any byte let a bad server cause endless retries.)
 const MEANINGFUL_BYTES: u64 = 64 * 1024;
+/// Connections that may give up in a row (each after its own retries) before the download stops.
+const MAX_ROUNDS: u32 = 3;
 /// How often a download that can't resume starts over from the beginning.
 const MAX_RESTARTS: u32 = 3;
 
@@ -1287,5 +1275,12 @@ async fn worker(ctx: Arc<WorkerCtx>, idx: usize) -> Result<()> {
             }
             Err(e) => return Err(e),
         }
+    }
+}
+
+impl Drop for Inner {
+    fn drop(&mut self) {
+        self.shutdown.cancel();
+        self.pump_wake.notify_one(); // lets the task that fills the slots end
     }
 }

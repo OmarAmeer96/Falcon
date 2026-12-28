@@ -171,17 +171,26 @@ pub fn unique_path_avoiding(dir: &Path, name: &str, taken: impl Fn(&Path) -> boo
     if !exists(&p) {
         return p;
     }
-    let (stem, ext) = match name.rfind('.') {
-        Some(i) if i > 0 => (&name[..i], &name[i..]),
-        _ => (name, ""),
-    };
     for n in 1..10_000 {
-        let c = dir.join(format!("{stem} ({n}){ext}"));
+        let c = dir.join(numbered(name, n));
         if !exists(&c) {
             return c;
         }
     }
-    dir.join(format!("{stem}-{}{ext}", fastrand::u32(..)))
+    dir.join(numbered(name, fastrand::u32(10_000..)))
+}
+
+/// "name (2).ext"
+pub fn numbered(name: &str, n: u32) -> String {
+    match name.rfind('.') {
+        Some(i) if i > 0 => format!("{} ({n}){}", &name[..i], &name[i..]),
+        _ => format!("{name} ({n})"),
+    }
+}
+
+/// Whether a file, or a download's partial file, is already there.
+pub fn in_use(p: &Path) -> bool {
+    exists(p)
 }
 
 fn exists(p: &Path) -> bool {
