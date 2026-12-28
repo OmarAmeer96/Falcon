@@ -297,6 +297,8 @@ struct Inner {
     grabbing: Mutex<HashMap<i64, CancellationToken>>,
     /// Schedules that started their queue and haven't seen it finish yet.
     armed: Mutex<std::collections::HashSet<i64>>,
+    /// Schedules whose finished files are being checked for changes right now.
+    syncing: Mutex<std::collections::HashSet<i64>>,
 }
 
 #[derive(Clone)]
@@ -354,6 +356,7 @@ impl Engine {
             grabber_tx: broadcast::channel(64).0,
             grabbing: Mutex::new(HashMap::new()),
             armed: Mutex::new(Default::default()),
+            syncing: Mutex::new(Default::default()),
             cfg,
             store,
             web,

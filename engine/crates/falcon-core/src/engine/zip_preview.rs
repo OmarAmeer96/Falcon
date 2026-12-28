@@ -69,7 +69,19 @@ impl Engine {
         let entries = zip_remote::list(&r).await?;
         let mut out = Vec::new();
         for e in entries.iter().filter(|e| names.contains(&e.name)) {
-            out.push(zip_remote::extract(&r, e, dest).await?);
+            let path = zip_remote::extract(&r, e, dest).await?;
+            if !e.is_dir {
+                // from the internet, like any download: Windows and the virus scanner treat it so
+                let referer = headers.iter().find(|(k, _)| k.eq_ignore_ascii_case("referer")).map(|(_, v)| v.as_str());
+                platform::mark_downloaded(&path, url, referer);
+                let scan = self.inner.scan.lock().unwrap().clone();
+                if scan.enabled {
+                    if let crate::scan::ScanResult::Threat(msg) = crate::scan::scan(&scan, &path).await {
+                        return Err(Error::Invalid(format!("{}: {msg}", e.name)));
+                    }
+                }
+            }
+            out.push(path);
         }
         Ok(out)
     }

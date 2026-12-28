@@ -56,3 +56,39 @@ async fn list_and_extract_chosen_files() {
     assert!(engine.zip_extract(&url, &[], &["../evil.txt".into()], dest.path()).await.is_err());
     assert!(!dest.path().parent().unwrap().join("evil.txt").exists());
 }
+
+/// Files taken out of a ZIP come from the internet like any download: Windows is told so, and the
+/// virus scanner sees them.
+#[cfg(windows)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn unpacked_files_are_marked_as_downloaded() {
+    let site = tempfile::tempdir().unwrap();
+    make_zip(&site.path().join("pack.zip"), 1000);
+    let srv = TestServer::start().await.unwrap();
+    srv.stats.set_static_root(site.path());
+    let engine = Engine::open(EngineConfig::default()).await.unwrap();
+    let dest = tempfile::tempdir().unwrap();
+    let files = engine.zip_extract(&srv.url("/static/pack.zip"), &[], &["readme.txt".into()], dest.path()).await.unwrap();
+    let mark = std::fs::read_to_string(format!("{}:Zone.Identifier", files[0].display())).unwrap();
+    assert!(mark.contains("ZoneId=3"), "{mark}");
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn unpacked_files_are_scanned() {
+    use std::os::unix::fs::PermissionsExt;
+    let site = tempfile::tempdir().unwrap();
+    make_zip(&site.path().join("pack.zip"), 1000);
+    let srv = TestServer::start().await.unwrap();
+    srv.stats.set_static_root(site.path());
+    let engine = Engine::open(EngineConfig::default()).await.unwrap();
+    let dest = tempfile::tempdir().unwrap();
+    let script = site.path().join("av.sh");
+    std::fs::write(&script, "#!/bin/sh\ncase \"$1\" in *readme*) exit 2;; esac\nexit 0\n").unwrap();
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    engine.set_scan(falcon_core::scan::ScanConfig { enabled: true, program: Some(script), args: "{file}".into() });
+    let url = srv.url("/static/pack.zip");
+    assert_eq!(engine.zip_extract(&url, &[], &["data/big.bin".into()], dest.path()).await.unwrap().len(), 1);
+    let e = engine.zip_extract(&url, &[], &["readme.txt".into()], dest.path()).await.unwrap_err();
+    assert!(e.to_string().contains("readme.txt"), "{e}");
+}
