@@ -221,7 +221,7 @@ pub fn start_engine(db_path: String, connections: u32) -> anyhow::Result<StartVi
     std::fs::create_dir_all(&dir)?;
     let safe = startup::begin(&dir);
     let _ = DATA_DIR.set(dir);
-    let cfg = EngineConfig { db_path: Some(db_path), default_connections: connections.clamp(1, 32), start_paused: safe, ..Default::default() };
+    let cfg = EngineConfig { db_path: Some(db_path), default_connections: connections.clamp(1, 32), start_paused: safe, hold: true, ..Default::default() };
     let e = rt().block_on(Engine::open(cfg))?;
     let repaired = e.store().repair().map(|r| match r {
         Repair::FromBackup => "backup".to_string(),
@@ -229,6 +229,13 @@ pub fn start_engine(db_path: String, connections: u32) -> anyhow::Result<StartVi
     });
     let _ = ENGINE.set(e);
     Ok(StartView { safe, repaired })
+}
+
+/// The limits and the proxy are set: downloads that wait may start. Until then none does, so that
+/// none runs faster than it should or past the proxy.
+pub fn settings_applied() -> anyhow::Result<()> {
+    engine()?.begin();
+    Ok(())
 }
 
 /// Falcon has run well for a while: the next start is an ordinary one.

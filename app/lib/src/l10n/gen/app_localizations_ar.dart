@@ -1317,6 +1317,11 @@ class SAr extends S {
       'كانت قائمة التنزيلات تالفة، ففتح Falcon أحدث نسخة منها (عمرها بضعة أيام على الأكثر).';
 
   @override
+  String startSettingsProblem(String error) {
+    return 'تعذر على Falcon تطبيق إعدادات الشبكة والأمان، لذلك لن يبدأ أي تنزيل: $error راجع الإعدادات ثم شغّل Falcon من جديد.';
+  }
+
+  @override
   String get startEmpty =>
       'كانت قائمة التنزيلات تالفة ولا توجد نسخة منها، لذا تبدأ فارغة. ملفاتك التي نزّلتها ما زالت موجودة.';
 

@@ -19,6 +19,8 @@ pub(super) struct QueueLimit {
 pub(super) struct Slots {
     running: HashMap<i64, i64>,
     queues: HashMap<i64, QueueLimit>,
+    /// No slots yet: see `EngineConfig::hold`.
+    pub held: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -39,7 +41,7 @@ impl Slots {
 
     fn check(&self, queue: i64, max_total: u32) -> Admit {
         let max = if max_total == 0 { HARD_MAX_RUNNING } else { (max_total as usize).min(HARD_MAX_RUNNING) };
-        if self.running.len() >= max {
+        if self.held || self.running.len() >= max {
             return Admit::Full;
         }
         let in_queue = self.running.values().filter(|q| **q == queue).count() as u32;

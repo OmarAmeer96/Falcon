@@ -81,6 +81,7 @@ void main() {
     tmp = await Directory.systemTemp.createTemp('falcon-it');
     downloads = Directory('${tmp.path}${Platform.pathSeparator}دانلود تجربة'); // Arabic folder name
     engine = await startEngine(dataDir: '${tmp.path}${Platform.pathSeparator}data');
+    await engine.settingsApplied(); // (main does this once the limits and the proxy are set)
   });
 
   tearDownAll(() async => engine.shutdown());

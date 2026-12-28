@@ -63,6 +63,8 @@ pub struct EngineConfig {
     pub scheduler: bool,
     /// After repeated crashes: nothing starts by itself, not even what was waiting.
     pub start_paused: bool,
+    /// Nothing runs until `begin()`: the app first passes on the user's limits and proxy.
+    pub hold: bool,
     /// Proxies (default: Windows' settings).
     pub proxy: crate::net::ProxyMode,
 }
@@ -89,6 +91,7 @@ impl Default for EngineConfig {
             max_connections_total: 96,
             scheduler: true,
             start_paused: false,
+            hold: false,
             proxy: crate::net::ProxyMode::System,
         }
     }
@@ -378,6 +381,7 @@ impl Engine {
         }
         let e = Engine { inner };
         e.reload_queues()?;
+        e.inner.slots.lock().unwrap().held = e.inner.cfg.hold;
         e.spawn_pump();
         e.spawn_reporter();
         e.spawn_backup();
@@ -386,6 +390,12 @@ impl Engine {
         }
         e.pump();
         Ok(e)
+    }
+
+    /// The settings are in place: what waits may start (after `EngineConfig::hold`).
+    pub fn begin(&self) {
+        self.inner.slots.lock().unwrap().held = false;
+        self.pump();
     }
 
     /// A copy of the list once a day, a little after the start.

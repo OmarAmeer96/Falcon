@@ -3,7 +3,10 @@ import 'dart:async';
 /// What the UI needs from the engine. The real one talks to Rust; tests use a fake.
 /// What was unusual about this start.
 class StartInfo {
-  const StartInfo({this.safe = false, this.repaired});
+  const StartInfo({this.safe = false, this.repaired, this.problem});
+
+  /// A setting that could not be applied, such as the proxy: nothing runs until Falcon starts again.
+  final String? problem;
 
   /// The last starts crashed or hung, so nothing starts by itself this time.
   final bool safe;
@@ -14,6 +17,9 @@ class StartInfo {
 
 abstract class EngineApi {
   Future<StartInfo> start({required String dbPath, required int connections});
+
+  /// The limits and the proxy are set: what waits may start. Until then nothing does.
+  Future<void> settingsApplied();
 
   /// Falcon has run well for a while (or closes properly): the next start is an ordinary one.
   Future<void> startWentWell();

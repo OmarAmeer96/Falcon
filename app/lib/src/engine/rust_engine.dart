@@ -59,6 +59,9 @@ class RustEngine implements EngineApi {
   }
 
   @override
+  Future<void> settingsApplied() => rust.settingsApplied();
+
+  @override
   Future<void> startWentWell() => rust.startWentWell();
 
   @override

@@ -18,6 +18,11 @@ Future<StartView> startEngine({
   connections: connections,
 );
 
+/// The limits and the proxy are set: downloads that wait may start. Until then none does, so that
+/// none runs faster than it should or past the proxy.
+Future<void> settingsApplied() =>
+    RustLib.instance.api.crateApiFalconSettingsApplied();
+
 /// Falcon has run well for a while: the next start is an ordinary one.
 Future<void> startWentWell() =>
     RustLib.instance.api.crateApiFalconStartWentWell();

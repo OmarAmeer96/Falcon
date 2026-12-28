@@ -2332,6 +2332,12 @@ abstract class S {
   /// **'The list of downloads was damaged, so Falcon opened its latest copy (at most a few days old).'**
   String get startRestored;
 
+  /// No description provided for @startSettingsProblem.
+  ///
+  /// In en, this message translates to:
+  /// **'Falcon could not apply your network and safety settings, so no download starts: {error} Check Settings, then start Falcon again.'**
+  String startSettingsProblem(String error);
+
   /// No description provided for @startEmpty.
   ///
   /// In en, this message translates to:

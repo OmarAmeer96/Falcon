@@ -62,6 +62,9 @@ class FakeEngine implements EngineApi {
   Future<StartInfo> start({required String dbPath, required int connections}) async => const StartInfo();
 
   @override
+  Future<void> settingsApplied() async => calls.add('settingsApplied');
+
+  @override
   Future<void> startWentWell() async => calls.add('startWentWell');
 
   @override

@@ -20,6 +20,7 @@ void main() {
   testWidgets('scrolling 5,000 downloads while 4 are running, then Resume all on 1,000', (tester) async {
     final tmp = await Directory.systemTemp.createTemp('falcon-perf');
     final engine = await startEngine(dataDir: '${tmp.path}${Platform.pathSeparator}data');
+    await engine.settingsApplied(); // (main does this once the limits and the proxy are set)
     final dl = '${tmp.path}${Platform.pathSeparator}dl';
     final parked = await engine.addQueue('Parked', 1); // stopped: nothing starts
     final seeds = [

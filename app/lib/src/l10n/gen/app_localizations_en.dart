@@ -1305,6 +1305,11 @@ class SEn extends S {
       'The list of downloads was damaged, so Falcon opened its latest copy (at most a few days old).';
 
   @override
+  String startSettingsProblem(String error) {
+    return 'Falcon could not apply your network and safety settings, so no download starts: $error Check Settings, then start Falcon again.';
+  }
+
+  @override
   String get startEmpty =>
       'The list of downloads was damaged and there was no copy of it, so it starts empty. Your downloaded files are still there.';
 

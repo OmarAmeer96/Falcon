@@ -25,6 +25,7 @@ String? startNoticeText(S l, StartInfo s) {
     if (s.safe) l.startSafe,
     if (s.repaired == 'backup') l.startRestored,
     if (s.repaired == 'empty') l.startEmpty,
+    if (s.problem != null) l.startSettingsProblem(s.problem!),
   ];
   return parts.isEmpty ? null : parts.join(' ');
 }

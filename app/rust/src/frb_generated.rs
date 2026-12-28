@@ -39,7 +39,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -1125712049;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 1217510993;
 
 // Section: executor
 
@@ -2415,6 +2415,40 @@ fn wire__crate__api__advanced__set_update_token_impl(
         },
     )
 }
+fn wire__crate__api__falcon__settings_applied_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "settings_applied",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
+                    (move || {
+                        let output_ok = crate::api::falcon::settings_applied()?;
+                        std::result::Result::Ok(output_ok)
+                    })(),
+                )
+            }
+        },
+    )
+}
 fn wire__crate__api__falcon__show_in_folder_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -3908,36 +3942,37 @@ fn pde_ffi_dispatcher_primary_impl(
         65 => wire__crate__api__falcon__set_setting_impl(port, ptr, rust_vec_len, data_len),
         66 => wire__crate__api__falcon__set_speed_limit_impl(port, ptr, rust_vec_len, data_len),
         67 => wire__crate__api__advanced__set_update_token_impl(port, ptr, rust_vec_len, data_len),
-        68 => wire__crate__api__falcon__show_in_folder_impl(port, ptr, rust_vec_len, data_len),
-        69 => wire__crate__api__falcon__shutdown_engine_impl(port, ptr, rust_vec_len, data_len),
-        70 => {
+        68 => wire__crate__api__falcon__settings_applied_impl(port, ptr, rust_vec_len, data_len),
+        69 => wire__crate__api__falcon__show_in_folder_impl(port, ptr, rust_vec_len, data_len),
+        70 => wire__crate__api__falcon__shutdown_engine_impl(port, ptr, rust_vec_len, data_len),
+        71 => {
             wire__crate__api__falcon__start_browser_bridge_impl(port, ptr, rust_vec_len, data_len)
         }
-        71 => wire__crate__api__falcon__start_engine_impl(port, ptr, rust_vec_len, data_len),
-        72 => wire__crate__api__advanced__start_grabber_impl(port, ptr, rust_vec_len, data_len),
-        73 => wire__crate__api__advanced__start_queue_now_impl(port, ptr, rust_vec_len, data_len),
-        74 => wire__crate__api__falcon__start_went_well_impl(port, ptr, rust_vec_len, data_len),
-        75 => {
+        72 => wire__crate__api__falcon__start_engine_impl(port, ptr, rust_vec_len, data_len),
+        73 => wire__crate__api__advanced__start_grabber_impl(port, ptr, rust_vec_len, data_len),
+        74 => wire__crate__api__advanced__start_queue_now_impl(port, ptr, rust_vec_len, data_len),
+        75 => wire__crate__api__falcon__start_went_well_impl(port, ptr, rust_vec_len, data_len),
+        76 => {
             wire__crate__api__falcon__stop_clipboard_watch_impl(port, ptr, rust_vec_len, data_len)
         }
-        76 => wire__crate__api__advanced__stop_grabber_impl(port, ptr, rust_vec_len, data_len),
-        77 => wire__crate__api__advanced__stop_queue_now_impl(port, ptr, rust_vec_len, data_len),
-        78 => wire__crate__api__advanced__system_action_impl(port, ptr, rust_vec_len, data_len),
-        79 => wire__crate__api__falcon__update_queue_impl(port, ptr, rust_vec_len, data_len),
-        80 => wire__crate__api__falcon__watch_clipboard_impl(port, ptr, rust_vec_len, data_len),
-        81 => wire__crate__api__falcon__watch_events_impl(port, ptr, rust_vec_len, data_len),
-        82 => {
+        77 => wire__crate__api__advanced__stop_grabber_impl(port, ptr, rust_vec_len, data_len),
+        78 => wire__crate__api__advanced__stop_queue_now_impl(port, ptr, rust_vec_len, data_len),
+        79 => wire__crate__api__advanced__system_action_impl(port, ptr, rust_vec_len, data_len),
+        80 => wire__crate__api__falcon__update_queue_impl(port, ptr, rust_vec_len, data_len),
+        81 => wire__crate__api__falcon__watch_clipboard_impl(port, ptr, rust_vec_len, data_len),
+        82 => wire__crate__api__falcon__watch_events_impl(port, ptr, rust_vec_len, data_len),
+        83 => {
             wire__crate__api__advanced__watch_grabber_events_impl(port, ptr, rust_vec_len, data_len)
         }
-        83 => wire__crate__api__falcon__watch_progress_impl(port, ptr, rust_vec_len, data_len),
-        84 => wire__crate__api__advanced__watch_schedule_events_impl(
+        84 => wire__crate__api__falcon__watch_progress_impl(port, ptr, rust_vec_len, data_len),
+        85 => wire__crate__api__advanced__watch_schedule_events_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        86 => wire__crate__api__advanced__zip_extract_impl(port, ptr, rust_vec_len, data_len),
-        87 => wire__crate__api__advanced__zip_list_impl(port, ptr, rust_vec_len, data_len),
+        87 => wire__crate__api__advanced__zip_extract_impl(port, ptr, rust_vec_len, data_len),
+        88 => wire__crate__api__advanced__zip_list_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -3954,7 +3989,7 @@ fn pde_ffi_dispatcher_sync_impl(
         40 => wire__crate__api__window__popup_place_impl(ptr, rust_vec_len, data_len),
         41 => wire__crate__api__window__popup_work_area_impl(ptr, rust_vec_len, data_len),
         62 => wire__crate__api__window__set_menu_theme_impl(ptr, rust_vec_len, data_len),
-        85 => wire__crate__api__window__window_info_impl(ptr, rust_vec_len, data_len),
+        86 => wire__crate__api__window__window_info_impl(ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }

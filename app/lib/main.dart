@@ -9,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:window_manager/window_manager.dart';
 
 import 'src/desktop/desktop.dart';
+import 'src/engine/advanced_api.dart';
 import 'src/engine/engine_api.dart';
 import 'src/engine/providers.dart';
 import 'src/engine/rust_advanced.dart';
@@ -52,6 +53,17 @@ Future<AppSettings> loadSettings(EngineApi engine) async {
   return s;
 }
 
+/// The proxy and the virus scanner, then the waiting downloads may start. If one of those can't be set,
+/// nothing starts: a download must not go past the proxy the user chose.
+Future<void> applyRest(EngineApi engine, AdvancedApi advanced, AppSettings settings) async {
+  try {
+    await applyAdvanced(advanced, settings);
+    await engine.settingsApplied();
+  } catch (e) {
+    startNotice.value = StartInfo(safe: startNotice.value.safe, repaired: startNotice.value.repaired, problem: '$e');
+  }
+}
+
 Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
   final EngineApi engine;
@@ -66,9 +78,7 @@ Future<void> main(List<String> args) async {
     return;
   }
   final advanced = RustAdvanced();
-  try {
-    await applyAdvanced(advanced, settings);
-  } catch (_) {}
+  await applyRest(engine, advanced, settings);
   final container = ProviderContainer(
     overrides: [engineProvider.overrideWithValue(engine), advancedProvider.overrideWithValue(advanced), initialSettingsProvider.overrideWithValue(settings)],
   );

@@ -195,3 +195,34 @@ async fn quitting_starts_nothing_new() {
     assert_eq!(srv.stats.requests.load(Ordering::SeqCst), seen);
     assert!(engine.list().iter().all(|p| p.state == State::Paused));
 }
+
+/// What was waiting when Falcon closed starts only once the user's limits and proxy are known.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_new_start_waits_for_the_settings() {
+    let srv = TestServer::start().await.unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("falcon.db");
+    {
+        let e = Engine::open(EngineConfig { db_path: Some(db.clone()), ..cfg() }).await.unwrap();
+        for i in 0..4 {
+            e.add(AddRequest { url: srv.url(&format!("/file/w{i}.bin?size=3000000&rate=200000")), dir: dir.path().into(), queue_id: Some(1), defer_probe: true, ..Default::default() }).await.unwrap();
+        }
+        let mut q = e.queues().unwrap().remove(0);
+        q.running = true;
+        q.max_active = 4;
+        e.update_queue(&q).unwrap();
+        e.shutdown().await;
+    }
+    let e = Engine::open(EngineConfig { db_path: Some(db), hold: true, ..cfg() }).await.unwrap();
+    let id = e.list()[0].id;
+    e.start(id).unwrap(); // also not when asked for by hand
+    let w = watch(&e);
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    assert_eq!(w.max.load(Ordering::SeqCst), 0, "nothing runs before the settings are there");
+    e.set_max_active_total(1);
+    e.begin();
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    assert_eq!(w.max.load(Ordering::SeqCst), 1);
+    assert_eq!(e.progress(id).unwrap().state, State::Downloading, "the one asked for goes first");
+    w.stop.store(true, Ordering::SeqCst);
+}

@@ -6,8 +6,14 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'fake_advanced.dart';
 import 'fake_engine.dart';
 import 'widget_test.dart' show loadFonts, pumpApp;
+
+class _NoProxy extends FakeAdvanced {
+  @override
+  Future<void> setProxy(Map<String, Object?> config) async => throw Exception('bad proxy');
+}
 
 void main() {
   setUpAll(loadFonts);
@@ -34,6 +40,20 @@ void main() {
     await tester.tap(find.byKey(const Key('start-notice-close')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('start-notice')), findsNothing);
+  });
+
+  test('downloads wait for the proxy, and stay waiting when it cannot be set', () async {
+    startNotice.value = const StartInfo();
+    final fake = FakeEngine();
+    await applyRest(fake, FakeAdvanced(), const AppSettings());
+    expect(fake.calls, contains('settingsApplied'));
+    expect(startNotice.value.problem, isNull);
+
+    final other = FakeEngine();
+    await applyRest(other, _NoProxy(), const AppSettings());
+    expect(other.calls, isNot(contains('settingsApplied')));
+    expect(startNotice.value.problem, contains('bad proxy'));
+    startNotice.value = const StartInfo();
   });
 
   testWidgets('a start that fails says why', (tester) async {
