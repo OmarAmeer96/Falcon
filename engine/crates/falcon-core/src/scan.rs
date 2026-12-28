@@ -41,6 +41,7 @@ pub async fn scan(cfg: &ScanConfig, file: &Path) -> ScanResult {
     for a in split_args(&args) {
         cmd.arg(a.replace("{file}", &file_s));
     }
+    cmd.kill_on_drop(true); // a scan that takes too long is stopped, not left running
     cmd.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
     #[cfg(windows)]
     {

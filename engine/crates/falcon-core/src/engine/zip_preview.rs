@@ -6,6 +6,9 @@ use crate::zip_remote::{self, RangeReader, ZipEntry};
 struct SourceReader {
     src: Source,
     total: u64,
+    /// The file must stay the same between the list and the last piece.
+    same: Validator,
+    timeout: Duration,
 }
 
 impl RangeReader for SourceReader {
@@ -13,23 +16,21 @@ impl RangeReader for SourceReader {
         self.total
     }
     async fn fetch(&self, start: u64, len: u64) -> Result<Vec<u8>> {
-        let (mut stream, whole) = self.src.open(start, Some(start + len), &Validator::default(), true).await?;
+        let end = start.checked_add(len).filter(|&e| e <= self.total).ok_or_else(|| Error::Invalid("not a readable ZIP file".into()))?;
+        if len == 0 {
+            return Ok(vec![]);
+        }
+        let late = |_| Error::Timeout;
+        let (mut stream, whole) = tokio::time::timeout(self.timeout, self.src.open(start, Some(end), &self.same, true)).await.map_err(late)??;
         let mut out = Vec::with_capacity(len as usize);
-        let mut skipped = 0u64;
-        while let Some(chunk) = stream.next().await {
+        let mut skip = if whole { start } else { 0 }; // the server sent the whole file: skip to our part
+        while (out.len() as u64) < len {
+            let Some(chunk) = tokio::time::timeout(self.timeout, stream.next()).await.map_err(late)? else { break };
             let chunk = chunk?;
-            if whole && skipped < start {
-                // the server sent the whole file: skip to our part
-                let skip = ((start - skipped) as usize).min(chunk.len());
-                skipped += skip as u64;
-                out.extend_from_slice(&chunk[skip..]);
-            } else {
-                out.extend_from_slice(&chunk);
-            }
-            if out.len() as u64 >= len {
-                out.truncate(len as usize);
-                break;
-            }
+            let from = skip.min(chunk.len() as u64) as usize;
+            skip -= from as u64;
+            let left = len as usize - out.len();
+            out.extend(chunk[from..].iter().take(left));
         }
         if (out.len() as u64) < len {
             return Err(Error::Network("the server sent less than asked".into()));
@@ -53,7 +54,7 @@ impl Engine {
         if !info.resumable {
             return Err(Error::Invalid("the server can't send parts of the file, so its contents can't be listed".into()));
         }
-        Ok(SourceReader { src, total })
+        Ok(SourceReader { src, total, same: Validator { etag: info.etag, last_modified: info.last_modified, total: Some(total) }, timeout: self.inner.cfg.read_timeout })
     }
 
     /// Lists a ZIP file on a server without downloading it.

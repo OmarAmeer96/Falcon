@@ -4,6 +4,7 @@
 /// When `extensions` isn't empty, keeps only addresses whose path ends with one of them.
 pub fn find_links(text: &str, extensions: &[String]) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
+    let mut seen = std::collections::HashSet::new();
     for raw in text.split(|c: char| c.is_whitespace() || c == '"' || c == '\'' || c == '<' || c == '>') {
         let lower = raw.to_ascii_lowercase();
         let start = ["https://", "http://", "ftp://"].iter().filter_map(|p| lower.find(p)).min();
@@ -20,9 +21,8 @@ pub fn find_links(text: &str, extensions: &[String]) -> Vec<String> {
                 continue;
             }
         }
-        let s = cand.to_string();
-        if !out.contains(&s) {
-            out.push(s);
+        if seen.insert(cand) {
+            out.push(cand.to_string());
         }
     }
     out
