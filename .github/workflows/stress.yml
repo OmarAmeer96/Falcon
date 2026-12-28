@@ -1,0 +1,64 @@
+# Stress tests: a flood of downloads from the browser, a hung Falcon, idle use, and the browser's
+# download history after a restart. Compares the published releases with this commit.
+# Runs only for commits whose message contains [win-ci stress], or by hand.
+name: stress
+
+on:
+  push:
+    branches: ['**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  history:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[win-ci stress]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: cargo build -p falcon-host -p falcon-cli -p falcon-testserver
+        working-directory: engine
+      - name: Download history after a browser restart
+        run: |
+          (cd extension && npm ci && npx playwright install --with-deps chromium)
+          for v in v0.4.0-m4 v0.4.1 HEAD; do
+            if [ "$v" = HEAD ]; then src=extension; else
+              git fetch --depth 1 origin "refs/tags/$v:refs/tags/$v"
+              mkdir -p "$RUNNER_TEMP/$v" && git archive "$v" extension | tar x -C "$RUNNER_TEMP/$v"
+              src="$RUNNER_TEMP/$v/extension"
+            fi
+            node "$src/build.mjs"
+            xvfb-run -a timeout 240 node extension/test/history-flood.mjs engine/target/debug "$src/build/chromium" "$v" 1000 || echo "failed: $v"
+          done
+
+  released:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[win-ci stress]')
+    runs-on: windows-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        tag: [v0.4.0-m4, v0.4.1]
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: cargo build --release -p falcon-stress -p falcon-testserver
+        working-directory: engine
+      - name: Install the published version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ matrix.tag }}
+        run: |
+          gh release download $env:TAG --pattern "Falcon-*-setup.exe" --dir "$env:RUNNER_TEMP/setup"
+          $s = (Get-ChildItem "$env:RUNNER_TEMP/setup/*.exe").FullName
+          Start-Process -FilePath $s -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/CURRENTUSER' -Wait
+      - name: Stress
+        run: ./bench/stress.ps1 -App "$env:LOCALAPPDATA/Programs/Falcon/falcon.exe"
