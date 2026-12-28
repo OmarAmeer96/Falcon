@@ -8,7 +8,8 @@
 use super::*;
 use crate::media::{self, MediaKind, MediaSpec, SegmentSpec, TrackPlan};
 use crate::source::status_error;
-use reqwest::header::{HeaderMap, RANGE};
+use crate::web::{Secrets, Web};
+use reqwest::header::{HeaderMap, HeaderValue, RANGE};
 use serde::Deserialize;
 use std::collections::BTreeMap;
 
@@ -46,8 +47,8 @@ impl Estimate {
 }
 
 struct SegCtx {
-    client: reqwest::Client,
-    headers: HeaderMap,
+    web: Web,
+    secrets: Secrets,
     job: Arc<Job>,
     limiter: Arc<RateLimiter>,
     quota: Arc<Quota>,
@@ -59,18 +60,8 @@ struct SegCtx {
     retry_max: Duration,
 }
 
-async fn fetch_text(client: &reqwest::Client, url: &str, headers: &HeaderMap) -> Result<String> {
-    let resp = client.get(url).headers(headers.clone()).send().await?;
-    let code = resp.status().as_u16();
-    if !resp.status().is_success() {
-        return Err(status_error(code));
-    }
-    let bytes = resp.bytes().await?;
-    if bytes.len() > 32 << 20 {
-        return Err(Error::Invalid("the playlist is too large".into()));
-    }
-    Ok(String::from_utf8_lossy(&bytes).into_owned())
-}
+/// Playlists are text: anything longer than this isn't one.
+const MAX_PLAYLIST: usize = 32 << 20;
 
 /// One segment, with retries. Bytes are counted in the job's progress as they arrive.
 async fn fetch_segment(ctx: Arc<SegCtx>, seg: SegmentSpec) -> Result<Vec<u8>> {
@@ -78,13 +69,13 @@ async fn fetch_segment(ctx: Arc<SegCtx>, seg: SegmentSpec) -> Result<Vec<u8>> {
     loop {
         let mut counted = 0u64;
         let r: Result<Vec<u8>> = async {
-            let mut rb = ctx.client.get(&seg.url).headers(ctx.headers.clone());
+            let mut extra = HeaderMap::new();
             if let Some((o, l)) = seg.range {
-                rb = rb.header(RANGE, format!("bytes={}-{}", o, o + l.max(1) - 1));
+                extra.insert(RANGE, HeaderValue::from_str(&format!("bytes={}-{}", o, o + l.max(1) - 1)).expect("digits"));
             }
             let resp = tokio::select! {
                 _ = ctx.cancel.cancelled() => return Err(Error::Cancelled),
-                r = rb.send() => r?,
+                r = ctx.web.get(&seg.url, &ctx.secrets, &extra) => r?,
             };
             let status = resp.status().as_u16();
             if !(200..300).contains(&status) {
@@ -305,22 +296,24 @@ impl Engine {
     pub(super) async fn run_media(&self, job: Arc<Job>, cancel: CancellationToken, rec: DownloadRecord, spec: MediaSpec) -> Result<State> {
         let inner = &self.inner;
         let cfg = &inner.cfg;
-        let headers = header_map(&rec.headers);
-        let client = &inner.client;
+        // the page's cookies are for the address the video was added with, not for wherever its
+        // playlists and segments are
+        let secrets = Secrets::new(&rec.url, &rec.headers);
+        let web = &inner.web;
 
         // What to download
         let (video, audio) = match spec.kind {
             MediaKind::Hls => {
-                let text = self.guarded(&cancel, fetch_text(client, &spec.video, &headers)).await?;
+                let text = self.guarded(&cancel, web.text(&spec.video, &secrets, MAX_PLAYLIST)).await?;
                 let (v, _) = media::parse_hls_media(&spec.video, &text)?;
                 let a = match &spec.audio {
-                    Some(u) => Some(media::parse_hls_media(u, &self.guarded(&cancel, fetch_text(client, u, &headers)).await?)?.0),
+                    Some(u) => Some(media::parse_hls_media(u, &self.guarded(&cancel, web.text(u, &secrets, MAX_PLAYLIST)).await?)?.0),
                     None => None,
                 };
                 (v, a)
             }
             MediaKind::Dash => {
-                let text = self.guarded(&cancel, fetch_text(client, &spec.manifest_url, &headers)).await?;
+                let text = self.guarded(&cancel, web.text(&spec.manifest_url, &secrets, MAX_PLAYLIST)).await?;
                 let v = media::dash_plan(&spec.manifest_url, &text, &spec.video)?;
                 let a = match &spec.audio {
                     Some(id) => Some(media::dash_plan(&spec.manifest_url, &text, id)?),
@@ -356,8 +349,8 @@ impl Engine {
 
         let parallel = rec.max_connections.clamp(1, 16) as usize;
         let ctx = Arc::new(SegCtx {
-            client: client.clone(),
-            headers,
+            web: web.clone(),
+            secrets,
             job: job.clone(),
             limiter: inner.limiter.clone(),
             quota: inner.quota.clone(),
@@ -457,8 +450,7 @@ impl Engine {
     /// Reads a playlist or manifest and lists its qualities (for the video dialog). A plain HLS
     /// media playlist comes back as one quality.
     pub async fn probe_media(&self, url: &str, headers: &[(String, String)]) -> Result<media::MediaInfo> {
-        let h = header_map(headers);
-        let text = self.guarded(&CancellationToken::new(), fetch_text(&self.inner.client, url, &h)).await?;
+        let text = self.guarded(&CancellationToken::new(), self.inner.web.text(url, &Secrets::new(url, headers), MAX_PLAYLIST)).await?;
         let t = text.trim_start();
         if t.starts_with("#EXTM3U") {
             if let Some(info) = media::parse_hls_master(url, &text)? {

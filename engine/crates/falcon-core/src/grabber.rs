@@ -5,6 +5,8 @@
 //! followed (there is no browser engine here).
 
 use crate::error::{Error, Result};
+use crate::web::{Secrets, Web};
+use reqwest::header::HeaderMap;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
@@ -327,9 +329,12 @@ pub fn rewrite(html: &str, page_url: &url::Url, page_file: &Path, map: &HashMap<
 
 // ------------------------------------------------------------------ the crawl
 
+/// More than any real robots.txt or page needs.
+const MAX_ROBOTS: usize = 1 << 20;
+const MAX_PAGE: usize = 20 << 20;
+
 pub struct Crawler {
-    pub client: reqwest::Client,
-    pub user_agent: String,
+    pub web: Web,
 }
 
 impl Crawler {
@@ -338,10 +343,10 @@ impl Crawler {
         if let Some(r) = cache.get(&origin) {
             return r.clone();
         }
-        let r = match self.client.get(format!("{origin}/robots.txt")).send().await {
-            Ok(resp) if resp.status().is_success() => Robots::parse(&resp.text().await.unwrap_or_default()),
-            Ok(resp) if resp.status().as_u16() == 401 || resp.status().as_u16() == 403 => Robots { rules: vec![(false, "/".into())], crawl_delay: None },
-            _ => Robots::default(),
+        let r = match self.web.text(&format!("{origin}/robots.txt"), &Secrets::none(), MAX_ROBOTS).await {
+            Ok(text) => Robots::parse(&text),
+            Err(Error::LinkExpired(401 | 403) | Error::NeedsLogin(_) | Error::NeedsWindowsAuth(_)) => Robots { rules: vec![(false, "/".into())], crawl_delay: None },
+            Err(_) => Robots::default(),
         };
         cache.insert(origin, r.clone());
         r
@@ -386,7 +391,7 @@ impl Crawler {
                     _ = tokio::time::sleep(Duration::from_secs_f64(wait)) => {}
                 }
             }
-            let resp = match self.client.get(page.clone()).send().await {
+            let resp = match self.web.get_checked(page.as_str(), &Secrets::none(), &HeaderMap::new(), |u| !p.same_site || site_of(u) == site).await {
                 Ok(r) if r.status().is_success() => r,
                 _ => continue,
             };
@@ -395,9 +400,9 @@ impl Crawler {
             if !is_html {
                 continue;
             }
-            let html = match resp.text().await {
-                Ok(t) if t.len() < 20 << 20 => t,
-                _ => continue,
+            let html = match crate::web::read_at_most(resp, MAX_PAGE).await {
+                Ok(b) => String::from_utf8_lossy(&b).into_owned(),
+                Err(_) => continue,
             };
             res.pages.push(page.as_str().to_string());
             on_page(res.pages.len(), res.files.len());

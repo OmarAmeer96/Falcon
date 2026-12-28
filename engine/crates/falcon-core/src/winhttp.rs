@@ -5,27 +5,53 @@
 #![cfg_attr(not(windows), allow(dead_code, unused_imports))]
 
 use crate::error::{Error, Result};
-use crate::source::{parse_content_range, ByteStream, RemoteInfo, Validator};
+use crate::source::{check_part, range_headers, read_probe, ByteStream, RemoteInfo, Validator};
 use bytes::Bytes;
+use std::time::Duration;
+use url::Url;
 
 #[derive(Clone)]
 pub struct WinHttpSource {
     pub url: String,
-    pub headers: Vec<(String, String)>,
-    /// "host:port" of an HTTP proxy, or None for a direct connection.
-    pub proxy: Option<String>,
+    pub secrets: crate::web::Secrets,
+    pub proxies: crate::net::ProxyResolver,
     pub user_agent: String,
+    pub connect_timeout: Duration,
+    pub read_timeout: Duration,
+}
+
+/// May Falcon sign in to this site with the Windows account by itself? Only on this computer, on
+/// the local network (names without a dot) and in the computer's own domain, like a browser: any
+/// other site that asks could be collecting sign-ins. For those, a login saved for the site is used.
+fn windows_account_ok(site: &Url, own_domain: Option<&str>) -> bool {
+    match site.host() {
+        Some(url::Host::Domain(d)) => {
+            let d = d.trim_end_matches('.').to_ascii_lowercase();
+            let ours = own_domain.map(|o| o.trim_matches('.').to_ascii_lowercase()).filter(|o| o.contains('.'));
+            !d.contains('.') || ours.is_some_and(|o| d == o || d.ends_with(&format!(".{o}")))
+        }
+        Some(url::Host::Ipv4(ip)) => ip.is_loopback(),
+        Some(url::Host::Ipv6(ip)) => ip.is_loopback(),
+        None => false,
+    }
+}
+
+/// Header lines for WinHTTP, which takes them as one text: a line break inside a value would
+/// become a header of its own.
+fn header_lines(headers: &[(String, String)]) -> String {
+    let clean = |s: &str| !s.is_empty() && !s.contains(['\r', '\n', '\0']);
+    headers.iter().filter(|(k, v)| clean(k) && clean(v) && !k.contains(':') && !k.eq_ignore_ascii_case("user-agent")).map(|(k, v)| format!("{k}: {v}\r\n")).collect()
 }
 
 struct Head {
     status: u16,
-    final_url: String,
+    url: Url,
     headers: Vec<(String, String)>,
 }
 
 impl Head {
-    fn get(&self, name: &str) -> Option<String> {
-        self.headers.iter().find(|(k, _)| k.eq_ignore_ascii_case(name)).map(|(_, v)| v.clone())
+    fn get(&self, name: reqwest::header::HeaderName) -> Option<String> {
+        self.headers.iter().find(|(k, _)| k.eq_ignore_ascii_case(name.as_str())).map(|(_, v)| v.clone())
     }
 }
 
@@ -43,64 +69,21 @@ impl WinHttpSource {
 impl WinHttpSource {
     pub async fn probe(&self) -> Result<RemoteInfo> {
         let me = self.clone();
-        let (head, _) = tokio::task::spawn_blocking(move || win::request(&me, Some("bytes=0-0".into()), None, false))
-            .await
-            .map_err(|e| Error::Io(e.to_string()))??;
-        let etag = head.get("etag");
-        let last_modified = head.get("last-modified");
-        let cd = head.get("content-disposition");
-        let content_type = head.get("content-type");
-        let (total, resumable) = match head.status {
-            206 => {
-                let total = head.get("content-range").and_then(|v| parse_content_range(&v)).and_then(|r| r.2);
-                (total, total.is_some())
-            }
-            200 => (head.get("content-length").and_then(|v| v.parse().ok()), false),
-            416 => (Some(0), false),
-            c => return Err(crate::source::status_error(c)),
-        };
-        let u = url::Url::parse(&head.final_url).map_err(|e| Error::Invalid(e.to_string()))?;
-        Ok(RemoteInfo { final_url: head.final_url.clone(), total, resumable, etag, last_modified, filename: crate::filename::pick_filename(cd.as_deref(), &u), content_type })
+        let head = tokio::task::spawn_blocking(move || win::send(&me, Some("bytes=0-0".into()), None).map(|r| r.1)).await.map_err(|e| Error::Io(e.to_string()))??;
+        read_probe(head.status, head.url.to_string(), |k| head.get(k))
     }
 
     pub async fn open(&self, start: u64, end: Option<u64>, v: &Validator, want_range: bool) -> Result<(ByteStream, bool)> {
-        let range = want_range.then(|| match end {
-            Some(e) => format!("bytes={}-{}", start, e.saturating_sub(1)),
-            None => format!("bytes={start}-"),
-        });
-        let if_range = if want_range { v.etag.clone().filter(|e| !e.starts_with("W/")).or_else(|| v.last_modified.clone()) } else { None };
+        let (range, if_range) = match want_range.then(|| range_headers(start, end, v)) {
+            Some((r, same)) => (Some(r), same),
+            None => (None, None),
+        };
         let (tx, rx) = tokio::sync::mpsc::channel::<Result<Bytes>>(8);
         let me = self.clone();
         let (head_tx, head_rx) = tokio::sync::oneshot::channel();
-        tokio::task::spawn_blocking(move || {
-            let _ = win::request_stream(&me, range, if_range, head_tx, tx);
-        });
+        tokio::task::spawn_blocking(move || win::request_stream(&me, range, if_range, head_tx, tx));
         let head = head_rx.await.map_err(|_| Error::Network("the connection closed".into()))??;
-        let etag = head.get("etag");
-        let lm = head.get("last-modified");
-        let whole = match head.status {
-            206 => {
-                let (a, _b, total) = head.get("content-range").and_then(|s| parse_content_range(&s)).ok_or(Error::RangeNotHonoured)?;
-                if a != start {
-                    return Err(Error::RangeNotHonoured);
-                }
-                if v.conflicts_with(etag.as_deref(), lm.as_deref(), total) {
-                    return Err(Error::RemoteChanged);
-                }
-                false
-            }
-            200 => {
-                let total = head.get("content-length").and_then(|s| s.parse().ok());
-                if v.conflicts_with(etag.as_deref(), lm.as_deref(), total) {
-                    return Err(Error::RemoteChanged);
-                }
-                if want_range && start > 0 {
-                    return Err(Error::RangeNotHonoured);
-                }
-                true
-            }
-            c => return Err(crate::source::status_error(c)),
-        };
+        let whole = check_part(head.status, start, v, want_range, |k| head.get(k))?;
         let s = futures_util::stream::unfold(rx, |mut rx| async move { rx.recv().await.map(|item| (item, rx)) });
         Ok((Box::pin(s), whole))
     }
@@ -109,6 +92,7 @@ impl WinHttpSource {
 #[cfg(windows)]
 mod win {
     use super::{Head, WinHttpSource};
+    use crate::creds::Login;
     use crate::error::{Error, Result};
     use bytes::Bytes;
     use std::ffi::c_void;
@@ -131,27 +115,60 @@ mod win {
         Error::Network(format!("{what}: {}", std::io::Error::last_os_error()))
     }
 
-    struct Req {
-        _session: H,
-        _connect: H,
+    /// Closed from the inside out: the request first, the session last.
+    pub struct Req {
         request: H,
+        _connect: H,
+        _session: H,
     }
 
-    /// Sends the request, answering sign-in challenges (Negotiate, NTLM, Basic) with your Windows
-    /// account or the login saved for the site. Returns the response head.
-    fn send(src: &WinHttpSource, range: Option<String>, if_range: Option<String>) -> Result<(Req, Head)> {
-        let u = url::Url::parse(&src.url).map_err(|e| Error::Invalid(e.to_string()))?;
-        let host = u.host_str().unwrap_or("").to_string();
-        let port = u.port_or_known_default().unwrap_or(80);
-        let secure = u.scheme() == "https";
-        let mut object = u.path().to_string();
-        if let Some(q) = u.query() {
+    enum Answer {
+        Final(Req, Head),
+        Redirect(url::Url),
+    }
+
+    /// Sends the request and follows redirects. Each site is asked on its own: it gets the
+    /// headers meant for it, and only its own login.
+    pub fn send(src: &WinHttpSource, range: Option<String>, if_range: Option<String>) -> Result<(Req, Head)> {
+        let (mut at, typed) = crate::web::split_login(&src.url)?;
+        let mut typed = typed.map(|(user, password)| Login { host: String::new(), user, password });
+        let mut downgraded = false;
+        for _ in 0..=10 {
+            let login = if downgraded { None } else { typed.take().or_else(|| crate::creds::find(&at)) };
+            match ask(src, &at, login, !downgraded, &range, &if_range)? {
+                Answer::Final(r, h) => return Ok((r, h)),
+                Answer::Redirect(next) => {
+                    downgraded |= at.scheme() == "https" && next.scheme() == "http";
+                    at = next;
+                }
+            }
+        }
+        Err(Error::Invalid("the site keeps sending Falcon on to other addresses".into()))
+    }
+
+    /// One request to one site, answering its sign-in challenges (Negotiate, NTLM, Digest, Basic)
+    /// with `login`, or with the Windows account where that is safe.
+    fn ask(src: &WinHttpSource, at: &url::Url, login: Option<Login>, may_sign_in: bool, range: &Option<String>, if_range: &Option<String>) -> Result<Answer> {
+        let host = at.host_str().unwrap_or("").to_string();
+        let needs_login = || Error::NeedsLogin(crate::web::site_name(at));
+        let port = at.port_or_known_default().unwrap_or(80);
+        let secure = at.scheme() == "https";
+        let mut object = at.path().to_string();
+        if let Some(q) = at.query() {
             object.push('?');
             object.push_str(q);
         }
+        let account = may_sign_in && super::windows_account_ok(at, std::env::var("USERDNSDOMAIN").ok().as_deref());
+        let proxy = src
+            .proxies
+            .proxy_for(at)
+            .and_then(|p| url::Url::parse(&p).ok())
+            .filter(|p| p.scheme().starts_with("http"))
+            .map(|p| format!("{}:{}", p.host_str().unwrap_or(""), p.port_or_known_default().unwrap_or(8080)));
+        let ms = |d: std::time::Duration| d.as_millis().clamp(1, i32::MAX as u128) as i32;
         unsafe {
             let agent = wide(&src.user_agent);
-            let session = match &src.proxy {
+            let session = match &proxy {
                 Some(p) => {
                     let pw = wide(p);
                     let bypass = wide("<local>");
@@ -161,6 +178,11 @@ mod win {
             };
             if session.0.is_null() {
                 return Err(last_err("WinHttpOpen"));
+            }
+            // without these a silent server keeps the thread for as long as it likes
+            let (c, r) = (ms(src.connect_timeout), ms(src.read_timeout));
+            if WinHttpSetTimeouts(session.0, c, c, r, r) == 0 {
+                return Err(last_err("WinHttpSetTimeouts"));
             }
             let host_w = wide(&host);
             let connect = H(WinHttpConnect(session.0, host_w.as_ptr(), port, 0));
@@ -174,29 +196,30 @@ mod win {
             if request.0.is_null() {
                 return Err(last_err("WinHttpOpenRequest"));
             }
-            // sign in with the Windows account to any server that asks (like a browser on an intranet)
-            let policy: u32 = WINHTTP_AUTOLOGON_SECURITY_LEVEL_LOW;
-            WinHttpSetOption(request.0, WINHTTP_OPTION_AUTOLOGON_POLICY, &policy as *const u32 as *const c_void, 4);
-            let mut extra = String::new();
-            for (k, v) in &src.headers {
-                if k.eq_ignore_ascii_case("user-agent") {
-                    continue;
-                }
-                extra.push_str(&format!("{k}: {v}\r\n"));
+            let set = |option: u32, value: u32| WinHttpSetOption(request.0, option, &value as *const u32 as *const c_void, 4) != 0;
+            // redirects are followed above, one site at a time
+            if !set(WINHTTP_OPTION_REDIRECT_POLICY, WINHTTP_OPTION_REDIRECT_POLICY_NEVER) {
+                return Err(last_err("WinHttpSetOption"));
             }
-            if let Some(r) = &range {
-                extra.push_str(&format!("Range: {r}\r\n"));
+            let policy = if account { WINHTTP_AUTOLOGON_SECURITY_LEVEL_LOW } else { WINHTTP_AUTOLOGON_SECURITY_LEVEL_PROXY_ONLY };
+            // older Windows has no "only the proxy": then nobody
+            if !set(WINHTTP_OPTION_AUTOLOGON_POLICY, policy) && !set(WINHTTP_OPTION_AUTOLOGON_POLICY, WINHTTP_AUTOLOGON_SECURITY_LEVEL_HIGH) {
+                return Err(last_err("WinHttpSetOption"));
             }
-            if let Some(ir) = &if_range {
-                extra.push_str(&format!("If-Range: {ir}\r\n"));
-            }
+            let mut headers = src.secrets.pairs(at);
+            headers.retain(|(k, _)| !k.eq_ignore_ascii_case("range") && !k.eq_ignore_ascii_case("if-range"));
+            headers.extend(range.clone().map(|r| ("Range".to_string(), r)));
+            headers.extend(if_range.clone().map(|r| ("If-Range".to_string(), r)));
+            let extra = super::header_lines(&headers);
             if !extra.is_empty() {
                 let h = wide(&extra);
-                WinHttpAddRequestHeaders(request.0, h.as_ptr(), u32::MAX, WINHTTP_ADDREQ_FLAG_ADD | WINHTTP_ADDREQ_FLAG_REPLACE);
+                if WinHttpAddRequestHeaders(request.0, h.as_ptr(), u32::MAX, WINHTTP_ADDREQ_FLAG_ADD | WINHTTP_ADDREQ_FLAG_REPLACE) == 0 {
+                    return Err(last_err("WinHttpAddRequestHeaders"));
+                }
             }
-            let login = crate::creds::find(&host);
-            let mut tried_creds = false;
-            for _round in 0..4 {
+            let mut login = login;
+            let mut own_tries = 0;
+            for _round in 0..6 {
                 if WinHttpSendRequest(request.0, std::ptr::null(), 0, std::ptr::null(), 0, 0, 0) == 0 {
                     return Err(last_err("sending the request"));
                 }
@@ -207,40 +230,46 @@ mod win {
                 if status == 401 || status == 407 {
                     let (mut supported, mut first, mut target) = (0u32, 0u32, 0u32);
                     if WinHttpQueryAuthSchemes(request.0, &mut supported, &mut first, &mut target) == 0 {
-                        return Err(Error::NeedsLogin(host));
+                        return Err(needs_login());
                     }
                     let scheme = [WINHTTP_AUTH_SCHEME_NEGOTIATE, WINHTTP_AUTH_SCHEME_NTLM, WINHTTP_AUTH_SCHEME_DIGEST, WINHTTP_AUTH_SCHEME_BASIC]
                         .into_iter()
                         .find(|s| supported & s != 0)
-                        .ok_or_else(|| Error::NeedsLogin(host.clone()))?;
-                    match &login {
-                        Some(l) if !tried_creds => {
-                            tried_creds = true;
-                            let (uw, pw) = (wide(&l.user), wide(&l.password));
-                            WinHttpSetCredentials(request.0, target, scheme, uw.as_ptr(), pw.as_ptr(), std::ptr::null_mut());
+                        .ok_or_else(needs_login)?;
+                    let windows = scheme == WINHTTP_AUTH_SCHEME_NEGOTIATE || scheme == WINHTTP_AUTH_SCHEME_NTLM;
+                    // the site's login is never offered to the proxy; the proxy is one the user or
+                    // Windows chose, so the Windows account may sign in there
+                    let proxy_asks = target == WINHTTP_AUTH_TARGET_PROXY;
+                    if let Some(l) = login.take_if(|_| !proxy_asks) {
+                        let (uw, pw) = (wide(&l.user), wide(&l.password));
+                        if WinHttpSetCredentials(request.0, target, scheme, uw.as_ptr(), pw.as_ptr(), std::ptr::null_mut()) == 0 {
+                            return Err(last_err("signing in"));
                         }
-                        _ if scheme == WINHTTP_AUTH_SCHEME_NEGOTIATE || scheme == WINHTTP_AUTH_SCHEME_NTLM => {
-                            if tried_creds || _round >= 2 {
-                                return Err(Error::NeedsLogin(host));
-                            }
-                            // no saved login: sign in as the current Windows user
-                            WinHttpSetCredentials(request.0, target, scheme, std::ptr::null(), std::ptr::null(), std::ptr::null_mut());
-                        }
-                        _ => return Err(Error::NeedsLogin(host)),
+                        own_tries = 9; // that was the answer: no other one follows
+                    } else if windows && (proxy_asks || account) && own_tries < 2 {
+                        own_tries += 1;
+                        WinHttpSetCredentials(request.0, target, scheme, std::ptr::null(), std::ptr::null(), std::ptr::null_mut());
+                    } else {
+                        return Err(needs_login());
                     }
                     continue;
                 }
                 let raw = query_string(request.0, WINHTTP_QUERY_RAW_HEADERS_CRLF)?;
-                let headers = raw
+                let headers: Vec<(String, String)> = raw
                     .lines()
                     .skip(1)
                     .filter_map(|l| l.split_once(':'))
                     .map(|(k, v)| (k.trim().to_string(), v.trim().to_string()))
                     .collect();
-                let final_url = query_url(request.0).unwrap_or_else(|| src.url.clone());
-                return Ok((Req { _session: session, _connect: connect, request }, Head { status: status as u16, final_url, headers }));
+                let head = Head { status: status as u16, url: at.clone(), headers };
+                if matches!(status, 301 | 302 | 303 | 307 | 308) {
+                    if let Some(l) = head.get(reqwest::header::LOCATION) {
+                        return Ok(Answer::Redirect(crate::web::next_address(at, l.as_bytes())?));
+                    }
+                }
+                return Ok(Answer::Final(Req { request, _connect: connect, _session: session }, head));
             }
-            Err(Error::NeedsLogin(host))
+            Err(needs_login())
         }
     }
 
@@ -263,40 +292,22 @@ mod win {
         Ok(String::from_utf16_lossy(&buf[..len as usize / 2]))
     }
 
-    unsafe fn query_url(h: *mut c_void) -> Option<String> {
-        let mut len = 0u32;
-        WinHttpQueryOption(h, WINHTTP_OPTION_URL, std::ptr::null_mut(), &mut len);
-        if len == 0 {
-            return None;
-        }
-        let mut buf = vec![0u16; len as usize / 2 + 1];
-        if WinHttpQueryOption(h, WINHTTP_OPTION_URL, buf.as_mut_ptr() as *mut c_void, &mut len) == 0 {
-            return None;
-        }
-        Some(String::from_utf16_lossy(&buf[..len as usize / 2]).trim_end_matches('\0').to_string())
-    }
-
-    pub fn request(src: &WinHttpSource, range: Option<String>, if_range: Option<String>, _body: bool) -> Result<(Head, ())> {
-        let (_req, head) = send(src, range, if_range)?;
-        Ok((head, ()))
-    }
-
     pub fn request_stream(
         src: &WinHttpSource,
         range: Option<String>,
         if_range: Option<String>,
         head_tx: tokio::sync::oneshot::Sender<Result<Head>>,
         tx: tokio::sync::mpsc::Sender<Result<Bytes>>,
-    ) -> Result<()> {
+    ) {
         let (req, head) = match send(src, range, if_range) {
             Ok(v) => v,
             Err(e) => {
                 let _ = head_tx.send(Err(e));
-                return Ok(());
+                return;
             }
         };
         if head_tx.send(Ok(head)).is_err() {
-            return Ok(());
+            return;
         }
         let mut buf = vec![0u8; 256 * 1024];
         loop {
@@ -304,14 +315,41 @@ mod win {
             let ok = unsafe { WinHttpReadData(req.request.0, buf.as_mut_ptr() as *mut c_void, buf.len() as u32, &mut read) };
             if ok == 0 {
                 let _ = tx.blocking_send(Err(last_err("reading data")));
-                return Ok(());
+                return;
             }
             if read == 0 {
-                return Ok(()); // end of the body
+                return; // end of the body
             }
             if tx.blocking_send(Ok(Bytes::copy_from_slice(&buf[..read as usize]))).is_err() {
-                return Ok(()); // the download stopped listening (paused)
+                return; // the download stopped listening (paused)
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_windows_account_stays_in_the_neighbourhood() {
+        let ok = |u: &str, d: Option<&str>| windows_account_ok(&Url::parse(u).unwrap(), d);
+        for u in ["http://intranet/x", "http://localhost:1/", "http://127.0.0.1:80/", "http://[::1]/"] {
+            assert!(ok(u, None), "{u}");
+        }
+        for u in ["https://files.example.com/", "http://10.0.0.1/", "http://192.168.1.4/", "http://corp.example/"] {
+            assert!(!ok(u, None), "{u}");
+        }
+        assert!(ok("https://files.corp.example/", Some("CORP.EXAMPLE")));
+        assert!(!ok("https://corp.example.evil.test/", Some("CORP.EXAMPLE")));
+        assert!(!ok("https://notcorp.example/", Some("CORP.EXAMPLE")));
+        assert!(!ok("https://a.com/", Some("COM")));
+    }
+
+    #[test]
+    fn no_header_can_smuggle_another() {
+        let h = |k: &str, v: &str| (k.to_string(), v.to_string());
+        let lines = header_lines(&[h("Referer", "https://a.test/"), h("X", "1\r\nCookie: stolen"), h("A\nB", "2"), h("User-Agent", "ua"), h("Range", "bytes=0-")]);
+        assert_eq!(lines, "Referer: https://a.test/\r\nRange: bytes=0-\r\n");
     }
 }

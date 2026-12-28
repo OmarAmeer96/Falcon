@@ -71,7 +71,7 @@ impl Engine {
         let _ = self.inner.grabber_tx.send(ev.clone());
         p.last_run = crate::store::now_secs();
         let _ = self.inner.store.save_grabber_project(&p);
-        let crawler = Crawler { client: self.inner.client.clone(), user_agent: self.inner.cfg.user_agent.clone() };
+        let crawler = Crawler { web: self.inner.web.clone() };
         let tx = self.inner.grabber_tx.clone();
         let res = crawler
             .crawl(&p, token, |pages, files| {

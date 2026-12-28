@@ -24,6 +24,7 @@
 //! | `need_cookie` | Answer 403 unless the `Cookie` header contains this text (browser hand-off tests) |
 //! | `need_referer` | Answer 403 unless the `Referer` header starts with this text |
 //! | `basic_user`, `basic_pass` | Ask for this Basic login (401 until the request carries it) |
+//! | `/redirect?to=URL` | (a path, not a parameter) Sends the client on to another address |
 //! | `auth=negotiate` | Ask for Windows sign-in (Negotiate / NTLM, checked with SSPI on Windows) |
 //!
 //! Streaming video playlists (segments are `/file/...` addresses, so every option above works on them):
@@ -31,7 +32,7 @@
 //! | Path | Meaning |
 //! |---|---|
 //! | `/hls/master.m3u8?segs=N&seg_size=B` | Master playlist with two qualities (360p, 720p) |
-//! | `/hls/<q>/index.m3u8?segs=N&seg_size=B` | Media playlist; `enc=1` adds AES-128 encryption, `live=1` leaves out the end tag, `extra=` is appended to segment queries |
+//! | `/hls/<q>/index.m3u8?segs=N&seg_size=B` | Media playlist; `enc=1` adds AES-128 encryption, `live=1` leaves out the end tag, `extra=` is appended to segment queries, `base=` puts another address before the segments (in master playlists also before the qualities) |
 //! | `/dash/manifest.mpd?segs=N&seg_size=B` | DASH manifest with video (720p, 360p) and audio; `drm=1` adds ContentProtection |
 
 pub mod ftp;
@@ -65,6 +66,18 @@ pub struct Stats {
     token_in_flight: Mutex<HashMap<String, usize>>,
     static_root: Mutex<Option<std::path::PathBuf>>,
     gh: Mutex<GhConfig>,
+    seen: Mutex<Vec<Seen>>,
+}
+
+/// The parts of a request that can carry secrets.
+#[derive(Clone, Debug, Default)]
+pub struct Seen {
+    pub path: String,
+    pub cookie: Option<String>,
+    pub authorization: Option<String>,
+    pub referer: Option<String>,
+    /// Every header, in lower case.
+    pub headers: Vec<(String, String)>,
 }
 
 /// A stand-in for GitHub's releases API (update tests).
@@ -94,6 +107,26 @@ impl Stats {
     /// Serves files under `dir` at `/static/...` (real media files for FFmpeg tests).
     pub fn set_static_root(&self, dir: &std::path::Path) {
         *self.static_root.lock().unwrap() = Some(dir.to_path_buf());
+    }
+
+    /// The requests so far (at most 10,000 are kept).
+    pub fn seen(&self) -> Vec<Seen> {
+        self.seen.lock().unwrap().clone()
+    }
+
+    fn note(&self, req: &Request<hyper::body::Incoming>) {
+        let text = |v: &hyper::header::HeaderValue| String::from_utf8_lossy(v.as_bytes()).into_owned();
+        let get = |k: hyper::header::HeaderName| req.headers().get(k).map(text);
+        let mut seen = self.seen.lock().unwrap();
+        if seen.len() < 10_000 {
+            seen.push(Seen {
+                path: req.uri().path().to_string(),
+                cookie: get(hyper::header::COOKIE),
+                authorization: get(hyper::header::AUTHORIZATION),
+                referer: get(hyper::header::REFERER),
+                headers: req.headers().iter().map(|(k, v)| (k.to_string(), text(v))).collect(),
+            });
+        }
     }
 
     pub fn token_count(&self, token: &str) -> u64 {
@@ -292,10 +325,12 @@ fn playlist(req: &Request<hyper::body::Incoming>) -> Option<Response<Body>> {
     let segs: u64 = m.get("segs").and_then(|v| v.parse().ok()).unwrap_or(5);
     let seg_size: u64 = m.get("seg_size").and_then(|v| v.parse().ok()).unwrap_or(100_000);
     let extra = m.get("extra").map(|e| format!("&{e}")).unwrap_or_default();
+    let base = m.get("base").cloned().unwrap_or_default();
     if path == "/hls/master.m3u8" {
         let q = format!("?segs={segs}&seg_size={seg_size}{}", m.get("extra").map(|e| format!("&extra={}", url::form_urlencoded::byte_serialize(e.as_bytes()).collect::<String>())).unwrap_or_default());
+        let variants = if base.is_empty() { String::new() } else { format!("{base}/hls/") };
         let body = format!(
-            "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-STREAM-INF:BANDWIDTH=800000,RESOLUTION=640x360\n360p/index.m3u8{q}\n#EXT-X-STREAM-INF:BANDWIDTH=2500000,RESOLUTION=1280x720\n720p/index.m3u8{q}\n"
+            "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-STREAM-INF:BANDWIDTH=800000,RESOLUTION=640x360\n{variants}360p/index.m3u8{q}\n#EXT-X-STREAM-INF:BANDWIDTH=2500000,RESOLUTION=1280x720\n{variants}720p/index.m3u8{q}\n"
         );
         return Some(text(StatusCode::OK, "application/vnd.apple.mpegurl", body));
     }
@@ -309,7 +344,7 @@ fn playlist(req: &Request<hyper::body::Incoming>) -> Option<Response<Body>> {
             body.push_str("#EXT-X-KEY:METHOD=AES-128,URI=\"key.bin\"\n");
         }
         for i in 0..segs {
-            body.push_str(&format!("#EXTINF:4.000,\n/file/{q}-{i}.ts?size={seg_size}&seed={}{extra}\n", segment_seed(q, i)));
+            body.push_str(&format!("#EXTINF:4.000,\n{base}/file/{q}-{i}.ts?size={seg_size}&seed={}{extra}\n", segment_seed(q, i)));
         }
         if !m.get("live").map(|v| v == "1").unwrap_or(false) {
             body.push_str("#EXT-X-ENDLIST\n");
@@ -341,6 +376,13 @@ fn playlist(req: &Request<hyper::body::Incoming>) -> Option<Response<Body>> {
 }
 
 async fn handle(req: Request<hyper::body::Incoming>, stats: Arc<Stats>, conn_auth: Arc<Mutex<sspi::ConnAuth>>) -> Result<Response<Body>, Infallible> {
+    stats.note(&req);
+    if req.uri().path() == "/redirect" {
+        let to = url::form_urlencoded::parse(req.uri().query().unwrap_or("").as_bytes()).find(|(k, _)| k == "to").map(|(_, v)| v.into_owned()).unwrap_or_default();
+        let mut r = empty(StatusCode::FOUND);
+        r.headers_mut().insert(hyper::header::LOCATION, to.parse().unwrap());
+        return Ok(r);
+    }
     let static_rest = if req.uri().path() == "/robots.txt" { Some("robots.txt") } else { req.uri().path().strip_prefix("/static/") };
     if let Some(rest) = static_rest {
         let root = stats.static_root.lock().unwrap().clone();

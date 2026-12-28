@@ -30,7 +30,7 @@ async fn grabs_files_to_the_chosen_depth_and_respects_robots() {
     // robots.txt is read from the server root
     std::fs::copy(root.path().join("robots.txt"), root.path().join("static/robots.txt")).unwrap();
     let out = tempfile::tempdir().unwrap();
-    let crawler = Crawler { client: reqwest::Client::new(), user_agent: "Falcon".into() };
+    let crawler = Crawler { web: falcon_core::web::Web::new("Falcon", std::time::Duration::from_secs(10), None) };
     let p = GrabberProject {
         start_url: srv.url("/static/index.html"),
         max_depth: 2,

@@ -107,8 +107,7 @@ pub fn list_logins() -> Vec<LoginView> {
 
 pub fn save_login(host: String, user: String, password: String) -> anyhow::Result<()> {
     let _g = rt().enter();
-    let host = host.trim().trim_start_matches("https://").trim_start_matches("http://").trim_start_matches("ftp://").split('/').next().unwrap_or("").to_string();
-    anyhow::ensure!(!host.is_empty() && !host.starts_with('~'), "enter a site, like files.example.com");
+    anyhow::ensure!(creds::valid_site(&host), "enter a site, like files.example.com");
     Ok(creds::save(&host, &user, &password)?)
 }
 
@@ -201,11 +200,11 @@ pub fn set_update_token(token: String) -> anyhow::Result<()> {
 }
 
 pub fn has_update_token() -> bool {
-    creds::find(creds::UPDATE_TOKEN).is_some()
+    creds::secret(creds::UPDATE_TOKEN).is_some()
 }
 
 fn update_source(api_base: Option<String>) -> update::UpdateSource {
-    let mut s = update::UpdateSource { token: creds::find(creds::UPDATE_TOKEN).map(|l| l.password), ..Default::default() };
+    let mut s = update::UpdateSource { token: creds::secret(creds::UPDATE_TOKEN), ..Default::default() };
     if let Some(b) = api_base.filter(|b| !b.is_empty()) {
         s.api_base = b;
     }

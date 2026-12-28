@@ -300,8 +300,10 @@ impl Store {
         Ok(())
     }
 
-    pub fn set_url(&self, id: i64, url: &str) -> Result<()> {
-        self.conn.lock().unwrap().execute("UPDATE downloads SET url=?2 WHERE id=?1", params![id, url])?;
+    /// A new address, with the headers that may still go there.
+    pub fn set_url(&self, id: i64, url: &str, headers: &[(String, String)]) -> Result<()> {
+        let h = serde_json::to_string(headers).unwrap_or_else(|_| "[]".into());
+        self.conn.lock().unwrap().execute("UPDATE downloads SET url=?2, headers_json=?3 WHERE id=?1", params![id, url, h])?;
         Ok(())
     }
 

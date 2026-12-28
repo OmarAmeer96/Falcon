@@ -6,7 +6,7 @@ use crate::filename;
 use crate::categories;
 use crate::limiter::{Quota, QuotaStatus, RateLimiter};
 use crate::platform;
-use crate::source::{header_map, ByteStream, HttpSource, RemoteInfo, Source, Validator};
+use crate::source::{ByteStream, HttpSource, RemoteInfo, Source, Validator};
 use crate::store::{now_secs, DownloadRecord, HashAlgo, QueueRecord, SegRecord, State, Store};
 use futures_util::StreamExt;
 use serde::Serialize;
@@ -265,7 +265,7 @@ impl Job {
 struct Inner {
     cfg: EngineConfig,
     store: Store,
-    client: reqwest::Client,
+    web: crate::web::Web,
     limiter: Arc<RateLimiter>,
     jobs: Mutex<HashMap<i64, Arc<Job>>>,
     progress_tx: broadcast::Sender<ProgressBatch>,
@@ -306,7 +306,7 @@ impl Engine {
             None => Store::open_in_memory()?,
         };
         let proxies = crate::net::ProxyResolver::new(cfg.proxy.clone());
-        let client = crate::source::build_client_with(&cfg.user_agent, cfg.connect_timeout, Some(proxies.clone()));
+        let web = crate::web::Web::new(&cfg.user_agent, cfg.connect_timeout, Some(proxies.clone()));
         let (progress_tx, _) = broadcast::channel(64);
         let (events_tx, _) = broadcast::channel(256);
         let inner = Arc::new(Inner {
@@ -329,7 +329,7 @@ impl Engine {
             armed: Mutex::new(Default::default()),
             cfg,
             store,
-            client,
+            web,
             jobs: Mutex::new(HashMap::new()),
             progress_tx,
             events_tx,
@@ -505,7 +505,7 @@ impl Engine {
     fn source_for(&self, url: &str, headers: &[(String, String)]) -> Result<Source> {
         let u = url::Url::parse(url).map_err(|e| Error::Invalid(format!("bad address: {e}")))?;
         match u.scheme() {
-            "http" | "https" => Ok(Source::Http(HttpSource { client: self.inner.client.clone(), url: url.to_string(), headers: header_map(headers), auth: Default::default() })),
+            "http" | "https" => Ok(Source::Http(HttpSource { web: self.inner.web.clone(), url: url.to_string(), secrets: crate::web::Secrets::new(url, headers) })),
             "ftp" => Ok(Source::Ftp(crate::ftp::FtpSource { url: url.to_string(), connect_timeout: self.inner.cfg.connect_timeout })),
             s => Err(Error::Invalid(format!("unsupported protocol: {s}"))),
         }
@@ -523,13 +523,14 @@ impl Engine {
 
     /// The WinHTTP source for a site with Windows sign-in, through the same proxy as reqwest would use.
     fn winhttp_source(&self, url: &str, headers: &[(String, String)]) -> Source {
-        let proxy = url::Url::parse(url)
-            .ok()
-            .and_then(|u| self.inner.proxies.proxy_for(&u))
-            .and_then(|p| url::Url::parse(&p).ok())
-            .filter(|p| p.scheme().starts_with("http"))
-            .map(|p| format!("{}:{}", p.host_str().unwrap_or(""), p.port_or_known_default().unwrap_or(8080)));
-        Source::WinHttp(crate::winhttp::WinHttpSource { url: url.to_string(), headers: headers.to_vec(), proxy, user_agent: self.inner.cfg.user_agent.clone() })
+        Source::WinHttp(crate::winhttp::WinHttpSource {
+            url: url.to_string(),
+            secrets: crate::web::Secrets::new(url, headers),
+            proxies: self.inner.proxies.clone(),
+            user_agent: self.inner.cfg.user_agent.clone(),
+            connect_timeout: self.inner.cfg.connect_timeout,
+            read_timeout: self.inner.cfg.read_timeout,
+        })
     }
 
     /// Virus scan when a download finishes.
@@ -728,12 +729,14 @@ impl Engine {
     pub async fn refresh_url(&self, id: i64, new_url: &str) -> Result<()> {
         let rec = self.inner.store.get(id)?.ok_or_else(|| Error::Invalid("no such download".into()))?;
         self.pause(id).await?;
-        let info = self.probe(new_url, &rec.headers).await?;
+        // cookies and the like were given for the old address: they stay there
+        let headers = crate::web::headers_after_move(&rec.headers, &rec.url, new_url);
+        let info = self.probe(new_url, &headers).await?;
         let v = Validator { etag: rec.etag.clone(), last_modified: rec.last_modified.clone(), total: rec.total };
         if v.conflicts_with(info.etag.as_deref(), info.last_modified.as_deref(), info.total) {
             return Err(Error::Invalid("That address serves a different file (size or version doesn't match).".into()));
         }
-        self.inner.store.set_url(id, new_url)?;
+        self.inner.store.set_url(id, new_url, &headers)?;
         self.inner.store.update_remote(id, &info.final_url, rec.total.or(info.total), info.resumable, rec.etag.as_deref().or(info.etag.as_deref()), rec.last_modified.as_deref().or(info.last_modified.as_deref()))?;
         self.start(id)
     }

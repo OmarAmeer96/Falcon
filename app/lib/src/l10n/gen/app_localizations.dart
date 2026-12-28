@@ -2095,7 +2095,7 @@ abstract class S {
   /// No description provided for @loginsSub.
   ///
   /// In en, this message translates to:
-  /// **'Kept in Windows Credential Manager and used when a site asks Falcon to sign in. Sites that use Windows sign-in work with your Windows account.'**
+  /// **'Kept in Windows Credential Manager and used when a site asks Falcon to sign in. A login is sent only to the site you enter; write *.example.com to include its subdomains. Sites on your own network that use Windows sign-in work with your Windows account.'**
   String get loginsSub;
 
   /// No description provided for @loginAdd.
