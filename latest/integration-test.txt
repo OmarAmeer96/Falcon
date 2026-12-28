@@ -26,7 +26,7 @@ links.ps1:25 char:17
     + CategoryInfo          : ObjectNotFound: (C:\Users\runneradmin\AppData:String) [Get-Item], IOException
     + FullyQualifiedErrorId : ItemNotFound,Microsoft.PowerShell.Commands.GetItemCommand
 
-Building Windows application...                                   163.9s
+Building Windows application...                                   123.2s
 √ Built build\windows\x64\runner\Debug\falcon.exe
 ::group::✅ Passing tests
 ✅ new download, live segments, pause, resume, finish (real engine)
@@ -36,7 +36,7 @@ Building Windows application...                                   163.9s
 ✅ the tray menu follows Falcon's theme (real Windows menu, screen capture)
 tray menu near-white pixels: light theme 11564, dark theme 10231
 ✅ a flood of 3,000 browser requests: Falcon stays responsive (real engine, memory measured)
-flood: 3000 requests handled in 686 ms, next frame 30 ms, memory 598 MB -> 606 MB, waiting 500, dropped 2499
+flood: 3000 requests handled in 670 ms, next frame 29 ms, memory 587 MB -> 595 MB, waiting 500, dropped 2499
 ::endgroup::
 
 🎉 6 tests passed.

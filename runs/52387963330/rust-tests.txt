@@ -1,0 +1,338 @@
+    Updating crates.io index
+   Compiling falcon-testserver v0.4.2 (D:\a\Falcon\Falcon\engine\crates\falcon-testserver)
+   Compiling falcon-core v0.4.2 (D:\a\Falcon\Falcon\engine\crates\falcon-core)
+   Compiling falcon-ipc v0.4.2 (D:\a\Falcon\Falcon\engine\crates\falcon-ipc)
+   Compiling falcon-host v0.4.2 (D:\a\Falcon\Falcon\engine\crates\falcon-host)
+   Compiling falcon-stress v0.4.2 (D:\a\Falcon\Falcon\engine\crates\falcon-stress)
+   Compiling falcon-cli v0.4.2 (D:\a\Falcon\Falcon\engine\crates\falcon-cli)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 01s
+     Running unittests src\main.rs (target\debug\build\falcon-cli/5d10a0af09150206\out\falcon_cli-5d10a0af09150206.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\kill_resume.rs (target\debug\build\falcon-cli/0c3d5823e4e6486e\out\kill_resume-0c3d5823e4e6486e.exe)
+
+running 1 test
+test kill_mid_download_then_resume_gives_matching_checksum ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 8.31s
+
+     Running unittests src\lib.rs (target\debug\build\falcon-core/d4afd874b8b9a8d5\out\falcon_core-d4afd874b8b9a8d5.exe)
+
+running 58 tests
+test batch::tests::numeric_ranges_keep_padding ... ok
+test batch::tests::non_ranges_are_literal ... ok
+test batch::tests::letters_and_products ... ok
+test batch::tests::limits_and_wildcard ... ok
+test categories::tests::picks_categories ... ok
+test creds::tests::names_of_an_address ... ok
+test engine::tests::parts_stay_close_together_on_drives_without_sparse_files ... ok
+test filename::tests::numbered_names ... ok
+test filename::tests::plain_quoted_with_semicolon ... ok
+test filename::tests::rfc5987_arabic ... ok
+test filename::tests::sanitize_windows ... ok
+test filename::tests::truncate_keeps_extension_and_utf8 ... ok
+test filename::tests::url_fallback_decodes ... ok
+test ftp::tests::no_commands_in_addresses ... ok
+test creds::tests::subdomains_only_when_asked_for ... ok
+test grabber::tests::links_and_rewrite ... ok
+test grabber::tests::local_network ... ok
+test grabber::tests::robots_rules ... ok
+test import_export::tests::ef2_roundtrip ... ok
+test import_export::tests::exports_hold_no_password_and_no_extra_lines ... ok
+test import_export::tests::json_roundtrip ... ok
+test import_export::tests::plain_lists ... ok
+test creds::tests::a_login_is_for_its_own_site ... ok
+test limiter::tests::quota_blocks_until_next_window ... ok
+test links::tests::finds_links ... ok
+test media::tests::dash_periods_are_all_there_or_refused ... ok
+test media::tests::dash_refuses_drm_and_live ... ok
+test media::tests::dash_template_and_timeline ... ok
+test media::tests::hls_master_variants_best_first ... ok
+test media::tests::hls_media_segments_and_refusals ... ok
+test media::tests::impossible_ranges_are_refused ... ok
+test net::tests::lists_and_bypass ... ok
+test net::tests::manual_modes ... ok
+test platform::tests::only_built_in_drives_count ... ok
+test platform::tests::the_mark_holds_no_secrets_and_no_extra_lines ... ok
+test platform::tests::the_session_id_stays_the_same ... ok
+test scan::tests::args ... ok
+test schedule::tests::daily_start_on_allowed_days_within_grace ... ok
+test schedule::tests::once_and_midnight ... ok
+test schedule::tests::sync_interval ... ok
+test source::tests::content_range ... ok
+test source::tests::schemes ... ok
+test source::tests::validator ... ok
+test startup::tests::two_failed_starts_make_a_safe_one ... ok
+test update::tests::signatures_from_ssh_keygen ... ok
+test update::tests::versions ... ok
+test vault::tests::seals_and_opens ... ok
+test web::tests::a_login_leaves_the_address ... ok
+test web::tests::logins_belong_to_one_origin ... ok
+test web::tests::private_headers_stay_home ... ok
+test web::tests::redirects_only_to_web_addresses ... ok
+test web::tests::what_counts_as_the_same_site ... ok
+test winhttp::tests::no_header_can_smuggle_another ... ok
+test winhttp::tests::the_windows_account_stays_in_the_neighbourhood ... ok
+test zip_remote::tests::zip_slip_is_refused ... ok
+test grabber::tests::a_page_of_open_quotes_is_read_quickly ... ok
+test error::tests::no_address_in_messages ... ok
+test limiter::tests::rate_limiter_paces ... ok
+
+test result: ok. 58 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.53s
+
+     Running tests\engine.rs (target\debug\build\falcon-core/c22a4ad5061b8f1b\out\engine-c22a4ad5061b8f1b.exe)
+
+running 19 tests
+test arabic_filename_and_long_folder_names ... ok
+test a_chosen_name_stays ... ok
+test checksum_is_verified ... ok
+test changed_file_is_detected_on_resume ... ok
+test disk_full_pauses_and_resumes ... ok
+test expired_link_waits_for_a_new_address_then_continues ... ok
+test adaptive_download_matches_checksum_and_uses_several_connections ... ok
+test no_range_support_falls_back_to_one_connection ... ok
+test fixed_connections_open_all_at_once ... ok
+test damaged_partial_file_is_downloaded_again ... ok
+test pause_reopen_and_resume_without_restarting ... ok
+test progress_events_are_batched_at_most_five_per_second ... ok
+test stall_or_drop_without_ranges_starts_over ... ok
+test stalled_connections_never_corrupt_the_file ... ok
+test starting_over_clears_the_progress_before_the_file ... ok
+test survives_repeated_connection_drops ... ok
+test unknown_length_stream_downloads ... ok
+test progress_is_saved_with_few_writes ... ok
+test a_killed_falcon_goes_on_where_it_was ... ok
+
+test result: ok. 19 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 12.70s
+
+     Running tests\ftp.rs (target\debug\build\falcon-core/9f4bf57468c66635\out\ftp-9f4bf57468c66635.exe)
+
+running 5 tests
+test ftp_drops_are_retried_with_rest ... ok
+test ftp_cut_transfer_of_unknown_size_is_not_complete ... ok
+test ftp_stall_never_corrupts ... ok
+test ftp_segmented_download ... ok
+test ftp_pause_and_resume ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.60s
+
+     Running tests\grabber.rs (target\debug\build\falcon-core/4de3dd40ce1fb2a1\out\grabber-4de3dd40ce1fb2a1.exe)
+
+running 4 tests
+test stop_does_not_wait_for_a_silent_site ... ok
+test grabs_files_to_the_chosen_depth_and_respects_robots ... ok
+test grabber_project_adds_downloads_once ... ok
+test one_run_at_a_time_and_edits_stay ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.39s
+
+     Running tests\growth.rs (target\debug\build\falcon-core/7cbba9c3a4545409\out\growth-7cbba9c3a4545409.exe)
+
+running 1 test
+test finished_downloads_leave_nothing_in_memory ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 28.19s
+
+     Running tests\hostile_input.rs (target\debug\build\falcon-core/9f88a6d1137ac181\out\hostile_input-9f88a6d1137ac181.exe)
+
+running 7 tests
+test paths_stay_in_their_folder ... ok
+test file_names ... ok
+test zip_bombs ... ok
+test playlists ... ok
+test web_pages_and_robots ... ok
+test addresses_and_lists ... ok
+test zip_files ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.68s
+
+     Running tests\limits.rs (target\debug\build\falcon-core/c52361471b53893c\out\limits-c52361471b53893c.exe)
+
+running 8 tests
+test a_new_address_waits_for_a_free_slot ... ok
+test pause_and_quit_dont_wait_for_a_silent_server ... ok
+test a_pause_is_never_lost ... ok
+test quitting_starts_nothing_new ... ok
+test simultaneous_adds_never_share_a_file_name ... ok
+test a_new_start_waits_for_the_settings ... ok
+test resume_respects_the_queue_limit ... ok
+test start_true_respects_the_overall_limit_and_the_connection_cap ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.10s
+
+     Running tests\media.rs (target\debug\build\falcon-core/da4bf8531f27ebfa\out\media-da4bf8531f27ebfa.exe)
+
+running 8 tests
+test dash_video_and_audio_without_ffmpeg_waits_for_it ... ok
+test a_failed_join_keeps_the_segments_under_a_new_name ... ok
+test hls_variant_downloads_in_order_with_drops ... ok
+test real_hls_is_joined_into_mp4_by_ffmpeg ... ok
+test refuses_encrypted_and_live_hls ... ok
+test large_segments_join_correctly ... ok
+test hls_pause_and_resume_keeps_appended_segments ... ok
+test a_damaged_track_starts_over ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.03s
+
+     Running tests\net.rs (target\debug\build\falcon-core/431ea727b796d37a\out\net-431ea727b796d37a.exe)
+
+running 3 tests
+test downloads_through_an_http_proxy ... ok
+test basic_login_from_saved_logins ... ok
+test windows_sign_in ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.13s
+
+     Running tests\origins.rs (target\debug\build\falcon-core/a92588503fd903d4\out\origins-a92588503fd903d4.exe)
+
+running 8 tests
+test a_login_in_the_address_stays_there ... ok
+test a_login_for_one_port_stays_there ... ok
+test a_browser_download_brings_its_cookie_and_page ... ok
+test a_new_address_elsewhere_gets_no_old_cookie ... ok
+test video_cookies_stay_on_their_site ... ok
+test zip_preview_keeps_cookies_home ... ok
+test windows_sign_in_only_where_it_is_asked ... ok
+test a_login_goes_only_to_the_site_that_asked ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.42s
+
+     Running tests\queues.rs (target\debug\build\falcon-core/23c5e95c61e95df1\out\queues-23c5e95c61e95df1.exe)
+
+running 8 tests
+test hourly_quota_pauses_downloads_until_reset ... ok
+test batch_adds_without_probing_then_learns_the_file ... ok
+test same_name_downloads_get_their_own_files ... ok
+test stop_events_for_notifications ... ok
+test upgrades_a_version_one_database ... ok
+test overall_limit_and_extra_queues ... ok
+test queue_runs_at_most_its_limit_in_order ... ok
+test per_download_speed_limit_holds ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.13s
+
+     Running tests\scan.rs (target\debug\build\falcon-core/fad4150511645e88\out\scan-fad4150511645e88.exe)
+
+running 1 test
+test defender_scans_a_clean_download ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.85s
+
+     Running tests\schedule.rs (target\debug\build\falcon-core/121ae3c6c8e5f428\out\schedule-121ae3c6c8e5f428.exe)
+
+running 3 tests
+test checking_for_changes_does_not_hold_up_the_clock ... ok
+test periodic_sync_redownloads_changed_files_in_place ... ok
+test schedule_starts_stops_and_reports_finished ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.51s
+
+     Running tests\store_safety.rs (target\debug\build\falcon-core/66212204ff312b28\out\store_safety-66212204ff312b28.exe)
+
+running 7 tests
+test a_newer_list_is_left_alone ... ok
+test a_finished_file_is_not_downloaded_again ... ok
+test an_old_list_is_kept_and_its_secrets_wiped ... ok
+test cookies_and_logins_are_not_readable_and_go_when_done ... ok
+test a_safe_start_starts_nothing ... ok
+test removing_an_unfinished_download_spares_other_files ... ok
+test a_damaged_list_comes_back_from_its_copy ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.20s
+
+     Running tests\update.rs (target\debug\build\falcon-core/ebe572c7f4e9a240\out\update-ebe572c7f4e9a240.exe)
+
+running 2 tests
+test private_repo_needs_the_token_and_it_stays_there ... ok
+test only_what_the_key_signed_is_installed ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.50s
+
+     Running tests\zip.rs (target\debug\build\falcon-core/3f361b2049a7d907\out\zip-3f361b2049a7d907.exe)
+
+running 2 tests
+test unpacked_files_are_marked_as_downloaded ... ok
+test list_and_extract_chosen_files ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.58s
+
+     Running unittests src\main.rs (target\debug\build\falcon-host/9b25d80439f7ce8f\out\falcon_host-9b25d80439f7ce8f.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\host.rs (target\debug\build\falcon-host/a4ad10ec59554b13\out\host-a4ad10ec59554b13.exe)
+
+running 2 tests
+test ping_without_falcon_says_not_running ... ok
+test host_forwards_messages_to_falcon ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.11s
+
+     Running unittests src\lib.rs (target\debug\build\falcon-ipc/6a4f8276dfeabf2a\out\falcon_ipc-6a4f8276dfeabf2a.exe)
+
+running 8 tests
+test tests::envelopes_and_old_messages ... ok
+test pending::tests::the_apps_answer_is_the_reply ... ok
+test pending::tests::an_app_that_is_closing_refuses_at_once ... ok
+test tests::framing_roundtrip ... ok
+test tests::request_json ... ok
+test tests::wrong_lengths_dont_allocate_or_panic ... ok
+test pending::tests::no_answer_means_refused_and_a_late_answer_is_told ... ok
+test tests::random_messages ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.33s
+
+     Running tests\limits.rs (target\debug\build\falcon-ipc/a529fad0e6506010\out\limits-a529fad0e6506010.exe)
+
+running 7 tests
+test a_taken_name_is_an_error ... ok
+test only_this_user_can_open_the_pipe ... ok
+test serve_and_send ... ok
+test garbage_and_silent_clients_dont_block_others ... ok
+test errors_say_whether_the_request_may_have_arrived ... ok
+test the_same_request_twice_is_done_once ... ok
+test a_crowd_is_served_a_few_at_a_time ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.61s
+
+     Running unittests src\main.rs (target\debug\build\falcon-stress/f2233f7540600cb1\out\falcon_stress-f2233f7540600cb1.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src\lib.rs (target\debug\build\falcon-testserver/8abbc6446da86211\out\falcon_testserver-8abbc6446da86211.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src\main.rs (target\debug\build\falcon-testserver/3f19df9754767533\out\falcon_testserver-3f19df9754767533.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests falcon_core
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests falcon_ipc
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests falcon_testserver
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

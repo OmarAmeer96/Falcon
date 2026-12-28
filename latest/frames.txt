@@ -25,16 +25,16 @@ links.ps1:25 char:17
     + CategoryInfo          : ObjectNotFound: (C:\Users\runneradmin\AppData:String) [Get-Item], IOException
     + FullyQualifiedErrorId : ItemNotFound,Microsoft.PowerShell.Commands.GetItemCommand
 
-Building Windows application...                                    88.7s
+Building Windows application...                                    97.7s
 √ Built build\windows\x64\runner\Profile\falcon.exe
-VMServiceFlutterDriver: Connecting to Flutter application at http://127.0.0.1:50456/p5-PFS-INjs=/
-VMServiceFlutterDriver: Isolate found with number: 6905359795909875
-VMServiceFlutterDriver: Isolate 6905359795909875 is runnable.
+VMServiceFlutterDriver: Connecting to Flutter application at http://127.0.0.1:58296/LafNdSGdSvs=/
+VMServiceFlutterDriver: Isolate found with number: 5034868682654247
+VMServiceFlutterDriver: Isolate 5034868682654247 is runnable.
 VMServiceFlutterDriver: Isolate is paused at start.
 VMServiceFlutterDriver: Attempting to resume isolate
 00:00 +0: scrolling 5,000 downloads while 4 are running, then Resume all on 1,000
 VMServiceFlutterDriver: Connected to Flutter application.
-01:50 +1: (tearDownAll)
+01:49 +1: (tearDownAll)
 Warning: integration_test plugin was not detected.
 
 If you're running the tests with `flutter drive`, please make sure your tests
@@ -47,5 +47,5 @@ how to set up the integration_test plugin:
 
 https://docs.flutter.dev/testing/integration-tests
 
-01:50 +2: All tests passed!
+01:49 +2: All tests passed!
 All tests passed.

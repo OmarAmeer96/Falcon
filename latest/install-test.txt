@@ -1,5 +1,5 @@
 installed: C:\Users\runneradmin\AppData\Local/Programs/Falcon/falcon.exe
-installed app showed its window in 566 ms
+installed app showed its window in 612 ms
 Falcon processes after starting it a second time: 1
 second start handed its address to the running Falcon
 start menu shortcut: present

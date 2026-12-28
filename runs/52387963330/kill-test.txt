@@ -1,0 +1,15 @@
+   Compiling falcon-core v0.4.2 (D:\a\Falcon\Falcon\engine\crates\falcon-core)
+   Compiling falcon-ipc v0.4.2 (D:\a\Falcon\Falcon\engine\crates\falcon-ipc)
+   Compiling falcon-testserver v0.4.2 (D:\a\Falcon\Falcon\engine\crates\falcon-testserver)
+   Compiling falcon-cli v0.4.2 (D:\a\Falcon\Falcon\engine\crates\falcon-cli)
+    Finished `release` profile [optimized] target(s) in 1m 00s
+     Running tests\kill_resume.rs (target\release\build\falcon-cli/40dc392a4cfb0c53\out\kill_resume-40dc392a4cfb0c53.exe)
+
+running 1 test
+killed at 417 MB of 1024 MB after 2.4s
+resume fetched 646 MB
+checksum OK (f21381152d54c22d761086d40b943e9d522801b0fa3d83ad0fc9b17c37d5474c), total 10.0s
+test kill_mid_download_then_resume_gives_matching_checksum ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 10.06s
+

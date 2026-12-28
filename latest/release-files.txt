@@ -6,7 +6,7 @@ extension
 dev.falcon.host.chromium.json       210
 dev.falcon.host.firefox.json        189
 falcon_bridge.dll                   12004352
-falcon-host.exe                     842240
+falcon-host.exe                     843264
 falcon.exe                          102912
 file_selector_windows_plugin.dll    109568
 flutter_windows.dll                 21333504
