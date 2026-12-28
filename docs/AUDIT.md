@@ -168,8 +168,12 @@ GitHub Actions, Windows, 4 cores, no graphics card, all on 2026-12-28 at the sam
 
 What these numbers don't say:
 
-- **3,000 in 10 seconds:** the test starts one helper process for each request, as the browser did with v0.4.0-m4. The machine
-  needed 30 s to start 3,000, with up to 395 there at once. The 0.4.2 extension uses one helper for all of them.
+- **3,000 in 10 seconds:** the test starts one helper process for each request, as the extension of v0.4.0-m4 did. How many are there
+  at once depends on how fast the machine starts them: 340 to 395 for 0.4.2, 17 to 384 for v0.4.1. They take up to 355 MB
+  together and are gone within seconds. Falcon can't limit what a browser starts; it refuses quickly, and the 0.4.2 extension
+  uses one helper for all requests. So after installing, reload the extension.
+- **Helpers with places in memory (`081726c`):** one run each: 3,000 were started in 11 s instead of 15 s, and 44 instead of 93
+  were there at once for 200 requests.
 - **Memory in the soak:** `growth.rs` counts what the engine keeps: nothing for each finished download. The 3 MB are therefore
   probably the database's cache and what Windows keeps back, but that isn't proven. The soak now also reports the memory every five
   minutes, to tell a cache that fills up from a leak.
