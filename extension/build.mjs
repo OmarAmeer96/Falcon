@@ -13,7 +13,7 @@ for (const target of ['chromium', 'firefox']) {
   mkdirSync(dir, { recursive: true });
   cpSync(join(here, 'src'), dir, { recursive: true });
   const manifest = JSON.parse(readFileSync(join(here, `manifest.${target}.json`), 'utf8'));
-  if (target === 'firefox') manifest.background.scripts = ['rules.js', 'background.js'];
+  if (target === 'firefox') manifest.background.scripts = ['rules.js', 'link.js', 'background.js'];
   writeFileSync(join(dir, 'manifest.json'), JSON.stringify(manifest, null, 2));
 }
 

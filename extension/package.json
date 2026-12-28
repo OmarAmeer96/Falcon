@@ -3,7 +3,7 @@
   "private": true,
   "scripts": {
     "build": "node build.mjs",
-    "test": "node --test test/rules.test.mjs",
+    "test": "node --test test/rules.test.mjs test/background.test.mjs",
     "e2e": "node test/e2e.mjs"
   },
   "devDependencies": {

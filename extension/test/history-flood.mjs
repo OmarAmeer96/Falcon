@@ -86,10 +86,10 @@ const seen = sw ? await sw.evaluate(() => ({ created: globalThis.created, notes:
 // does the extension work at all here? A new download must arrive.
 const p2 = await ctx.newPage();
 await p2.goto(`${base}/static/page.html`);
-await p2.click('#zip').catch(() => {});
-await sleep(4000);
+await p2.evaluate(() => Object.assign(document.body.appendChild(document.createElement('a')), { href: '/file/fresh.zip?size=900000&rate=150000&name=fresh.zip', download: 'fresh.zip' }).click());
+await sleep(8000);
 const fresh = requests().filter((r) => r.type === 'download').length - sent.length;
-console.log(`HISTORY ${JSON.stringify({ label, rows, in_history: inHistory, old_downloads_sent_to_falcon: old, all_sent: sent.length, most_host_processes: mostHosts, seen_by_extension: seen, a_new_download_arrives: fresh })}`);
+console.log(`HISTORY ${JSON.stringify({ label, rows, in_history: inHistory, old_downloads_sent_to_falcon: old, all_sent: sent.length, most_host_processes: mostHosts, seen_by_extension: seen, a_new_download_arrives: fresh, notes_after: sw ? await sw.evaluate(() => (globalThis.falconDebug || []).slice(-4)).catch((e) => String(e)) : null })}`);
 await Promise.race([ctx.close(), sleep(20000)]).catch(() => {});
 server.kill();
 app.kill();

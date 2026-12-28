@@ -83,10 +83,10 @@ function isFreshDownload(item, now, extensionStart, freshMs = 60000) {
 /**
  * Flood guard: at most `max` downloads per `windowMs`, and the same address only once per `repeatMs`.
  */
-function makeGate(max = 20, windowMs = 10000, repeatMs = windowMs) {
-  const recent = new Map();
-  const times = [];
-  return function allow(url, now) {
+function makeGate(max = 20, windowMs = 10000, repeatMs = windowMs, saved = null) {
+  const recent = new Map((saved && saved.recent) || []);
+  const times = [...((saved && saved.times) || [])];
+  function allow(url, now) {
     for (const [u, t] of recent) if (now - t > repeatMs) recent.delete(u);
     while (times.length && now - times[0] > windowMs) times.shift();
     if (recent.has(url)) return 'duplicate';
@@ -94,9 +94,24 @@ function makeGate(max = 20, windowMs = 10000, repeatMs = windowMs) {
     recent.set(url, now);
     times.push(now);
     return 'ok';
-  };
+  }
+  /** What it remembers, to go on with after the extension's worker restarted. */
+  allow.state = () => ({ recent: [...recent], times: [...times] });
+  return allow;
+}
+
+/** The folder of an address: cookies that belong to it belong to every file in it. */
+function folderOf(url) {
+  try {
+    const u = new URL('.', url);
+    u.search = '';
+    u.hash = '';
+    return u.href;
+  } catch (_) {
+    return '';
+  }
 }
 
 if (typeof module !== 'undefined') {
-  module.exports = { FALCON_HOST, hostOf, siteMatches, extOf, typeMatches, shouldTakeOver, mediaKind, isFreshDownload, makeGate };
+  module.exports = { FALCON_HOST, hostOf, siteMatches, extOf, typeMatches, shouldTakeOver, mediaKind, isFreshDownload, makeGate, folderOf };
 }
