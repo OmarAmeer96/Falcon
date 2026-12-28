@@ -190,12 +190,15 @@ fn a_crowd_of_helpers_doesnt_pile_up() {
     let ts: Vec<_> = (0..50)
         .map(|_| {
             let (home, sock) = (home.clone(), sock.clone());
-            std::thread::spawn(move || ask(&[("FALCON_IPC", &sock), ("FALCON_RUN_DIR", &home), ("FALCON_ANSWER_MS", "3000"), ("FALCON_PLACE_MS", "500")], DOWNLOAD).0.expect("a reply"))
+            std::thread::spawn(move || ask(&[("FALCON_IPC", &sock), ("FALCON_RUN_DIR", &home), ("FALCON_ANSWER_MS", "3000")], DOWNLOAD).0.map(|r| (r, t.elapsed())).expect("a reply"))
         })
         .collect();
-    let replies: Vec<Reply> = ts.into_iter().map(|t| t.join().unwrap()).collect();
-    assert!(replies.iter().all(|r| !r.ok));
+    let replies: Vec<(Reply, Duration)> = ts.into_iter().map(|t| t.join().unwrap()).collect();
+    assert!(replies.iter().all(|(r, _)| !r.ok));
     assert_eq!(got.load(std::sync::atomic::Ordering::SeqCst), 8, "helpers that reached Falcon");
-    assert_eq!(replies.iter().filter(|r| r.error.as_deref() == Some("too many downloads at once")).count(), 42);
+    let refused: Vec<_> = replies.iter().filter(|(r, _)| r.error.as_deref() == Some("too many downloads at once")).collect();
+    assert_eq!(refused.len(), 42);
+    // a few wait for a place, the rest end at once
+    assert!(refused.iter().filter(|(_, t)| *t < Duration::from_millis(1500)).count() >= 34, "{:?}", refused.iter().map(|r| r.1).collect::<Vec<_>>());
     assert!(t.elapsed() < Duration::from_secs(10));
 }

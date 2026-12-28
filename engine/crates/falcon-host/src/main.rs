@@ -44,21 +44,27 @@ fn open_lock(name: &str) -> std::io::Result<File> {
     OpenOptions::new().read(true).write(true).create(true).truncate(false).open(dir.join(name))
 }
 
-/// A place among the working hosts. Windows gives the place back when this process ends, however it ends.
+/// The first of `n` numbered places that is free. Windows gives it back when this process ends,
+/// however it ends.
+fn free_place(kind: &str, n: usize) -> Option<File> {
+    (0..n).find_map(|i| open_lock(&format!("{kind}-{i}.lock")).ok().filter(|f| f.try_lock().is_ok()))
+}
+
+/// A place among the working hosts. A few more may wait for one; any others end at once, so that a
+/// browser that starts hundreds of them doesn't fill the memory.
 fn take_place() -> Option<File> {
-    let end = Instant::now() + millis("FALCON_PLACE_MS", 2000);
-    loop {
-        for i in 0..MAX_HOSTS {
-            match open_lock(&format!("host-{i}.lock")) {
-                Ok(f) if f.try_lock().is_ok() => return Some(f),
-                _ => {}
-            }
-        }
-        if Instant::now() >= end {
-            return None;
-        }
-        std::thread::sleep(Duration::from_millis(100));
+    if let Some(place) = free_place("host", MAX_HOSTS) {
+        return Some(place);
     }
+    let _waiting = free_place("wait", MAX_HOSTS)?;
+    let end = Instant::now() + millis("FALCON_PLACE_MS", 2000);
+    while Instant::now() < end {
+        std::thread::sleep(Duration::from_millis(100));
+        if let Some(place) = free_place("host", MAX_HOSTS) {
+            return Some(place);
+        }
+    }
+    None
 }
 
 /// Whether this host is the one that starts Falcon. The time of the last start is read and replaced
