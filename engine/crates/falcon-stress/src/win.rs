@@ -254,6 +254,7 @@ fn flood() -> Value {
     let mon = Monitor::start();
     let (ok, refused, silent_n, live, skipped) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
     let slowest = Arc::new(Mutex::new(0f64));
+    let no_times = Arc::new(Mutex::new(vec![]));
     let t0 = Instant::now();
     let mut threads = vec![];
     for i in 0..count {
@@ -274,12 +275,15 @@ fn flood() -> Value {
         }
         live.fetch_add(1, Ordering::SeqCst);
         let msg = json!({"type": "download", "silent": flag("--silent"), "item": {"url": format!("{base}/file/flood{i}.zip?size=200000&seed={i}"), "filename": format!("flood{i}.zip"), "cookies": "a=1"}});
-        let (host, ok, refused, none, live, slowest) = (host.clone(), ok.clone(), refused.clone(), silent_n.clone(), live.clone(), slowest.clone());
+        let (host, ok, refused, none, live, slowest, no_times) = (host.clone(), ok.clone(), refused.clone(), silent_n.clone(), live.clone(), slowest.clone(), no_times.clone());
         threads.push(std::thread::spawn(move || {
             let t = Instant::now();
             match via_host(&host, &msg) {
                 Some(r) if r["ok"] == true && r["data"]["accepted"] != false => ok.fetch_add(1, Ordering::Relaxed),
-                Some(_) => refused.fetch_add(1, Ordering::Relaxed),
+                Some(_) => {
+                    no_times.lock().unwrap().push(t.elapsed().as_millis() as u64);
+                    refused.fetch_add(1, Ordering::Relaxed)
+                }
                 None => none.fetch_add(1, Ordering::Relaxed),
             };
             let mut s = slowest.lock().unwrap();
@@ -295,8 +299,10 @@ fn flood() -> Value {
     let all_secs = t0.elapsed().as_secs_f64();
     std::thread::sleep(Duration::from_secs(5));
     let mut v = mon.finish();
+    let mut no_times = no_times.lock().unwrap().clone();
+    no_times.sort_unstable();
     v["requests"] = json!({"wanted": count, "sent": sent, "accepted": ok.load(Ordering::Relaxed), "refused": refused.load(Ordering::Relaxed), "no_answer": silent_n.load(Ordering::Relaxed),
-        "waits_for_a_free_helper": skipped.load(Ordering::Relaxed), "sending_secs": send_secs.round(), "until_last_answer_secs": all_secs.round(), "slowest_answer_secs": slowest.lock().unwrap().round()});
+        "a_refusal_takes_ms": no_times.get(no_times.len() / 2), "waits_for_a_free_helper": skipped.load(Ordering::Relaxed), "sending_secs": send_secs.round(), "until_last_answer_secs": all_secs.round(), "slowest_answer_secs": slowest.lock().unwrap().round()});
     v["before"] = before;
     v["after"] = now_state();
     v

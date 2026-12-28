@@ -44,15 +44,58 @@ fn open_lock(name: &str) -> std::io::Result<File> {
     OpenOptions::new().read(true).write(true).create(true).truncate(false).open(dir.join(name))
 }
 
-/// The first of `n` numbered places that is free. Windows gives it back when this process ends,
+#[cfg(not(windows))]
+type Place = File;
+
+/// The first of `n` numbered places that is free. The system gives it back when this process ends,
 /// however it ends.
-fn free_place(kind: &str, n: usize) -> Option<File> {
+#[cfg(not(windows))]
+fn free_place(kind: &str, n: usize) -> Option<Place> {
     (0..n).find_map(|i| open_lock(&format!("{kind}-{i}.lock")).ok().filter(|f| f.try_lock().is_ok()))
+}
+
+/// A named mutex this thread owns.
+#[cfg(windows)]
+struct Place(windows_sys::Win32::Foundation::HANDLE);
+
+#[cfg(windows)]
+impl Drop for Place {
+    fn drop(&mut self) {
+        // SAFETY: owned by this thread since `free_place`, released and closed once
+        unsafe {
+            windows_sys::Win32::System::Threading::ReleaseMutex(self.0);
+            windows_sys::Win32::Foundation::CloseHandle(self.0);
+        }
+    }
+}
+
+/// The same with names in memory: in a crowd, each helper opening 16 files (which a virus scanner looks
+/// at) made the crowd bigger.
+#[cfg(windows)]
+fn free_place(kind: &str, n: usize) -> Option<Place> {
+    use windows_sys::Win32::Foundation::{CloseHandle, WAIT_ABANDONED, WAIT_OBJECT_0};
+    use windows_sys::Win32::System::Threading::{CreateMutexW, WaitForSingleObject};
+    (0..n).find_map(|i| {
+        let name: Vec<u16> = format!("Local\\Falcon.Helper.{kind}-{i}").encode_utf16().chain([0]).collect();
+        // SAFETY: the name ends with 0; the handle is checked, and closed here or by `Place`
+        unsafe {
+            let h = CreateMutexW(std::ptr::null(), 0, name.as_ptr());
+            if h.is_null() {
+                return None;
+            }
+            // "abandoned": the helper that had it has ended
+            if matches!(WaitForSingleObject(h, 0), WAIT_OBJECT_0 | WAIT_ABANDONED) {
+                return Some(Place(h));
+            }
+            CloseHandle(h);
+            None
+        }
+    })
 }
 
 /// A place among the working hosts. A few more may wait for one; any others end at once, so that a
 /// browser that starts hundreds of them doesn't fill the memory.
-fn take_place() -> Option<File> {
+fn take_place() -> Option<Place> {
     if let Some(place) = free_place("host", MAX_HOSTS) {
         return Some(place);
     }
