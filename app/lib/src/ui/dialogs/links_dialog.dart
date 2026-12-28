@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../engine/engine_api.dart';
 import '../../engine/providers.dart';
 import '../../settings/app_settings.dart';
+import '../format.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'dialog_frame.dart';
@@ -20,13 +21,8 @@ class PageLink {
   final String? userAgent;
 
   String get fileName {
-    final segs = Uri.tryParse(url)?.pathSegments.where((p) => p.isNotEmpty);
-    final last = (segs == null || segs.isEmpty) ? url : segs.last;
-    try {
-      return Uri.decodeComponent(last);
-    } catch (_) {
-      return last;
-    }
+    final n = nameInUrl(url);
+    return n.isEmpty ? url : n;
   }
 }
 

@@ -57,6 +57,20 @@ void main() {
     expect(result, isTrue);
   });
 
+  testWidgets('the countdown closes itself, not a window opened over it', (tester) async {
+    await pumpApp(tester, advanced: FakeAdvanced());
+    final ctx = tester.element(find.byKey(const Key('tb-scheduler')));
+    bool? result;
+    showWhenDoneDialog(ctx, 'sleep', seconds: 2).then((v) => result = v);
+    await tester.pumpAndSettle();
+    showDialog<void>(context: ctx, builder: (_) => const Text('a download from the browser'));
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+    expect(result, isTrue);
+    expect(find.text('a download from the browser'), findsOneWidget);
+  });
+
   testWidgets('network: manual proxy reaches the engine, logins are added', (tester) async {
     final adv = FakeAdvanced();
     await pumpApp(tester, advanced: adv);

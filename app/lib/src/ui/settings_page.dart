@@ -432,6 +432,13 @@ class _SpeedState extends ConsumerState<_Speed> {
   late final _limit = TextEditingController(text: '${ref.read(settingsProvider).speedLimitKBps}');
   late final _quota = TextEditingController(text: '${ref.read(settingsProvider).quotaMBPerHour}');
 
+  @override
+  void dispose() {
+    _limit.dispose();
+    _quota.dispose();
+    super.dispose();
+  }
+
   void upd(AppSettings Function(AppSettings) f) => ref.read(settingsProvider.notifier).update(f);
 
   @override

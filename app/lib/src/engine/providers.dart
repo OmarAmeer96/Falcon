@@ -296,6 +296,14 @@ final visibleDownloadsProvider = Provider<List<DownloadItem>>((ref) {
   ];
   if (view is QueueView) {
     rows.sort((a, b) => compareBy('queue', a, b));
+  } else if (s.$1 == 'name' || s.$1 == 'folder') {
+    // (this runs on every progress message: each text is made lower case once, not at every comparison)
+    final keys = {for (final d in rows) d.id: (s.$1 == 'name' ? d.fileName : d.folder).toLowerCase()};
+    final up = s.$2 ? 1 : -1;
+    rows.sort((a, b) {
+      final c = keys[a.id]!.compareTo(keys[b.id]!);
+      return up * (c != 0 ? c : a.id.compareTo(b.id));
+    });
   } else {
     rows.sort((a, b) => s.$2 ? compareBy(s.$1, a, b) : compareBy(s.$1, b, a));
   }

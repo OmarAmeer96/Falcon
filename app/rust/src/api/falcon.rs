@@ -630,7 +630,12 @@ pub fn watch_progress(sink: StreamSink<Vec<DownloadView>>) -> anyhow::Result<()>
                         break; // Dart side closed
                     }
                 }
-                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                // some messages were missed, perhaps the one that says a download is done: send the whole list
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
+                    if list_downloads().is_ok_and(|all| sink.add(all).is_err()) {
+                        break;
+                    }
+                }
                 Err(_) => break,
             }
         }
