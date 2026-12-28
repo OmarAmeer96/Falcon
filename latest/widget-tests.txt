@@ -20,35 +20,47 @@ Try `flutter pub outdated` for more information.
 ::group::✅ Passing tests
 ✅ D:/a/Falcon/Falcon/app/test/advanced_test.dart: scheduler: weekdays 02:00 to 07:00, shut down when done, check daily
 ✅ D:/a/Falcon/Falcon/app/test/advanced_test.dart: when the queue is done: countdown, cancel keeps the computer on
-✅ D:/a/Falcon/Falcon/app/test/advanced_test.dart: network: manual proxy reaches the engine, logins are added
-✅ D:/a/Falcon/Falcon/app/test/advanced_test.dart: safety: scan on with Windows Security
-✅ D:/a/Falcon/Falcon/app/test/advanced_test.dart: updates: a newer version can be installed
-✅ D:/a/Falcon/Falcon/app/test/advanced_test.dart: updates: one that is not signed is not installed by Falcon
-✅ D:/a/Falcon/Falcon/app/test/advanced_test.dart: grabber: new project, run, progress shown
-✅ D:/a/Falcon/Falcon/app/test/advanced_test.dart: ZIP preview: pick files from a remote zip and download only those
+✅ D:/a/Falcon/Falcon/app/test/advanced_test.dart: the countdown closes itself, not a window opened over it
 ✅ D:/a/Falcon/Falcon/app/test/browser_test.dart: a browser download opens the dialog and keeps its cookies and referrer
 ✅ D:/a/Falcon/Falcon/app/test/browser_test.dart: with "ask for each download" off, files start without a dialog
 ✅ D:/a/Falcon/Falcon/app/test/browser_test.dart: a page video: choose a quality, download as HLS
+✅ D:/a/Falcon/Falcon/app/test/advanced_test.dart: network: manual proxy reaches the engine, logins are added
 ✅ D:/a/Falcon/Falcon/app/test/browser_test.dart: a protected video says so and offers no download
+✅ D:/a/Falcon/Falcon/app/test/advanced_test.dart: safety: scan on with Windows Security
 ✅ D:/a/Falcon/Falcon/app/test/browser_test.dart: separate picture and sound without FFmpeg shows the note
+✅ D:/a/Falcon/Falcon/app/test/advanced_test.dart: updates: a newer version can be installed
 ✅ D:/a/Falcon/Falcon/app/test/browser_test.dart: download all links: files are picked, pages are not; filter by type
+✅ D:/a/Falcon/Falcon/app/test/advanced_test.dart: updates: one that is not signed is not installed by Falcon
 ✅ D:/a/Falcon/Falcon/app/test/browser_test.dart: Browser settings send the rules to the extension
+✅ D:/a/Falcon/Falcon/app/test/advanced_test.dart: grabber: new project, run, progress shown
 ✅ D:/a/Falcon/Falcon/app/test/browser_test.dart: popup mode: the browser dialog fills a small window on its own and reports its size
+✅ D:/a/Falcon/Falcon/app/test/advanced_test.dart: ZIP preview: pick files from a remote zip and download only those
 ✅ D:/a/Falcon/Falcon/app/test/browser_test.dart: a flood of 3,000 browser downloads: one window at a time, the rest in one capped list
 ✅ D:/a/Falcon/Falcon/app/test/browser_test.dart: a download waiting for the user is accepted, but not reported as stored
 ✅ D:/a/Falcon/Falcon/app/test/browser_test.dart: a download added without asking is reported as stored after it is in the list
 ✅ D:/a/Falcon/Falcon/app/test/browser_test.dart: over the limit a download is refused, so it stays in the browser, and the user is told once
 ✅ D:/a/Falcon/Falcon/app/test/browser_test.dart: when the answer comes too late, Falcon drops the download: the browser kept it
+✅ D:/a/Falcon/Falcon/app/test/desktop_test.dart: a burst allows a few, then waits until the first ones are old
+✅ D:/a/Falcon/Falcon/app/test/desktop_test.dart: command line
 ✅ D:/a/Falcon/Falcon/app/test/browser_test.dart: added without asking, answered too late: taken out of the list again
+✅ D:/a/Falcon/Falcon/app/test/desktop_test.dart: a file in the inbox may hold anything
 ✅ D:/a/Falcon/Falcon/app/test/browser_test.dart: a download that cannot be added is refused
 ✅ D:/a/Falcon/Falcon/app/test/browser_test.dart: cancelled in Falcon, then retried in the browser: the browser keeps it
 ✅ D:/a/Falcon/Falcon/app/test/browser_test.dart: a sender cannot skip the question
 ✅ D:/a/Falcon/Falcon/app/test/browser_test.dart: a flood with "ask" off: a few start, then Falcon asks
+✅ D:/a/Falcon/Falcon/app/test/format_test.dart: the file name in any address
 ✅ D:/a/Falcon/Falcon/app/test/browser_test.dart: floods of links and videos: one window, the rest wait, then are refused
 ✅ D:/a/Falcon/Falcon/app/test/browser_test.dart: a request Falcon cannot read is refused, not swallowed
-✅ D:/a/Falcon/Falcon/app/test/desktop_test.dart: a burst allows a few, then waits until the first ones are old
+✅ D:/a/Falcon/Falcon/app/test/browser_test.dart: downloads that waited keep their names, and FTP ones are there too
+✅ D:/a/Falcon/Falcon/app/test/browser_test.dart: Enter twice adds a download once
+✅ D:/a/Falcon/Falcon/app/test/inbox_test.dart: a --quit meant for an earlier Falcon does not end this one, an address does arrive
+✅ D:/a/Falcon/Falcon/app/test/inbox_test.dart: the watcher tells at once
+✅ D:/a/Falcon/Falcon/app/test/inbox_test.dart: a file that is held for a moment is read later, once
+✅ D:/a/Falcon/Falcon/app/test/inbox_test.dart: one that stays locked is told once, and the others still arrive
 ✅ D:/a/Falcon/Falcon/app/test/start_test.dart: after repeated crashes the browser keeps its downloads
+✅ D:/a/Falcon/Falcon/app/test/inbox_test.dart: it goes on when the watcher stops
 ✅ D:/a/Falcon/Falcon/app/test/start_test.dart: a safe start and a restored list are explained until closed
+✅ D:/a/Falcon/Falcon/app/test/start_test.dart: downloads wait for the proxy, and stay waiting when it cannot be set
 ✅ D:/a/Falcon/Falcon/app/test/start_test.dart: a start that fails says why
 ✅ D:/a/Falcon/Falcon/app/test/start_test.dart: one file that cannot be deleted does not keep the others in the list
 ✅ D:/a/Falcon/Falcon/app/test/widget_test.dart: dark mode is the default
@@ -64,4 +76,4 @@ Try `flutter pub outdated` for more information.
 ✅ D:/a/Falcon/Falcon/app/test/widget_test.dart: Arabic: translated, right to left, sidebar on the right
 ::endgroup::
 
-🎉 44 tests passed.
+🎉 56 tests passed.

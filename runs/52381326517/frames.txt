@@ -1,0 +1,51 @@
+Resolving dependencies...
+Downloading packages...
+  cross_file 0.3.5+5 (0.4.1 available)
+  cupertino_icons 1.0.9 (2.0.0 available)
+  device_info_plus 11.5.0 (13.3.0 available)
+  device_info_plus_platform_interface 7.0.3 (8.1.0 available)
+  launch_at_startup 0.5.1 (0.6.0 available)
+  material_color_utilities 0.13.0 (0.13.1 available)
+  screen_retriever 0.2.2 (0.4.2 available)
+  test_api 0.7.14 (0.7.16 available)
+  tray_manager 0.5.3 (0.9.2 available)
+  vector_math 2.4.3 (2.4.4 available)
+  win32 5.15.0 (6.4.0 available)
+  win32_registry 2.1.0 (3.0.3 available)
+  window_manager 0.5.2 (0.7.2 available)
+Got dependencies!
+13 packages have newer versions incompatible with dependency constraints.
+Try `flutter pub outdated` for more information.
+Building Windows application...                                 
+Get-Item : Could not find item C:\Users\runneradmin\AppData.
+At D:\a\Falcon\Falcon\app\windows\flutter\ephemeral\.plugin_symlinks\super_native_extensions\cargokit\cmake\resolve_sym
+links.ps1:25 char:17
++         $item = Get-Item $realPath
++                 ~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : ObjectNotFound: (C:\Users\runneradmin\AppData:String) [Get-Item], IOException
+    + FullyQualifiedErrorId : ItemNotFound,Microsoft.PowerShell.Commands.GetItemCommand
+
+Building Windows application...                                    88.7s
+√ Built build\windows\x64\runner\Profile\falcon.exe
+VMServiceFlutterDriver: Connecting to Flutter application at http://127.0.0.1:50456/p5-PFS-INjs=/
+VMServiceFlutterDriver: Isolate found with number: 6905359795909875
+VMServiceFlutterDriver: Isolate 6905359795909875 is runnable.
+VMServiceFlutterDriver: Isolate is paused at start.
+VMServiceFlutterDriver: Attempting to resume isolate
+00:00 +0: scrolling 5,000 downloads while 4 are running, then Resume all on 1,000
+VMServiceFlutterDriver: Connected to Flutter application.
+01:50 +1: (tearDownAll)
+Warning: integration_test plugin was not detected.
+
+If you're running the tests with `flutter drive`, please make sure your tests
+are in the `integration_test/` directory of your package and use
+`flutter test $path_to_test` to run it instead.
+
+If you're running the tests with Android instrumentation or XCTest, this means
+that you are not capturing test results properly! See the following link for
+how to set up the integration_test plugin:
+
+https://docs.flutter.dev/testing/integration-tests
+
+01:50 +2: All tests passed!
+All tests passed.

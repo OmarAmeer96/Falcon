@@ -26,67 +26,17 @@ links.ps1:25 char:17
     + CategoryInfo          : ObjectNotFound: (C:\Users\runneradmin\AppData:String) [Get-Item], IOException
     + FullyQualifiedErrorId : ItemNotFound,Microsoft.PowerShell.Commands.GetItemCommand
 
-Building Windows application...                                   378.7s
+Building Windows application...                                   163.9s
 √ Built build\windows\x64\runner\Debug\falcon.exe
 ::group::✅ Passing tests
 ✅ new download, live segments, pause, resume, finish (real engine)
 ✅ batch into a queue that runs two at a time; reorder; light theme
-::endgroup::
-::group::❌ browser hand-off through the real native host: a file with cookies, then an HLS video (failed)
-══╡ EXCEPTION CAUGHT BY FLUTTER TEST FRAMEWORK ╞════════════════════════════════════════════════════
-The following TestFailure was thrown running a test:
-timed out waiting for Found 0 widgets with key [<'nd-size'>]: []
-
-When the exception was thrown, this was the stack:
-#0      waitFor (file:///D:/a/Falcon/Falcon/app/integration_test/app_test.dart:48:3)
-<asynchronous suspension>
-#1      main.<anonymous closure> (file:///D:/a/Falcon/Falcon/app/integration_test/app_test.dart:216:5)
-<asynchronous suspension>
-#2      testWidgets.<anonymous closure>.<anonymous closure> (package:flutter_test/src/widget_tester.dart:192:15)
-<asynchronous suspension>
-#3      TestWidgetsFlutterBinding._runTestBody (package:flutter_test/src/binding.dart:1968:5)
-<asynchronous suspension>
-<asynchronous suspension>
-(elided one frame from package:stack_trace)
-
-The test description was:
-  browser hand-off through the real native host: a file with cookies, then an HLS video
-════════════════════════════════════════════════════════════════════════════════════════════════════
-Test failed. See exception logs above.
-The test description was: browser hand-off through the real native host: a file with cookies, then an HLS video
-
-::endgroup::
-::group::✅ Passing tests
+✅ browser hand-off through the real native host: a file with cookies, then an HLS video
 ✅ M4: scheduler, saved logins, power action, site grabber, ZIP preview and updates (real engine)
 ✅ the tray menu follows Falcon's theme (real Windows menu, screen capture)
 tray menu near-white pixels: light theme 11564, dark theme 10231
-::endgroup::
-::group::❌ a flood of 3,000 browser requests: Falcon stays responsive (real engine, memory measured) (failed)
-flood: 3000 requests handled in 856 ms, next frame 31 ms, memory 577 MB -> 602 MB, waiting 0, dropped 2499
-══╡ EXCEPTION CAUGHT BY FLUTTER TEST FRAMEWORK ╞════════════════════════════════════════════════════
-The following TestFailure was thrown running a test:
-Expected: exactly one matching candidate
-  Actual: _KeyWidgetFinder:<Found 0 widgets with key [<'nd-name'>]: []>
-   Which: means none were found but one was expected
-
-When the exception was thrown, this was the stack:
-#4      main.<anonymous closure> (file:///D:/a/Falcon/Falcon/app/integration_test/app_test.dart:408:5)
-<asynchronous suspension>
-#5      testWidgets.<anonymous closure>.<anonymous closure> (package:flutter_test/src/widget_tester.dart:192:15)
-<asynchronous suspension>
-#6      TestWidgetsFlutterBinding._runTestBody (package:flutter_test/src/binding.dart:1968:5)
-<asynchronous suspension>
-<asynchronous suspension>
-(elided one frame from package:stack_trace)
-
-This was caught by the test expectation on the following line:
-  file:///D:/a/Falcon/Falcon/app/integration_test/app_test.dart line 408
-The test description was:
-  a flood of 3,000 browser requests: Falcon stays responsive (real engine, memory measured)
-════════════════════════════════════════════════════════════════════════════════════════════════════
-Test failed. See exception logs above.
-The test description was: a flood of 3,000 browser requests: Falcon stays responsive (real engine, memory measured)
-
+✅ a flood of 3,000 browser requests: Falcon stays responsive (real engine, memory measured)
+flood: 3000 requests handled in 686 ms, next frame 30 ms, memory 598 MB -> 606 MB, waiting 500, dropped 2499
 ::endgroup::
 
-::error::4 tests passed, 2 failed.
+🎉 6 tests passed.
