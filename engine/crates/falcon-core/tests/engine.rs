@@ -323,6 +323,16 @@ async fn progress_is_saved_with_few_writes() {
         .await
         .unwrap();
     wait_for_bytes(&engine, id, 1_000_000).await;
+    // until all that came is saved: a busy drive gets more time for that
+    let end = std::time::Instant::now() + Duration::from_secs(60);
+    loop {
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        let saved: u64 = engine.store().segments(id).unwrap().iter().map(|s| s.pos - s.start).sum();
+        if saved == engine.progress(id).unwrap().downloaded && saved >= 1_000_000 {
+            break;
+        }
+        assert!(std::time::Instant::now() < end, "the progress is never saved");
+    }
     tokio::time::sleep(Duration::from_millis(500)).await;
     let before = engine.store().rows_written();
     tokio::time::sleep(Duration::from_millis(1500)).await;
