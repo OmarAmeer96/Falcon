@@ -12,6 +12,7 @@ import 'package:falcon/src/engine/advanced_api.dart';
 import 'package:falcon/src/engine/engine_api.dart';
 import 'package:falcon/src/engine/providers.dart';
 import 'package:falcon/src/engine/rust_advanced.dart';
+import 'package:falcon/src/engine/rust_engine.dart';
 import 'package:falcon/src/rust/api/window.dart' as win;
 import 'package:falcon/src/settings/app_settings.dart';
 import 'package:material_ui/material_ui.dart';
@@ -54,6 +55,13 @@ Future<void> settle(WidgetTester tester) => tester.pumpAndSettle(const Duration(
 
 /// Status text inside the list (the sidebar also says "Downloading" and "Completed").
 Finder inList(String text) => find.descendant(of: find.byKey(const Key('download-list')), matching: find.text(text));
+
+/// The real engine, with a browser that still waits for each answer. (Requests made up here have no helper
+/// behind them; `falcon-stress` sends 3,000 real ones.)
+class _BrowserWaits extends RustEngine {
+  @override
+  Future<bool> answerBrowser(int token, {required bool accepted, bool stored = false, String? message}) async => true;
+}
 
 late EngineApi engine;
 late Directory tmp;
@@ -205,9 +213,9 @@ void main() {
     final reply = await viaHost({
       'type': 'download',
       'item': {
-        'url': '$testUrl/file/report.zip?size=3000000&seed=8&need_cookie=sid%3D42&need_referer=https%3A%2F%2Fexample.test%2F&name=report.zip',
+        'url': '$testUrl/file/report.zip?size=3000000&seed=8&need_cookie=sid%3D42&need_referer=http%3A%2F%2Fexample.test%2F&name=report.zip',
         'filename': 'report.zip',
-        'referrer': 'https://example.test/files',
+        'referrer': 'http://example.test/files', // (an https page's address isn't sent to an http server)
         'cookies': 'theme=dark; sid=42',
         'user_agent': 'Mozilla/5.0 (Windows NT 10.0) Chrome/131',
       },
@@ -392,7 +400,7 @@ for (\$i = 0; \$i -lt 520; \$i += 4) { for (\$j = 0; \$j -lt 360; \$j += 4) { \$
   testWidgets('a flood of 3,000 browser requests: Falcon stays responsive (real engine, memory measured)', (tester) async {
     await pumpFalcon(tester, AppSettings(downloadDir: downloads.path));
     final container = ProviderScope.containerOf(tester.element(find.byType(FalconApp)));
-    final bridge = BrowserBridge(container, engine, context: () => navigatorKey.currentContext, show: () async {});
+    final bridge = BrowserBridge(container, _BrowserWaits(), context: () => navigatorKey.currentContext, show: () async {});
     final rssBefore = ProcessInfo.currentRss;
     final sw = Stopwatch()..start();
     for (var i = 0; i < 3000; i++) {

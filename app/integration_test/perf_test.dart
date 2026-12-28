@@ -67,7 +67,7 @@ void main() {
       await tester.tap(find.byKey(const Key('col-status')));
       await tester.pump(const Duration(milliseconds: 500));
     }, reportKey: 'scroll_5000');
-    binding.reportData!['setup'] = {'add_5000_ms': addMs, 'rss_mb_after_scroll': (ProcessInfo.currentRss / (1024 * 1024)).round()};
+    binding.reportData!['setup'] = <String, Object>{'add_5000_ms': addMs, 'rss_mb_after_scroll': (ProcessInfo.currentRss / (1024 * 1024)).round()};
 
     // Resume all: the limit holds, and the window keeps drawing
     await engine.pauseMany([for (final d in await engine.list()) if (d.isActive) d.id]);

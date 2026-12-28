@@ -13,7 +13,11 @@ $starts = @()
 function Stop-Falcon($p) {
   # closed properly: after two starts that were ended the hard way, Falcon would start with everything paused
   Start-Process -FilePath $Exe -ArgumentList '--quit' | Out-Null
-  if (-not $p.WaitForExit(20000)) { Stop-Process -Id $p.Id -Force; $p.WaitForExit(15000) | Out-Null }
+  if (-not $p.WaitForExit(20000)) {
+    $left = @(Get-ChildItem "$env:LOCALAPPDATA/Falcon/inbox" -ErrorAction SilentlyContinue | ForEach-Object Name)
+    Write-Warning "Falcon ($($p.Id)) did not quit in 20 s. Responding: $($p.Responding). Inbox: $($left -join ', ')"
+    Stop-Process -Id $p.Id -Force; $p.WaitForExit(15000) | Out-Null
+  }
   Start-Sleep -Seconds 2
 }
 $p = $null

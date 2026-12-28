@@ -70,7 +70,7 @@ jobs:
         continue-on-error: true
         working-directory: engine
         run: |
-          cargo test --workspace *>&1 | Tee-Object -FilePath ../ci-out/rust-tests.txt
+          cargo test --workspace --no-fail-fast *>&1 | Tee-Object -FilePath ../ci-out/rust-tests.txt
           if ($LASTEXITCODE -ne 0) { exit 1 }
 
       - name: Kill-and-resume test (1 GB)
