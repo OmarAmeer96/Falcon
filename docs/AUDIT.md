@@ -100,3 +100,46 @@ Tests without a path are in `engine/crates/*/tests` or next to the code they tes
 | 59 | Medium | `.github/workflows` | Actions by tag, write tokens for jobs that run tests, event text inside scripts | Pinned to commits, read-only, one small job that writes, no event text | none | Read |
 | 60 | Low | `shell.rs`, `power.rs`, `winutil.rs` | `explorer.exe`, `shutdown.exe` and `uxtheme.dll` by name only | Windows functions, or Windows' own folder | none | Read |
 
+## What froze the PC
+
+**How it froze: reproduced.** On GitHub's Windows machine (2 cores, 16 GB), v0.4.0-m4 got a burst of downloads from
+its browser helper. Each request that Falcon didn't answer fast enough started another Falcon, and every copy's
+waiting requests stayed in memory:
+
+| Requests | v0.4.0-m4: Falcon processes at once | v0.4.0-m4: memory | v0.4.0-m4: longest time the window didn't answer |
+|---|---|---|---|
+| 200 at once, Falcon not running | 200 | 6.0 GB | more than 3 s |
+| 3,000 in 10 seconds | 134 | 10.2 GB | 10.9 s |
+
+A PC with 8 or 16 GB starts swapping long before that and stops responding.
+
+v0.4.1 stopped the process storm for this case, but two ways to a freeze remained: when Falcon itself hung, each further
+start stayed as a process (32 of them in the test, #21 and #2), and with "Ask for each download" off nothing limited the
+downloads (307 threads, window stuck for 1.4 s, #1 and #22).
+
+**What sent so many requests: not proven.** The suspicion was that the browser reports its whole history as new
+downloads after a restart. With 1,000 finished downloads in Chromium's history, no version of the extension sent a
+single old one (Linux; a new download did arrive, so the test works). Chrome on Windows with your profile may behave
+differently. 0.4.2 doesn't depend on the answer: old downloads are ignored, at most 20 every 10 seconds leave the
+browser, one helper carries them, and Falcon takes a limited number whoever sends them.
+
+## Measured before and after
+
+GitHub Actions, Windows, 2 cores, no graphics card. Memory is private memory.
+
+| Test | Target | v0.4.0-m4 | v0.4.1 | 0.4.2 |
+|---|---|---|---|---|
+| Idle for 60 s: processor (of one core) | under 1% | 0.36% | 0.16% | 0.10% |
+| Idle: memory | under 150 MB | 107 MB | 109 MB | 111 MB |
+| Idle: writes to the disk | none | 0 | 0 | 0 |
+| Start with 5,000 downloads | under 2 s | 0.45 s | 0.22 s | 0.28 s |
+| In the tray with 5,000 downloads: memory | under 150 MB | 137 MB | 140 MB | 137 MB |
+| 200 requests at once, not running: Falcon processes | 1 | 200 | 1 | 1 |
+| ... memory | under 300 MB | 5,983 MB | 157 MB | 149 MB |
+| 3,000 requests in 10 s: Falcon processes | 1 | 134 | 1 | 1 |
+| ... memory | under 300 MB | 10,153 MB | 165 MB | 157 MB |
+| ... longest time the window didn't answer | | 10.9 s | 0.31 s | 0.12 s |
+| 1,000 requests, "Ask" off: memory | under 300 MB | 634 MB | 381 MB | 149 MB |
+| ... longest time the window didn't answer | | 1.8 s | 1.4 s | 0.00 s |
+| Falcon hangs, 30 more starts: processes left | 1 | 32 | 32 | 1 |
+| ... a browser request takes | | over 60 s | over 60 s | 6 s |
