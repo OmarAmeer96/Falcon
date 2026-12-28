@@ -160,9 +160,10 @@ GitHub Actions, Windows, 4 cores, no graphics card, all on 2026-12-28 at the sam
 |---|---|---|
 | Scrolling and sorting 5,000 downloads: preparing a frame | smooth (16 ms) | 1.7 ms on average, 99 of 100 under 21 ms, worst 25 ms; 69 of 2,596 frames over 16 ms |
 | "Resume all" on 1,000 paused downloads, limit 5 | the limit holds, the window answers | Never more than 5 at once; 2.0 s for all 1,000. Meanwhile 1.3 ms for a frame on average, worst 19 ms |
-| 1 hour of stalls, drops, pauses, restarts and 28 kills (commit `59dd945`) | every file right | 9,123 files, all SHA-256 right, nothing left behind |
-| ... handles, threads | no growth | 157 to 158, 17.5 to 18 |
-| ... memory | no growth | 10.1 to 13.0 MB (see below) |
+| 1 hour of stalls, drops, pauses, restarts and 34 kills | every file right | 9,150 files, all SHA-256 right, nothing left behind |
+| ... handles, threads (first and last quarter) | no growth | 163 to 165, 17.5 to 20 |
+| ... memory (first and last quarter) | no growth | 11.2 to 13.1 MB (see below) |
+| ... two earlier runs of the same hour | | 9,123 and 9,037 files, all right |
 | Speed against v0.4.1: 1 GB / 200 MB on a limited line / 5 MB | at most 5% slower | -1.6% / -1.2% / -4.1% |
 | Falcon killed at 414 MB of 1 GB | goes on where it was | 652 MB fetched after that (42 MB twice) |
 
@@ -174,16 +175,16 @@ What these numbers don't say:
   uses one helper for all requests. So after installing, reload the extension.
 - **Helpers with places in memory (`081726c`):** one run each: 3,000 were started in 11 s instead of 15 s, and 44 instead of 93
   were there at once for 200 requests.
-- **Memory in the soak:** `growth.rs` counts what the engine keeps: nothing for each finished download. The 3 MB are therefore
-  probably the database's cache and what Windows keeps back, but that isn't proven. The soak now also reports the memory every five
-  minutes, to tell a cache that fills up from a leak.
+- **Memory in the soak:** every five minutes 9.4, 12.2, 11.7, 12.5, 12.6, 12.9, 12.6, 13.3, 13.0 MB. It fills up in the first ten
+  minutes and then stays near 13 MB. The engine keeps nothing for a finished download (`growth.rs`), so this is probably the
+  database's cache. A very slow growth can't be ruled out after one hour.
 - **Drawing:** the test machine has no graphics card, so only the preparation of each frame was measured, not the drawing.
 
 ## On Windows
 
-Commit `0668fd3` passed everything there: engine tests, kill and resume, app, integration, scrolling, start and memory, install and
-uninstall, floods, speed, and the extension's tests. After it, the browser helper's places moved from files into memory
-(`081726c`, #38b); that change still has to pass the same run.
+Everything passes: engine tests, kill and resume, app, integration, scrolling, start and memory, install and uninstall, and the
+extension's tests on `5cde640`; floods, speed and the soak on `0668fd3`. Between the two only the browser helper changed (its places
+moved from files into memory, #38b); the floods passed with that change too (`081726c`).
 
 ## What was read
 
