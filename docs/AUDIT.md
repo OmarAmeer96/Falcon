@@ -150,3 +150,53 @@ GitHub Actions, Windows, 2 cores, no graphics card. Memory is private memory.
 | ... longest time the window didn't answer | | 1.8 s | 1.4 s | 0.00 s |
 | Falcon hangs, 30 more starts: processes left | 1 | 32 | 32 | 1 |
 | ... a browser request takes | | over 60 s | over 60 s | 6 s |
+
+## What was read
+
+| Part | Files | Read |
+|---|---|---|
+| Engine | `engine/crates/falcon-core/src` (31 files), every `unsafe` block | All |
+| Pipe and browser helper | `falcon-ipc/src`, `falcon-host/src` | All |
+| Bridge | `app/rust/src` without the generated `frb_generated.rs` | All |
+| App | `app/lib` without generated code (`src/rust`, `gen-l10n` output), both language files | All |
+| Windows runner | `app/windows/runner`, `CMakeLists.txt` | All |
+| Extension | `extension/src`, manifests, `build.mjs` | All |
+| Installer, workflows, `bench/` | `installer/falcon.iss`, `.github/workflows` | All |
+| Tests | `engine/crates/*/tests`, `falcon-testserver`, `app/test`, `app/integration_test`, `extension/test` | The app's, the extension's and the new ones: all. Older engine tests: run, only partly read |
+| Not written here | `app/rust_builder` (cargokit), Flutter's `app/windows/flutter` | Not read |
+
+## Libraries and secrets
+
+- `cargo audit`: no known holes. `chrono` is reported as no longer maintained (RUSTSEC-2026-0543); it is used only for the
+  scheduler's local time. `cargo deny` checks holes, licences and sources of both workspaces in CI.
+- `npm audit`: 13 reports (10 high, 3 moderate), all inside `web-ext`, a tool that only checks and packs the extension on the
+  build machine. Nothing of it is in the extension.
+- Dart: major updates exist for `cupertino_icons`, `launch_at_startup`, `tray_manager` and `window_manager`. Not taken: no
+  known holes, and they change how the tray and the window behave, which needs tests by hand.
+- No keys, tokens or passwords in the files or in the git history.
+
+## The old name
+
+No file here has it any more; `main` gets the right title when this branch reaches it through `m4-advanced`. It remains in:
+
+- `ci-results`: 62 old logs in `runs/` (`build.txt`, `frames.txt`, `installer.txt`, `integration-test.txt`, `kill-test.txt`,
+  `rust-tests.txt`, `widget-tests.txt`);
+- git history: old versions of files, and commit messages such as `f27bef3`, `41f6aef`, `cbb7e19`, `13db4c1`, `2718486`;
+- the branches `main`, `m4-advanced` and `claude/inspiring-bohr-r1kbzl`, until they are merged.
+
+## Known and left as it is
+
+All low:
+
+- The installer isn't code-signed, so Windows warns about it.
+- A program that runs as you can read what you can read, also Falcon's list and saved logins. Windows offers no protection
+  against that here; the pipe and the encryption keep out other users and copies of the files.
+- `watch_events` can lose events in a burst of more than its buffer: a notification may be missing or its count wrong. The list
+  is right.
+- With a hung Falcon, taking over a download waits a few seconds for its settings; the browser then keeps the download.
+- Partly written `.part` files in the inbox stay there until the uninstaller removes them.
+- The video button's script runs in every frame of a page, because players sit in frames.
+- Falcon counts a start as failed when Windows shuts down within its first minute; twice in a row gives a safe start.
+- If you pause every download of a scheduled queue, the queue counts as finished and its "when done" countdown appears (30 s, with
+  Cancel).
+- Chrome on Windows with your own profile was not tested (see "What sent so many requests").
