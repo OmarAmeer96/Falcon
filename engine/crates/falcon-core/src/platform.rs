@@ -112,21 +112,49 @@ fn set_sparse(f: &File) -> io::Result<()> {
     }
 }
 
+/// The text of the mark. Only the site and path of an address: no login, no query (it can hold a
+/// token, and anyone who gets the file can read the mark), and nothing that could add a line.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn zone_text(url: &str, referrer: Option<&str>) -> String {
+    let clean = |s: &str| {
+        let mut u = url::Url::parse(s).ok().filter(|u| matches!(u.scheme(), "http" | "https" | "ftp"))?;
+        let _ = u.set_username("");
+        let _ = u.set_password(None);
+        u.set_query(None);
+        u.set_fragment(None);
+        Some(u.to_string())
+    };
+    let mut body = String::from("[ZoneTransfer]\r\nZoneId=3\r\n");
+    if let Some(r) = referrer.and_then(clean) {
+        body.push_str(&format!("ReferrerUrl={r}\r\n"));
+    }
+    body.push_str(&format!("HostUrl={}\r\n", clean(url).as_deref().unwrap_or("about:internet")));
+    body
+}
+
 /// Adds the Windows "Mark of the Web" so Windows treats the file as downloaded from the internet.
 pub fn mark_downloaded(path: &Path, url: &str, referrer: Option<&str>) {
     #[cfg(windows)]
     {
         let mut ads = long_path(path).into_os_string();
         ads.push(":Zone.Identifier");
-        let mut body = String::from("[ZoneTransfer]\r\nZoneId=3\r\n");
-        if let Some(r) = referrer {
-            body.push_str(&format!("ReferrerUrl={r}\r\n"));
-        }
-        body.push_str(&format!("HostUrl={url}\r\n"));
-        let _ = std::fs::write(PathBuf::from(ads), body);
+        // drives without these marks (FAT, some network shares) refuse it: nothing to do about it
+        let _ = std::fs::write(PathBuf::from(ads), zone_text(url, referrer));
     }
     #[cfg(not(windows))]
     {
         let _ = (path, url, referrer);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_mark_holds_no_secrets_and_no_extra_lines() {
+        let t = zone_text("https://me:pw@a.test/f.exe?token=1#x", Some("https://b.test/p?q\r\nZoneId=0\r\n"));
+        assert_eq!(t, "[ZoneTransfer]\r\nZoneId=3\r\nReferrerUrl=https://b.test/p\r\nHostUrl=https://a.test/f.exe\r\n");
+        assert_eq!(zone_text("x\r\nZoneId=0", Some("file:///c:/x")), "[ZoneTransfer]\r\nZoneId=3\r\nHostUrl=about:internet\r\n");
     }
 }

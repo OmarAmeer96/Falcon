@@ -90,9 +90,27 @@ impl From<reqwest::Error> for Error {
         } else if let Some(s) = e.status() {
             Error::Http(s.as_u16())
         } else {
-            Error::Network(e.to_string())
+            // without the address: it can hold a token, and errors are shown, saved and copied
+            let e = e.without_url();
+            let mut cause: &dyn std::error::Error = &e;
+            while let Some(c) = cause.source() {
+                cause = c;
+            }
+            let (text, cause) = (e.to_string(), cause.to_string());
+            Error::Network(if cause == text { text } else { format!("{text} ({cause})") })
         }
     }
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
+
+#[cfg(test)]
+mod tests {
+    #[tokio::test]
+    async fn no_address_in_messages() {
+        for url in ["http://127.0.0.1:1/f?token=secret", "http://nowhere.invalid/f?token=secret"] {
+            let e: super::Error = reqwest::Client::builder().no_proxy().build().unwrap().get(url).send().await.unwrap_err().into();
+            assert!(!format!("{e} {e:?}").contains("secret"), "{e}");
+        }
+    }
+}

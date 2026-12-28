@@ -508,7 +508,7 @@ impl Engine {
         let u = url::Url::parse(url).map_err(|e| Error::Invalid(format!("bad address: {e}")))?;
         match u.scheme() {
             "http" | "https" => Ok(Source::Http(HttpSource { web: self.inner.web.clone(), url: url.to_string(), secrets: crate::web::Secrets::new(url, headers) })),
-            "ftp" => Ok(Source::Ftp(crate::ftp::FtpSource { url: url.to_string(), connect_timeout: self.inner.cfg.connect_timeout })),
+            "ftp" => Ok(Source::Ftp(crate::ftp::FtpSource { url: url.to_string(), login: crate::web::basic_login(headers), connect_timeout: self.inner.cfg.connect_timeout, answer_timeout: self.inner.cfg.read_timeout })),
             s => Err(Error::Invalid(format!("unsupported protocol: {s}"))),
         }
     }

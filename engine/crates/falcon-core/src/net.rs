@@ -102,6 +102,9 @@ fn with_scheme(v: &str, default: &str) -> String {
     }
 }
 
+/// How long a looked-up proxy is used without asking again.
+const FRESH: Duration = Duration::from_secs(300);
+
 type Cache = Arc<Mutex<HashMap<String, (Instant, Option<String>)>>>;
 
 /// Resolves proxies per address, with a small cache (system lookups can be slow the first time).
@@ -135,36 +138,50 @@ impl ProxyResolver {
         format!("{}://{}:{}", url.scheme(), url.host_str().unwrap_or(""), url.port_or_known_default().unwrap_or(0))
     }
 
+    fn cached(&self, key: &str, max_age: Duration) -> Option<Option<String>> {
+        self.cache.lock().unwrap().get(key).filter(|(t, _)| t.elapsed() < max_age).map(|(_, v)| v.clone())
+    }
+
     /// The proxy for `url` (None = direct). May block on Windows the first time for an address
     /// (setup scripts): call `warm` from async code first.
     pub fn proxy_for(&self, url: &url::Url) -> Option<String> {
         let key = Self::key(url);
-        if let Some((t, v)) = self.cache.lock().unwrap().get(&key) {
-            if t.elapsed() < Duration::from_secs(300) {
-                return v.clone();
-            }
+        // a little older than `warm` accepts, so that a warmed address never blocks here
+        if let Some(v) = self.cached(&key, FRESH * 2) {
+            return v;
         }
-        let v = self.compute(url);
-        self.cache.lock().unwrap().insert(key, (Instant::now(), v.clone()));
+        let mode = self.mode();
+        let v = self.compute(&mode, url);
+        let mut cache = self.cache.lock().unwrap();
+        if self.mode() == mode {
+            if cache.len() >= 1000 {
+                cache.clear(); // video sites use very many hosts: start over rather than grow for ever
+            }
+            cache.insert(key, (Instant::now(), v.clone()));
+        }
         v
     }
 
     /// Looks up the proxy for `url` on a blocking thread, so the request path finds it cached.
     pub async fn warm(&self, url: &str) {
         let Ok(u) = url::Url::parse(url) else { return };
-        if self.cache.lock().unwrap().contains_key(&Self::key(&u)) {
+        if self.cached(&Self::key(&u), FRESH).is_some() {
             return;
         }
         let me = self.clone();
-        let _ = tokio::task::spawn_blocking(move || me.proxy_for(&u)).await;
+        let _ = tokio::task::spawn_blocking(move || {
+            me.cache.lock().unwrap().remove(&Self::key(&u));
+            me.proxy_for(&u)
+        })
+        .await;
     }
 
-    fn compute(&self, url: &url::Url) -> Option<String> {
+    fn compute(&self, mode: &ProxyMode, url: &url::Url) -> Option<String> {
         let host = url.host_str().unwrap_or("");
         if host == "127.0.0.1" || host == "localhost" || host == "::1" || host == "[::1]" {
             return None;
         }
-        match self.mode() {
+        match mode.clone() {
             ProxyMode::None => None,
             ProxyMode::Manual { http, https, socks, bypass } => {
                 if bypassed(host, &bypass) {
@@ -253,10 +270,16 @@ mod win {
                         opts.dwFlags = WINHTTP_AUTOPROXY_AUTO_DETECT;
                         opts.dwAutoDetectFlags = WINHTTP_AUTO_DETECT_TYPE_DHCP | WINHTTP_AUTO_DETECT_TYPE_DNS_A;
                     }
-                    opts.fAutoLogonIfChallenged = 1;
-                    let target = wide(url.as_str());
+                    // the script gets the site only, not the whole address
+                    let target = wide(&url.origin().ascii_serialization());
                     let mut info: WINHTTP_PROXY_INFO = std::mem::zeroed();
-                    let ok = WinHttpGetProxyForUrl(session, target.as_ptr(), &mut opts, &mut info) != 0;
+                    let mut ok = WinHttpGetProxyForUrl(session, target.as_ptr(), &mut opts, &mut info) != 0;
+                    if !ok && auto_w.is_some() && std::io::Error::last_os_error().raw_os_error() == Some(ERROR_WINHTTP_LOGIN_FAILURE as i32) {
+                        // sign in for a script the user or the company chose, never for one that
+                        // was merely found on the network
+                        opts.fAutoLogonIfChallenged = 1;
+                        ok = WinHttpGetProxyForUrl(session, target.as_ptr(), &mut opts, &mut info) != 0;
+                    }
                     WinHttpCloseHandle(session);
                     if ok {
                         let list = take(info.lpszProxy);

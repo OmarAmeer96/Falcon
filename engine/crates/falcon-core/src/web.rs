@@ -85,6 +85,31 @@ pub fn split_login(url: &str) -> Result<(Url, Option<(String, String)>)> {
     Ok((u, Some(login)))
 }
 
+/// Is this header harmless to keep readable? (The page's address is.)
+pub fn is_public(name: &str) -> bool {
+    name.eq_ignore_ascii_case("referer") || PUBLIC.iter().any(|p| name.eq_ignore_ascii_case(p))
+}
+
+/// Moves a login out of the address (`ftp://me:pw@site/`) into the download's private headers, so
+/// that the address can be shown, compared and stored.
+pub fn take_login(url: &str, headers: &mut Vec<(String, String)>) -> Result<String> {
+    let (u, login) = split_login(url)?;
+    let Some((user, password)) = login else { return Ok(url.to_string()) };
+    headers.retain(|(k, _)| !k.eq_ignore_ascii_case("authorization"));
+    let value = crate::source::basic_header(&user, &password);
+    headers.push(("Authorization".into(), value.to_str().unwrap_or_default().to_string()));
+    Ok(u.to_string())
+}
+
+/// The user name and password of an `Authorization: Basic` header (FTP signs in with it).
+pub fn basic_login(headers: &[(String, String)]) -> Option<(String, String)> {
+    use base64::Engine as _;
+    let v = &headers.iter().find(|(k, _)| k.eq_ignore_ascii_case("authorization"))?.1;
+    let bytes = base64::engine::general_purpose::STANDARD.decode(v.strip_prefix("Basic ")?).ok()?;
+    let (u, p) = std::str::from_utf8(&bytes).ok()?.split_once(':')?;
+    Some((u.to_string(), p.to_string()))
+}
+
 /// The private headers of one download, and the logins learned while it runs.
 #[derive(Clone)]
 pub struct Secrets {
@@ -299,6 +324,16 @@ mod tests {
         for other in ["http://a.test/x", "https://a.test:8443/x", "https://b.test/x", "https://sub.a.test/"] {
             assert!(s.login(&u(other)).is_none(), "{other}");
         }
+    }
+
+    #[test]
+    fn a_login_leaves_the_address() {
+        let mut h = vec![("Authorization".to_string(), "old".to_string()), ("Referer".into(), "r".into())];
+        assert_eq!(take_login("ftp://me%40x:p%3Aw@s.test/a?b", &mut h).unwrap(), "ftp://s.test/a?b");
+        assert_eq!(basic_login(&h), Some(("me@x".into(), "p:w".into())));
+        assert_eq!(h.len(), 2);
+        assert_eq!(take_login("https://s.test/a", &mut h).unwrap(), "https://s.test/a");
+        assert!(basic_login(&h).is_some());
     }
 
     #[test]
