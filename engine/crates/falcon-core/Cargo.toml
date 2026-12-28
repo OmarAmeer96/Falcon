@@ -38,7 +38,7 @@ windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Storage
 
 [dev-dependencies]
 fastrand = { workspace = true }
-zip = { version = "2", default-features = false, features = ["deflate"] }
+zip = { version = "9.10", default-features = false, features = ["deflate"] }
 tempfile = { workspace = true }
 falcon-testserver = { path = "../falcon-testserver" }
 tokio = { workspace = true }
