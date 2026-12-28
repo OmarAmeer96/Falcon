@@ -25,14 +25,16 @@ jobs:
         run: |
           (cd extension && npm ci && npx playwright install --with-deps chromium)
           export CARGO_TARGET_DIR="$RUNNER_TEMP/target"
+          bad=0
           for v in v0.4.0-m4 v0.4.1 HEAD; do
             # the extension and the helper of that version
             src="$RUNNER_TEMP/$v"
             mkdir -p "$src" && git archive "$v" extension engine | tar x -C "$src"
             (cd "$src/engine" && cargo build -q -p falcon-host -p falcon-cli -p falcon-testserver)
             node "$src/extension/build.mjs"
-            xvfb-run -a timeout 240 node extension/test/history-flood.mjs "$CARGO_TARGET_DIR/debug" "$src/extension/build/chromium" "$v" 1000 || echo "failed: $v"
+            xvfb-run -a timeout 240 node extension/test/history-flood.mjs "$CARGO_TARGET_DIR/debug" "$src/extension/build/chromium" "$v" 1000 || { echo "failed: $v"; bad=1; }
           done
+          exit $bad
 
   released:
     if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[win-ci stress]')

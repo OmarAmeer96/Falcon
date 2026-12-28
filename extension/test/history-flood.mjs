@@ -46,16 +46,15 @@ await ctx.close();
 // 2. the same row many times over: a long download history
 const db = new DatabaseSync(join(profile, 'Default', 'History'));
 const cols = db.prepare('PRAGMA table_info(downloads)').all().map((c) => c.name);
-const first = db.prepare('SELECT * FROM downloads ORDER BY id LIMIT 1');
-first.setReadBigInts(true); // Chromium's times don't fit a JavaScript number
-const [row] = first.all();
+const { id: first } = db.prepare('SELECT id FROM downloads ORDER BY id LIMIT 1').get();
 const chain = db.prepare('PRAGMA table_info(downloads_url_chains)').all().map((c) => c.name);
-const insert = db.prepare(`INSERT INTO downloads (${cols.join(',')}) VALUES (${cols.map(() => '?').join(',')})`);
+// copied inside SQLite: its 64-bit times and empty blobs don't survive a trip through JavaScript
+const insert = db.prepare(`INSERT INTO downloads (${cols.join(',')}) SELECT ${cols.map((c) => (c === 'id' || c === 'guid' ? '?' : c)).join(',')} FROM downloads WHERE id = ?`);
 const link = db.prepare(`INSERT INTO downloads_url_chains (${chain.join(',')}) VALUES (${chain.map(() => '?').join(',')})`);
 db.exec('BEGIN');
 for (let i = 1; i <= rows; i++) {
-  const id = row.id + BigInt(i);
-  insert.run(...cols.map((c) => (c === 'id' ? id : c === 'guid' ? crypto.randomUUID().toUpperCase() : row[c])));
+  const id = first + i;
+  insert.run(...cols.filter((c) => c === 'id' || c === 'guid').map((c) => (c === 'id' ? id : crypto.randomUUID().toUpperCase())), first);
   link.run(...chain.map((c) => (c === 'id' ? id : c === 'chain_index' ? 0 : `${base}/file/old${i}.zip?size=1000&name=old${i}.zip`)));
 }
 db.exec('COMMIT');
