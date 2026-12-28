@@ -274,9 +274,17 @@ const ctx2 = await within(
 );
 console.log('browser started again');
 // the extension's worker starts when something needs it: opening its popup does
-const wake = await ctx2.newPage();
+const wake = await within(ctx2.newPage(), 30000, 'opening a page');
 await wake.goto(`chrome-extension://${chromeId}/popup.html`).catch(() => {});
-sw = ctx2.serviceWorkers()[0] || (await ctx2.waitForEvent('serviceworker', { timeout: 15000 }));
+// the browser may start the worker twice while it starts itself; the first one never answers then
+sw = null;
+for (let i = 0; i < 10 && !sw; i++) {
+  for (const w of ctx2.serviceWorkers()) {
+    if (await within(w.evaluate(() => typeof falconDebug), 3000, 'the worker').then((t) => t === 'object', () => false)) sw = w;
+  }
+  if (!sw) await sleep(1000);
+}
+if (!sw) throw new Error("the extension's worker doesn't answer after the browser restart");
 await check('after a browser restart, downloads in its history do not go to Falcon and their files stay', async () => {
   await sw.evaluate(() => chrome.downloads.search({})); // makes the browser load its download history
   await sleep(6000);
