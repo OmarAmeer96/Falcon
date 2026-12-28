@@ -1,6 +1,6 @@
 # Architecture (approved by Omar on 2026-12-25)
 
-App name: **Falcon** (chosen by Omar on 2026-12-25). The repository was called IDM-Plus until 2026-12-26 and is now Falcon.
+App name: **Falcon** (chosen by Omar on 2026-12-25).
 Windows 10/11 first. The engine is portable Rust; only a thin `platform` layer is Windows-specific.
 Running cost is zero: no server, no telemetry, no accounts.
 
