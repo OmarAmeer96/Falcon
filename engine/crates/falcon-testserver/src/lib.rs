@@ -12,6 +12,8 @@
 //! | `latency_ms` | Delay before sending headers |
 //! | `drop_after` | Cut every response after this many bytes (simulates drops) |
 //! | `drop_first` | Only cut the first N responses (then serve normally) |
+//! | `stall_after` | Send this many bytes, then keep the connection open and silent |
+//! | `stall_first` | Only stall the first N responses (then serve normally) |
 //! | `expire_after` | After this many requests for the same `token`, answer 403 |
 //! | `token` | Key for `expire_after` / `change_after` counters |
 //! | `change_after` | After this many requests for the same `token`, the file changes (new ETag, new content) |
@@ -195,6 +197,8 @@ struct Params {
     latency: Option<Duration>,
     drop_after: Option<u64>,
     drop_first: Option<u64>,
+    stall_after: Option<u64>,
+    stall_first: Option<u64>,
     expire_after: Option<u64>,
     change_after: Option<u64>,
     token: String,
@@ -224,6 +228,8 @@ fn parse(q: Option<&str>) -> Params {
         latency: num("latency_ms").map(Duration::from_millis),
         drop_after: num("drop_after"),
         drop_first: num("drop_first"),
+        stall_after: num("stall_after"),
+        stall_first: num("stall_first"),
         expire_after: num("expire_after"),
         change_after: num("change_after"),
         token: m.get("token").cloned().unwrap_or_else(|| "default".into()),
@@ -521,6 +527,10 @@ async fn handle(req: Request<hyper::body::Incoming>, stats: Arc<Stats>, conn_aut
         (_, Some(_)) => None,
         (d, None) => d,
     };
+    let stall_after = match (p.stall_after, p.stall_first) {
+        (_, Some(f)) if n > f => None,
+        (d, _) => d,
+    };
     let rate = p.rate;
     let chunk = 64 * 1024usize;
     let st2 = stats.clone();
@@ -536,8 +546,14 @@ async fn handle(req: Request<hyper::body::Incoming>, stats: Arc<Stats>, conn_aut
                     return None; // abrupt end (client sees a short body)
                 }
             }
+            if stall_after.is_some_and(|d| sent >= d) {
+                std::future::pending::<()>().await; // silent until the client gives up
+            }
             let mut n = ((end - off) as usize).min(chunk);
             if let Some(d) = drop_after {
+                n = n.min((d - sent) as usize).max(1);
+            }
+            if let Some(d) = stall_after {
                 n = n.min((d - sent) as usize).max(1);
             }
             if let Some(r) = rate {

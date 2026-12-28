@@ -260,3 +260,53 @@ async fn disk_full_pauses_and_resumes() {
     assert_eq!(sha256_file(Path::new(&engine.progress(id).unwrap().file_path)), expected_sha256(size, 14));
     let _ = std::fs::remove_dir_all(&small);
 }
+
+/// A connection that goes silent leaves received bytes that weren't written yet. They must be kept
+/// once, not written again by the retry (that gave a wrong file marked Completed).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn stalled_connections_never_corrupt_the_file() {
+    let srv = TestServer::start().await.unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let engine = Engine::open(EngineConfig { read_timeout: Duration::from_millis(300), ..cfg(None) }).await.unwrap();
+    let size = 3 << 20;
+    // 100,000 bytes is less than the write buffer, so they are still in memory at the time-out
+    let (id, st) = download(&engine, srv.url(&format!("/file?size={size}&seed=51&stall_after=100000&stall_first=6&token=stall")), dir.path()).await;
+    let p = engine.progress(id).unwrap();
+    assert_eq!(st, State::Completed, "{:?}", p.error);
+    assert_eq!(std::fs::metadata(&p.file_path).unwrap().len(), size);
+    assert_eq!(sha256_file(Path::new(&p.file_path)), expected_sha256(size, 51));
+}
+
+/// The same without byte ranges: the retry can only start over, and must not append.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn stall_or_drop_without_ranges_starts_over() {
+    let srv = TestServer::start().await.unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let engine = Engine::open(EngineConfig { read_timeout: Duration::from_millis(300), ..cfg(None) }).await.unwrap();
+    let size = 2 << 20;
+    for (i, q) in ["ranges=0&stall_after=700000&stall_first=2", "ranges=0&nolength=1&stall_after=700000&stall_first=2", "ranges=0&drop_after=700000&drop_first=2"].iter().enumerate() {
+        let (id, st) = download(&engine, srv.url(&format!("/file/{i}.bin?size={size}&seed=52&{q}&token=norange{i}")), dir.path()).await;
+        let p = engine.progress(id).unwrap();
+        assert_eq!(st, State::Completed, "{q}: {:?}", p.error);
+        assert_eq!(p.downloaded, size, "{q}");
+        assert_eq!(sha256_file(Path::new(&p.file_path)), expected_sha256(size, 52), "{q}");
+    }
+}
+
+/// The partial file was cut short (disk check, copy, sync tool): the missing part must not be
+/// filled with zeros and called complete.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn damaged_partial_file_is_downloaded_again() {
+    let srv = TestServer::start().await.unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let engine = Engine::open(cfg(None)).await.unwrap();
+    let size = 8 << 20;
+    let id = engine.add(AddRequest { url: srv.url(&format!("/file?size={size}&seed=53&rate=2000000")), dir: dir.path().into(), start: true, connections: Some(2), ..Default::default() }).await.unwrap();
+    wait_for_bytes(&engine, id, 3 << 20).await;
+    engine.pause(id).await.unwrap();
+    let part = falcon_core::filename::part_path(Path::new(&engine.progress(id).unwrap().file_path));
+    std::fs::OpenOptions::new().write(true).open(&part).unwrap().set_len(500_000).unwrap();
+    engine.start(id).unwrap();
+    assert_eq!(engine.wait(id).await.unwrap(), State::Completed);
+    assert_eq!(sha256_file(Path::new(&engine.progress(id).unwrap().file_path)), expected_sha256(size, 53));
+}

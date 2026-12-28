@@ -6,7 +6,7 @@ use crate::filename;
 use crate::categories;
 use crate::limiter::{Quota, QuotaStatus, RateLimiter};
 use crate::platform;
-use crate::source::{header_map, HttpSource, RemoteInfo, Source, Validator};
+use crate::source::{header_map, ByteStream, HttpSource, RemoteInfo, Source, Validator};
 use crate::store::{now_secs, DownloadRecord, HashAlgo, QueueRecord, SegRecord, State, Store};
 use futures_util::StreamExt;
 use serde::Serialize;
@@ -839,8 +839,10 @@ impl Engine {
             if !info.resumable || !rec.resumable {
                 segs.clear(); // can't resume: start over
             }
-            if !platform::long_path(&part).exists() {
-                segs.clear(); // the partial file is gone
+            // The partial file always has the full size. Missing, cut short or grown: it isn't what the
+            // saved progress describes, and filling the gap would put zeros in the finished file.
+            if std::fs::metadata(platform::long_path(&part)).ok().map(|m| m.len()) != rec.total {
+                segs.clear();
             }
             rec.resumable = info.resumable;
         }
@@ -901,6 +903,7 @@ impl Engine {
             want_range: resumable,
             write_buffer: cfg.write_buffer,
             read_timeout: cfg.read_timeout,
+            connect_timeout: cfg.connect_timeout,
             max_retries: cfg.max_retries,
             retry_base: cfg.retry_base,
             retry_max: cfg.retry_max,
@@ -949,7 +952,7 @@ impl Engine {
                     match r {
                         Ok(()) => {}
                         Err(Error::Cancelled) => {}
-                        Err(e @ (Error::LinkExpired(_) | Error::RemoteChanged | Error::DiskFull | Error::RangeNotHonoured | Error::Io(_))) => {
+                        Err(e @ (Error::LinkExpired(_) | Error::RemoteChanged | Error::DiskFull | Error::RangeNotHonoured | Error::Interrupted | Error::Io(_))) => {
                             if fatal.is_none() { fatal = Some(e); }
                             cancel.cancel();
                         }
@@ -1125,26 +1128,44 @@ struct WorkerCtx {
     want_range: bool,
     write_buffer: usize,
     read_timeout: Duration,
+    connect_timeout: Duration,
     max_retries: u32,
     retry_base: Duration,
     retry_max: Duration,
 }
 
+/// Progress that proves a connection works: only then does the retry counter start over. (Resetting it
+/// on any byte let a bad server cause endless retries.)
+const MEANINGFUL_BYTES: u64 = 64 * 1024;
+/// How often a download that can't resume starts over from the beginning.
+const MAX_RESTARTS: u32 = 3;
+
 /// Writes `buf` at the segment's position, clamped to the segment's current end
 /// (another connection may have taken the upper half meanwhile). Returns true when the segment is done.
-fn commit(ctx: &WorkerCtx, idx: usize, buf: &mut Vec<u8>) -> Result<bool> {
-    if buf.is_empty() {
-        let s = ctx.job.segs.lock().unwrap()[idx];
-        return Ok(s.pos >= s.end);
-    }
+/// `buf` is always empty afterwards, whatever happened: its bytes belong at the position they were
+/// received for, so they must never survive into the next connection. The write runs on a blocking
+/// thread, so a busy disk can't hold up everything else.
+async fn commit(ctx: &WorkerCtx, idx: usize, buf: &mut Vec<u8>) -> Result<bool> {
     let (pos, end) = {
         let s = ctx.job.segs.lock().unwrap()[idx];
         (s.pos, s.end)
     };
     let n = (buf.len() as u64).min(end.saturating_sub(pos)) as usize;
-    if n > 0 {
-        platform::write_all_at(&ctx.file, &buf[..n], pos).map_err(Error::from_io)?;
+    if n == 0 {
+        buf.clear();
+        return Ok(pos >= end);
     }
+    let data = std::mem::take(buf);
+    let file = ctx.file.clone();
+    let (mut data, written) = tokio::task::spawn_blocking(move || {
+        let r = platform::write_all_at(&file, &data[..n], pos);
+        (data, r)
+    })
+    .await
+    .map_err(|e| Error::Io(format!("writing failed: {e}")))?;
+    data.clear();
+    *buf = data;
+    written.map_err(Error::from_io)?;
     let mut segs = ctx.job.segs.lock().unwrap();
     let s = &mut segs[idx];
     let new_pos = (pos + n as u64).min(s.end).max(s.pos);
@@ -1153,99 +1174,107 @@ fn commit(ctx: &WorkerCtx, idx: usize, buf: &mut Vec<u8>) -> Result<bool> {
     let done = s.pos >= s.end;
     drop(segs);
     ctx.job.downloaded.fetch_add(added, Ordering::Relaxed);
-    buf.clear();
     Ok(done)
+}
+
+/// Reads one connection's data into the file until the segment is done, the connection ends or the
+/// download is cancelled. `received` counts the bytes that arrived.
+async fn receive(ctx: &WorkerCtx, idx: usize, stream: &mut ByteStream, open_ended: bool, buf: &mut Vec<u8>, received: &mut u64) -> Result<()> {
+    loop {
+        let next = tokio::select! {
+            _ = ctx.cancel.cancelled() => return Err(Error::Cancelled),
+            n = tokio::time::timeout(ctx.read_timeout, stream.next()) => n,
+        };
+        let chunk = match next {
+            Err(_) => return Err(Error::Timeout),
+            Ok(Some(Err(e))) => return Err(e),
+            Ok(Some(Ok(chunk))) => chunk,
+            Ok(None) => {
+                let done = commit(ctx, idx, buf).await?;
+                if open_ended {
+                    // unknown length: the stream ending is the end of the file
+                    let mut segs = ctx.job.segs.lock().unwrap();
+                    segs[idx].end = segs[idx].pos;
+                    return Ok(());
+                }
+                return if done { Ok(()) } else { Err(Error::Network("connection closed early".into())) };
+            }
+        };
+        *received += chunk.len() as u64;
+        if ctx.quota.exhausted() {
+            ctx.job.quota_wait.store(true, Ordering::Relaxed);
+        }
+        // these bytes are here already: keep them even when cancelled while pacing
+        buf.extend_from_slice(&chunk);
+        let paced = async {
+            ctx.quota.acquire(chunk.len()).await;
+            ctx.job.limiter.acquire(chunk.len()).await;
+            ctx.limiter.acquire(chunk.len()).await;
+        };
+        tokio::select! {
+            _ = ctx.cancel.cancelled() => return Err(Error::Cancelled),
+            _ = paced => {}
+        }
+        ctx.job.quota_wait.store(false, Ordering::Relaxed);
+        if buf.len() >= ctx.write_buffer && commit(ctx, idx, buf).await? {
+            return Ok(());
+        }
+    }
 }
 
 async fn worker(ctx: Arc<WorkerCtx>, idx: usize) -> Result<()> {
     let mut attempt = 0u32;
+    let mut restarts = 0u32;
     let mut buf: Vec<u8> = Vec::with_capacity(ctx.write_buffer + 128 * 1024);
     loop {
         if ctx.cancel.is_cancelled() {
             return Err(Error::Cancelled);
         }
-        let (pos, end) = {
+        let (mut pos, end) = {
             let s = ctx.job.segs.lock().unwrap()[idx];
             (s.pos, s.end)
         };
         if pos >= end {
             return Ok(());
         }
+        if pos > 0 && !ctx.want_range {
+            // This server can't continue a file: start over from the first byte.
+            restarts += 1;
+            if restarts > MAX_RESTARTS {
+                return Err(Error::Interrupted);
+            }
+            let mut segs = ctx.job.segs.lock().unwrap();
+            segs[idx].pos = segs[idx].start;
+            segs[idx].sample_pos = segs[idx].start;
+            pos = segs[idx].pos;
+            ctx.job.downloaded.store(0, Ordering::Relaxed);
+        }
         let end_opt = if end == UNKNOWN_END { None } else { Some(end) };
         let opened = tokio::select! {
             _ = ctx.cancel.cancelled() => return Err(Error::Cancelled),
-            r = ctx.src.open(pos, end_opt, &ctx.validator, ctx.want_range && (pos > 0 || end_opt.is_some())) => r,
+            r = tokio::time::timeout(ctx.read_timeout + ctx.connect_timeout, ctx.src.open(pos, end_opt, &ctx.validator, ctx.want_range && (pos > 0 || end_opt.is_some()))) => r.unwrap_or(Err(Error::Timeout)),
         };
-        let result: Result<bool> = match opened {
-            Ok((mut stream, whole)) => {
-                if whole && pos > 0 {
-                    Err(Error::RangeNotHonoured)
-                } else {
-                    let mut got_data = false;
-                    let r: Result<bool> = loop {
-                        let next = tokio::select! {
-                            _ = ctx.cancel.cancelled() => {
-                                commit(&ctx, idx, &mut buf)?;
-                                return Err(Error::Cancelled);
-                            }
-                            n = tokio::time::timeout(ctx.read_timeout, stream.next()) => n,
-                        };
-                        match next {
-                            Err(_) => break Err(Error::Timeout),
-                            Ok(None) => {
-                                let done = commit(&ctx, idx, &mut buf)?;
-                                if end == UNKNOWN_END {
-                                    // unknown length: the stream ending is the end of the file
-                                    let mut segs = ctx.job.segs.lock().unwrap();
-                                    let p = segs[idx].pos;
-                                    segs[idx].end = p;
-                                    break Ok(true);
-                                }
-                                if done {
-                                    break Ok(true);
-                                }
-                                break Err(Error::Network("connection closed early".into()));
-                            }
-                            Ok(Some(Err(e))) => {
-                                commit(&ctx, idx, &mut buf)?;
-                                break Err(e);
-                            }
-                            Ok(Some(Ok(chunk))) => {
-                                if !got_data {
-                                    got_data = true;
-                                    attempt = 0;
-                                }
-                                if ctx.quota.exhausted() {
-                                    ctx.job.quota_wait.store(true, Ordering::Relaxed);
-                                }
-                                let paced = async {
-                                    ctx.quota.acquire(chunk.len()).await;
-                                    ctx.job.limiter.acquire(chunk.len()).await;
-                                    ctx.limiter.acquire(chunk.len()).await;
-                                };
-                                tokio::select! {
-                                    _ = ctx.cancel.cancelled() => {
-                                        commit(&ctx, idx, &mut buf)?;
-                                        return Err(Error::Cancelled);
-                                    }
-                                    _ = paced => {}
-                                }
-                                ctx.job.quota_wait.store(false, Ordering::Relaxed);
-                                buf.extend_from_slice(&chunk);
-                                if buf.len() >= ctx.write_buffer && commit(&ctx, idx, &mut buf)? {
-                                    break Ok(true);
-                                }
-                            }
-                        }
-                    };
-                    r
+        let since = Instant::now();
+        let mut received = 0u64;
+        let result = match opened {
+            Ok((_, whole)) if whole && pos > 0 => Err(Error::RangeNotHonoured),
+            Ok((mut stream, _)) => {
+                let r = receive(&ctx, idx, &mut stream, end == UNKNOWN_END, &mut buf, &mut received).await;
+                drop(stream);
+                // However the connection ended, what arrived is written now, at the place it belongs.
+                match (commit(&ctx, idx, &mut buf).await, r) {
+                    (Err(e), _) => Err(e),
+                    (Ok(true), Err(e)) if !matches!(e, Error::Cancelled) && end != UNKNOWN_END => Ok(()), // the last bytes were in the buffer
+                    (Ok(_), r) => r,
                 }
             }
             Err(e) => Err(e),
         };
+        if received >= MEANINGFUL_BYTES || (received > 0 && since.elapsed() >= ctx.read_timeout.max(Duration::from_secs(30))) {
+            attempt = 0;
+        }
         match result {
-            Ok(true) => return Ok(()),
-            Ok(false) => continue,
+            Ok(()) => return Ok(()),
             Err(e) if e.is_retryable() && attempt < ctx.max_retries => {
                 attempt += 1;
                 let base = ctx.retry_base.as_millis() as u64;

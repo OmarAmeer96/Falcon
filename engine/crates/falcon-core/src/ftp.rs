@@ -96,9 +96,16 @@ impl FtpSource {
         }
         let ts = ftp.retr_as_stream(t.path.as_str()).await.map_err(map_err)?;
         let state = Some((ftp, ts, vec![0u8; 64 * 1024]));
-        let s = futures_util::stream::unfold(state, |st| async move {
+        // Without a size, a cut connection looks like the end of the file: only the server's
+        // "226 transfer complete" proves that everything arrived.
+        let unknown_size = v.total.is_none();
+        let s = futures_util::stream::unfold(state, move |st| async move {
             let (ftp, mut ts, mut buf) = st?;
             match ts.read(&mut buf).await {
+                Ok(0) if unknown_size => match ts.finish().await {
+                    Ok(_) => None,
+                    Err(_) => Some((Err(Error::Network("the FTP transfer was cut off".into())), None)),
+                },
                 Ok(0) => None,
                 Ok(n) => {
                     let b = Bytes::copy_from_slice(&buf[..n]);

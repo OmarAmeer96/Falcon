@@ -12,6 +12,9 @@ pub enum Error {
     RemoteChanged,
     #[error("the server stopped honouring byte ranges")]
     RangeNotHonoured,
+    /// Dropped again and again by a server that can't continue a file.
+    #[error("the connection keeps breaking, and this server can only send the file from the beginning")]
+    Interrupted,
     #[error("the disk is full")]
     DiskFull,
     #[error("file error: {0}")]
