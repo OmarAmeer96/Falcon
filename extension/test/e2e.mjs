@@ -36,9 +36,14 @@ async function waitFor(pred, ms = 10000) {
   }
   return null;
 }
+const within = (p, ms, what) => {
+  let t;
+  const late = new Promise((_, no) => (t = setTimeout(() => no(new Error(`${what} took over ${ms / 1000} s`)), ms)));
+  return Promise.race([p, late]).finally(() => clearTimeout(t));
+};
 async function check(name, fn) {
   try {
-    await fn();
+    await within(fn(), 90000, 'this check');
     results.push({ name, ok: true });
     console.log(`ok   ${name}`);
   } catch (e) {
@@ -150,6 +155,9 @@ await check('the video button sends the page HLS stream', async () => {
   let r = null;
   // hover the video until the button shows, then click the button where it is (up to 3 tries)
   for (let i = 0; i < 3 && !r; i++) {
+    // Moving inside the video tells the page nothing new. Enter it again, but only when the browser
+    // lost the first move: one that reached the page must be enough.
+    if (i > 0 && (await v.evaluate(() => window.overs)) === 0) await v.mouse.move(2, 2);
     await v.mouse.move(box.x + box.width / 2 + i, box.y + box.height / 2);
     await v.waitForFunction(
       () => [...document.documentElement.children].some((e) => e.style && e.style.zIndex === '2147483647' && e.style.display === 'block'),
@@ -251,7 +259,6 @@ await check('with Falcon not there, a download is tried once and stays in the br
 // restart the browser with those finished downloads in its history, and Falcon running again
 const app2 = spawn(join(bin, 'falcon-cli'), ['fake-app', '--log', log], { env: { ...process.env, FALCON_IPC: sock }, stdio: 'inherit' });
 await sleep(500);
-const within = (p, ms, what) => Promise.race([p, sleep(ms).then(() => { throw new Error(`${what} took over ${ms / 1000} s`); })]);
 console.log('restarting the browser');
 await within(ctx.close(), 30000, 'closing the browser').catch((e) => console.log(String(e)));
 const ctx2 = await within(

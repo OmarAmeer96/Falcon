@@ -51,12 +51,16 @@ jobs:
           npx web-ext lint --source-dir build/firefox --output json > test/out/firefox-lint.json || true
           node -e "const r=require('./test/out/firefox-lint.json');console.log('errors',r.count?.errors??r.summary?.errors,'warnings',r.count?.warnings??r.summary?.warnings);process.exit((r.summary?.errors||0)>0?1:0)"
 
+      - name: Install Chromium
+        working-directory: extension
+        timeout-minutes: 10
+        run: npx playwright install --with-deps chromium
+
       - name: End-to-end in Chromium
         id: e2e
         working-directory: extension
-        run: |
-          npx playwright install --with-deps chromium
-          xvfb-run -a node test/e2e.mjs ../engine/target/debug
+        timeout-minutes: 10
+        run: xvfb-run -a node test/e2e.mjs ../engine/target/debug
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
