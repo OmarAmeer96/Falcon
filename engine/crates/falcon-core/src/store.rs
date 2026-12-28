@@ -398,6 +398,7 @@ impl Store {
         let mut c = self.db();
         let tx = c.transaction()?;
         tx.execute("DELETE FROM segments WHERE download_id=?1", params![id])?;
+        tx.execute(FORGET_PROGRESS, params![progress_key(id)])?;
         tx.execute(
             "UPDATE downloads SET state='queued', error=NULL, downloaded=0, completed_at=NULL, replace_file=1, in_place=0 WHERE id=?1",
             params![id],
@@ -483,6 +484,7 @@ impl Store {
         let mut c = self.db();
         let tx = c.transaction()?;
         tx.execute("DELETE FROM segments WHERE download_id=?1", params![id])?;
+        tx.execute(FORGET_PROGRESS, params![progress_key(id)])?;
         {
             let mut st = tx.prepare_cached("INSERT INTO segments (download_id, idx, start, end, pos) VALUES (?1,?2,?3,?4,?5)")?;
             for (i, s) in segs.iter().enumerate() {
@@ -516,6 +518,24 @@ impl Store {
             tx.prepare_cached("UPDATE downloads SET downloaded=?2 WHERE id=?1")?.execute(params![id, done_bytes(new) as i64])?;
         }
         tx.commit()?;
+        Ok(())
+    }
+
+    /// Notes how far a running download is, without waiting for the drive: true as long as the computer
+    /// runs (`boot`), but after a power cut some of it may not have reached the drive.
+    pub fn note_progress(&self, id: i64, boot: &str, segs: &[SegRecord]) -> Result<()> {
+        let note = ProgressNote { boot: boot.into(), segs: segs.to_vec() };
+        self.set_meta(&progress_key(id), &serde_json::to_string(&note).map_err(|e| crate::Error::Invalid(e.to_string()))?)
+    }
+
+    /// The last note, if Falcon ended without `forget_progress` since the computer started.
+    pub fn noted_progress(&self, id: i64, boot: &str) -> Result<Option<Vec<SegRecord>>> {
+        let note = self.get_meta(&progress_key(id))?.and_then(|j| serde_json::from_str::<ProgressNote>(&j).ok());
+        Ok(note.filter(|n| n.boot == boot).map(|n| n.segs))
+    }
+
+    pub fn forget_progress(&self, id: i64) -> Result<()> {
+        self.db().execute(FORGET_PROGRESS, params![progress_key(id)])?;
         Ok(())
     }
 
@@ -776,13 +796,27 @@ impl Store {
         let mut c = self.db();
         let tx = c.transaction()?;
         tx.execute("DELETE FROM segments WHERE download_id=?1", params![id])?;
+        tx.execute(FORGET_PROGRESS, params![progress_key(id)])?;
         tx.execute("DELETE FROM downloads WHERE id=?1", params![id])?;
         tx.commit()?;
         Ok(())
     }
 }
 
-fn done_bytes(segs: &[SegRecord]) -> u64 {
+const FORGET_PROGRESS: &str = "DELETE FROM meta WHERE key=?1";
+
+/// See `Store::note_progress`.
+#[derive(Serialize, Deserialize)]
+struct ProgressNote {
+    boot: String,
+    segs: Vec<SegRecord>,
+}
+
+fn progress_key(id: i64) -> String {
+    format!("progress:{id}")
+}
+
+pub(crate) fn done_bytes(segs: &[SegRecord]) -> u64 {
     segs.iter().map(|s| s.pos.saturating_sub(s.start)).sum()
 }
 

@@ -24,6 +24,69 @@ pub fn long_path(p: &Path) -> PathBuf {
     }
 }
 
+/// Something that stays the same until the computer (on Windows: the user's session) starts again, also
+/// after a power cut. `None` when it can't be told.
+pub fn boot_id() -> Option<String> {
+    static ID: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    ID.get_or_init(read_boot_id).clone()
+}
+
+#[cfg(not(windows))]
+fn read_boot_id() -> Option<String> {
+    std::fs::read_to_string("/proc/sys/kernel/random/boot_id").ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
+}
+
+/// A random number in a volatile registry key: Windows keeps those only in memory, so it is gone after
+/// signing out, a restart or a power cut.
+#[cfg(windows)]
+fn read_boot_id() -> Option<String> {
+    use windows_sys::Win32::System::Registry::*;
+    let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
+    let (path, name) = (wide("Software\\Falcon.Session"), wide("id"));
+    let mut key: HKEY = std::ptr::null_mut();
+    // SAFETY: both texts end with a zero, `key` is a valid place for the handle
+    let r = unsafe { RegCreateKeyExW(HKEY_CURRENT_USER, path.as_ptr(), 0, std::ptr::null(), REG_OPTION_VOLATILE, KEY_READ | KEY_WRITE, std::ptr::null(), &mut key, std::ptr::null_mut()) };
+    if r != 0 {
+        return None;
+    }
+    let read = || {
+        let mut v = [0u8; 16];
+        let (mut kind, mut size) = (0u32, v.len() as u32);
+        // SAFETY: `size` is the size of `v`, and all of them live through the call
+        let r = unsafe { RegQueryValueExW(key, name.as_ptr(), std::ptr::null(), &mut kind, v.as_mut_ptr(), &mut size) };
+        (r == 0 && kind == REG_BINARY && size == 16).then(|| hex::encode(v))
+    };
+    let id = read().or_else(|| {
+        let v = fastrand::u128(..).to_le_bytes();
+        // SAFETY: 16 is the size of `v`
+        unsafe { RegSetValueExW(key, name.as_ptr(), 0, REG_BINARY, v.as_ptr(), v.len() as u32) };
+        read()
+    });
+    // SAFETY: opened above, not used after this
+    unsafe { RegCloseKey(key) };
+    id
+}
+
+/// Whether the file is on a drive inside this computer: one that can't be pulled out or lose its
+/// connection while the system still holds data for it.
+pub fn is_fixed_drive(path: &Path) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        use windows_sys::Win32::Storage::FileSystem::{GetDriveTypeW, GetVolumePathNameW};
+        const DRIVE_FIXED: u32 = 3;
+        let p: Vec<u16> = long_path(path).as_os_str().encode_wide().chain([0]).collect();
+        let mut root = vec![0u16; p.len() + 2];
+        // SAFETY: `p` ends with a zero, the size of `root` is given, and it holds a text with a zero after success
+        unsafe { GetVolumePathNameW(p.as_ptr(), root.as_mut_ptr(), root.len() as u32) != 0 && GetDriveTypeW(root.as_ptr()) == DRIVE_FIXED }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = path;
+        true
+    }
+}
+
 /// Free bytes on the volume that holds `dir`.
 pub fn available_space(dir: &Path) -> io::Result<u64> {
     fs4::available_space(dir)

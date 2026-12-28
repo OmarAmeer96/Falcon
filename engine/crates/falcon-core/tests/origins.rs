@@ -164,3 +164,16 @@ async fn windows_sign_in_only_where_it_is_asked() {
     assert!(a.stats.seen().iter().all(|s| s.authorization.is_none() && s.cookie.as_deref() == Some(COOKIE)));
     assert!(b.stats.seen().iter().all(|s| s.cookie.is_none()), "B was sent A's cookie");
 }
+
+/// What the browser hands over is enough for a server that checks both the cookie and the page.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_browser_download_brings_its_cookie_and_page() {
+    let srv = TestServer::start().await.unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let engine = Engine::open(cfg()).await.unwrap();
+    let url = srv.url(&format!("/file/report.zip?size=300000&seed=8&need_cookie=sid%3D42&need_referer={}", enc("http://example.test/")));
+    let headers = vec![("Referer".into(), "http://example.test/files".into()), ("Cookie".into(), "theme=dark; sid=42".into())];
+    assert_eq!(engine.probe(&url, &headers).await.unwrap().total, Some(300000));
+    let id = engine.add(AddRequest { url, dir: dir.path().into(), start: true, headers, ..Default::default() }).await.unwrap();
+    assert_eq!(finish(&engine, id).await, State::Completed, "{:?}", engine.progress(id).unwrap().error);
+}

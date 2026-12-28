@@ -7,7 +7,7 @@ use crate::categories;
 use crate::limiter::{Quota, QuotaStatus, RateLimiter};
 use crate::platform;
 use crate::source::{ByteStream, HttpSource, RemoteInfo, Source, Validator};
-use crate::store::{now_secs, DownloadRecord, HashAlgo, QueueRecord, SegRecord, State, Store};
+use crate::store::{done_bytes, now_secs, DownloadRecord, HashAlgo, QueueRecord, SegRecord, State, Store};
 use futures_util::StreamExt;
 use serde::Serialize;
 use std::collections::HashMap;
@@ -175,6 +175,10 @@ const UNKNOWN_END: u64 = u64::MAX;
 /// Also save progress after this much new data, so a crash on a fast link loses little (but never so
 /// often that the drive is busy with it: see `flush_rest`).
 const CHECKPOINT_BYTES: u64 = 32 << 20;
+/// Between those, a note of the progress that costs no flush (see `Store::note_progress`): this often, and
+/// after this much new data.
+const NOTE_INTERVAL: Duration = Duration::from_secs(1);
+const NOTE_BYTES: u64 = 16 << 20;
 /// On drives without sparse files, a new part starts at most this far beyond the data written so far.
 const MAX_GAP: u64 = 256 << 20;
 /// Disk flushes at once, across all downloads (each one makes the drive write everything it holds).
@@ -894,6 +898,18 @@ impl Engine {
         let final_path = PathBuf::from(&rec.file_path);
         let part = filename::part_path(&final_path);
         let mut segs = inner.store.segments(job.id)?;
+        let boot = platform::boot_id().filter(|_| platform::is_fixed_drive(&part));
+        if let Some(noted) = boot.as_deref().and_then(|b| inner.store.noted_progress(job.id, b).ok().flatten()) {
+            // Falcon was ended the hard way, but the computer kept running, so the system has the data. It
+            // must be on the drive before the list says so.
+            if done_bytes(&noted) > done_bytes(&segs) {
+                let path = platform::long_path(&part);
+                let flushed = tokio::task::spawn_blocking(move || OpenOptions::new().write(true).open(path)?.sync_data()).await;
+                if matches!(flushed, Ok(Ok(()))) {
+                    segs = noted;
+                }
+            }
+        }
         let has_progress = segs.iter().any(|s| s.pos > s.start);
 
         // Re-check the remote file before resuming.
@@ -988,6 +1004,9 @@ impl Engine {
         let mut flush_rest = Duration::ZERO;
         // progress being saved in the background, so that a slow drive doesn't hold up the connections
         let mut saving: Option<Saving> = None;
+        let mut noting: Option<tokio::task::JoinHandle<()>> = None;
+        let mut noted = saved.clone();
+        let mut last_note = (last_checkpoint, last_checkpoint_bytes);
         let mut samples: Vec<(Instant, u64)> = vec![(Instant::now(), job.downloaded.load(Ordering::Relaxed))];
         // adaptive state
         let mut saturated = !adaptive;
@@ -1106,6 +1125,17 @@ impl Engine {
                         last_checkpoint_bytes = d;
                         saving = self.save_progress(&job, &file, &saved);
                     }
+                    let due = now.duration_since(last_note.0) >= NOTE_INTERVAL || d >= last_note.1 + NOTE_BYTES;
+                    if let Some(boot) = boot.as_ref().filter(|_| due && resumable && noting.as_ref().is_none_or(|n| n.is_finished())) {
+                        last_note = (now, d);
+                        let snap = job.snapshot();
+                        if snap != noted && snap != saved {
+                            noted = snap.clone();
+                            let (store, id, boot) = (inner.store.clone(), job.id, boot.clone());
+                            // only a shortcut for the next start: without it that one downloads a little more
+                            noting = Some(tokio::task::spawn_blocking(move || drop(store.note_progress(id, &boot, &snap))));
+                        }
+                    }
                 }
                 r = async { saving.as_mut().expect("checked").await }, if saving.is_some() => {
                     saving = None;
@@ -1123,7 +1153,14 @@ impl Engine {
             }
         }
 
-        // Make everything durable before deciding how we ended.
+        // Make everything durable before deciding how we ended. The note isn't needed from here on, and must not
+        // be there when the drive fails now.
+        if let Some(n) = noting {
+            let _ = n.await;
+        }
+        if boot.is_some() {
+            let _ = inner.store.forget_progress(job.id);
+        }
         if let Some(t) = saving {
             if let Ok(Ok((snap, _))) = t.await {
                 saved = snap;

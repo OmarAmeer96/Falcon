@@ -356,3 +356,43 @@ async fn a_chosen_name_stays() {
     }
     assert_eq!(names, ["mine.bin", "mine (1).bin", "server.bin", "server (1).bin"]);
 }
+
+/// Falcon is ended the hard way between two flushes to the drive. The system still has what was written, so
+/// next to nothing is downloaded again. After a power cut it may not: then only what was flushed counts.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_killed_falcon_goes_on_where_it_was() {
+    let srv = TestServer::start().await.unwrap();
+    let size = 16 << 20;
+    for restarted in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        // it never comes to a flush by itself
+        let c = |db: PathBuf| EngineConfig { checkpoint_interval: Duration::from_secs(3600), adaptive: false, default_connections: 4, ..cfg(Some(db)) };
+        let old = Engine::open(c(dir.path().join("state.db"))).await.unwrap();
+        let id = old.add(AddRequest { url: srv.url(&format!("/file?size={size}&seed=54&rate=1000000")), dir: dir.path().into(), start: true, ..Default::default() }).await.unwrap();
+        wait_for_bytes(&old, id, size / 2).await;
+        tokio::time::sleep(Duration::from_millis(1300)).await;
+        // the list as a killed Falcon leaves it
+        let left = dir.path().join("left");
+        std::fs::create_dir(&left).unwrap();
+        for f in ["state.db", "state.db-wal"] {
+            std::fs::copy(dir.path().join(f), left.join(f)).unwrap();
+        }
+        old.shutdown().await;
+        if restarted {
+            let db = rusqlite::Connection::open(left.join("state.db")).unwrap();
+            assert_eq!(db.execute("UPDATE meta SET value=replace(value, '\"boot\":\"', '\"boot\":\"x') WHERE key LIKE 'progress:%'", []).unwrap(), 1);
+        }
+        let before = srv.stats.bytes_sent.load(Ordering::SeqCst);
+        let new = Engine::open(c(left.join("state.db"))).await.unwrap();
+        new.start(id).unwrap();
+        assert_eq!(new.wait(id).await.unwrap(), State::Completed, "{:?}", new.progress(id).unwrap().error);
+        let again = srv.stats.bytes_sent.load(Ordering::SeqCst) - before;
+        if restarted {
+            assert!(again >= size, "trusted what may not be on the drive ({again} bytes)");
+        } else {
+            assert!(again < size * 3 / 4, "downloaded {again} of {size} bytes again");
+        }
+        assert_eq!(sha256_file(Path::new(&new.progress(id).unwrap().file_path)), expected_sha256(size, 54));
+        assert_eq!(new.store().get_meta(&format!("progress:{id}")).unwrap(), None, "the note is gone once it isn't needed");
+    }
+}
