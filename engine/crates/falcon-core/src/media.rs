@@ -254,9 +254,7 @@ pub fn parse_hls_media(base: &str, text: &str) -> Result<(TrackPlan, f64)> {
             duration += rest.split(',').next().and_then(|d| d.trim().parse::<f64>().ok()).unwrap_or(0.0);
         } else if let Some(rest) = line.strip_prefix("#EXT-X-BYTERANGE:") {
             next_range = parse_byterange(rest);
-        } else if line == "#EXT-X-ENDLIST" {
-            ended = true;
-        } else if line.starts_with("#EXT-X-PLAYLIST-TYPE:VOD") {
+        } else if line == "#EXT-X-ENDLIST" || line.starts_with("#EXT-X-PLAYLIST-TYPE:VOD") {
             ended = true;
         } else if !line.is_empty() && !line.starts_with('#') {
             let range = next_range.take().map(|(off, len)| {
@@ -437,7 +435,7 @@ pub fn parse_dash(mpd_url: &str, text: &str) -> Result<MediaInfo> {
     let mut variants: Vec<Variant> = reps.iter().filter(|r| !r.is_audio).map(|r| r.variant.clone()).collect();
     let mut audio: Vec<Variant> = reps.iter().filter(|r| r.is_audio).map(|r| r.variant.clone()).collect();
     variants.sort_by(|a, b| b.height.unwrap_or(0).cmp(&a.height.unwrap_or(0)).then(b.bandwidth.cmp(&a.bandwidth)));
-    audio.sort_by(|a, b| b.bandwidth.cmp(&a.bandwidth));
+    audio.sort_by_key(|a| std::cmp::Reverse(a.bandwidth));
     let _ = mpd_url;
     Ok(MediaInfo { kind: MediaKind::Dash, variants, audio, duration_secs: duration })
 }

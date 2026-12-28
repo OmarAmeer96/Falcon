@@ -211,8 +211,7 @@ impl HttpSource {
         let h = resp.headers();
         let etag = hdr(h, ETAG);
         let lm = hdr(h, LAST_MODIFIED);
-        let whole;
-        match status {
+        let whole = match status {
             206 => {
                 let (a, _b, total) = hdr(h, CONTENT_RANGE).and_then(|s| parse_content_range(&s)).ok_or(Error::RangeNotHonoured)?;
                 if a != start {
@@ -221,7 +220,7 @@ impl HttpSource {
                 if v.conflicts_with(etag.as_deref(), lm.as_deref(), total) {
                     return Err(Error::RemoteChanged);
                 }
-                whole = false;
+                false
             }
             200 => {
                 let total = hdr(h, CONTENT_LENGTH).and_then(|s| s.parse().ok());
@@ -231,10 +230,10 @@ impl HttpSource {
                 if want_range && start > 0 {
                     return Err(Error::RangeNotHonoured);
                 }
-                whole = true;
+                true
             }
             c => return Err(status_error(c)),
-        }
+        };
         let s = resp.bytes_stream().map(|r| r.map_err(Error::from));
         Ok((Box::pin(s), whole))
     }

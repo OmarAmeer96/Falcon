@@ -81,6 +81,9 @@ pub(super) struct Names {
     next: HashMap<String, u32>,
 }
 
+/// Order of the waiting downloads: asked for by hand first, then by queue and place in it.
+type Place = (bool, u64, i64, i64, i64);
+
 /// Reserved while a new download has no id yet.
 pub(super) const NEW_JOB: i64 = -1;
 
@@ -218,7 +221,7 @@ impl Engine {
     /// Starts waiting downloads while there are free slots.
     fn fill_slots(&self) {
         let max = self.inner.max_active_total.load(Ordering::Relaxed);
-        let mut waiting: Vec<((bool, u64, i64, i64, i64), Arc<Job>)> = {
+        let mut waiting: Vec<(Place, Arc<Job>)> = {
             let slots = self.inner.slots.lock().unwrap();
             if slots.full(max) {
                 return;

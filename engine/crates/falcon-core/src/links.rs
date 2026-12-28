@@ -8,7 +8,7 @@ pub fn find_links(text: &str, extensions: &[String]) -> Vec<String> {
         let lower = raw.to_ascii_lowercase();
         let start = ["https://", "http://", "ftp://"].iter().filter_map(|p| lower.find(p)).min();
         let Some(start) = start else { continue };
-        let cand = raw[start..].trim_end_matches(|c: char| matches!(c, ')' | ']' | ',' | '.' | ';' | '!' | '?'));
+        let cand = raw[start..].trim_end_matches([')', ']', ',', '.', ';', '!', '?']);
         let Ok(u) = url::Url::parse(cand) else { continue };
         if u.host_str().is_none() {
             continue;

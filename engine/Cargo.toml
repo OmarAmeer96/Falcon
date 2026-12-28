@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/falcon-core", "crates/falcon-testserver", "crates/falcon-cli", "crates/falcon-ipc", "crates/falcon-host"]
+members = ["crates/falcon-core", "crates/falcon-testserver", "crates/falcon-cli", "crates/falcon-ipc", "crates/falcon-host", "crates/falcon-stress"]
 
 [workspace.package]
 version = "0.1.0"

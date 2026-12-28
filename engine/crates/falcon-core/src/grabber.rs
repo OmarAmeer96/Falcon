@@ -211,7 +211,7 @@ pub fn link_values(html: &str) -> Vec<(usize, usize, String)> {
                 let mut off = start;
                 for cand in v.split(',') {
                     let lead = cand.len() - cand.trim_start().len();
-                    let url = cand.trim().split_whitespace().next().unwrap_or("");
+                    let url = cand.split_whitespace().next().unwrap_or("");
                     if !url.is_empty() {
                         let s = off + lead;
                         out.push((s, s + url.len(), url.to_string()));
@@ -243,7 +243,7 @@ fn base_href(html: &str, page: &url::Url) -> url::Url {
 }
 
 fn type_matches(url: &url::Url, types: &[String]) -> bool {
-    let name = url.path_segments().and_then(|s| s.last()).unwrap_or("");
+    let name = url.path_segments().and_then(|mut s| s.next_back()).unwrap_or("");
     let ext = name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
     !ext.is_empty()
         && types.iter().any(|t| {
@@ -295,7 +295,7 @@ fn relative(from_file: &Path, to: &Path) -> String {
     let a: Vec<_> = from_dir.components().collect();
     let b: Vec<_> = to.components().collect();
     let common = a.iter().zip(b.iter()).take_while(|(x, y)| x == y).count();
-    let mut parts: Vec<String> = std::iter::repeat("..".to_string()).take(a.len() - common).collect();
+    let mut parts: Vec<String> = std::iter::repeat_n("..".to_string(), a.len() - common).collect();
     parts.extend(b[common..].iter().map(|c| c.as_os_str().to_string_lossy().into_owned()));
     parts.join("/")
 }
@@ -431,7 +431,7 @@ impl Crawler {
                     }
                     continue;
                 }
-                let name = u.path_segments().and_then(|s| s.last()).unwrap_or("");
+                let name = u.path_segments().and_then(|mut s| s.next_back()).unwrap_or("");
                 let looks_like_page = !name.contains('.') || [".html", ".htm", ".php", ".asp", ".aspx", ".jsp", ".shtml"].iter().any(|e| name.to_ascii_lowercase().ends_with(e));
                 if depth < p.max_depth && looks_like_page && (!p.same_site || site_of(&u) == site) && seen_pages.insert(u.as_str().to_string()) {
                     queue.push_back((u, depth + 1));

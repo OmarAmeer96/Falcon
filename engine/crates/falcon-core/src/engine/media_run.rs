@@ -399,7 +399,7 @@ impl Engine {
                     *job.total.lock().unwrap() = total;
                     job.dirty.store(true, Ordering::Relaxed);
                     ticks += 1;
-                    if ticks % 4 == 0 {
+                    if ticks.is_multiple_of(4) {
                         let _ = inner.store.set_downloaded(job.id, est.done_bytes.load(Ordering::Relaxed), total);
                     }
                 }
