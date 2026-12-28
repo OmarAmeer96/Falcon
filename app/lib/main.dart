@@ -65,6 +65,7 @@ Future<void> applyRest(EngineApi engine, AdvancedApi advanced, AppSettings setti
 }
 
 Future<void> main(List<String> args) async {
+  final started = DateTime.now();
   WidgetsFlutterBinding.ensureInitialized();
   final EngineApi engine;
   final AppSettings settings;
@@ -86,7 +87,7 @@ Future<void> main(List<String> args) async {
   _markFirstFrame();
   if (Desktop.supported) {
     // tray, notifications, taskbar progress, clipboard watcher, command line
-    await Desktop(container, engine).init(startHidden: args.contains('--minimized'), args: args);
+    await Desktop(container, engine, started: started).init(startHidden: args.contains('--minimized'), args: args);
   }
   // still drawing after a minute: whatever made earlier starts fail didn't happen
   Timer(const Duration(minutes: 1), () => unawaited(engine.startWentWell().catchError((_) {})));

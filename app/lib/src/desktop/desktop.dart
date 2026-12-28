@@ -26,6 +26,7 @@ import '../ui/shell.dart' show startNotice, startNoticeText;
 import '../ui/settings_page.dart' show installUpdateHook, showSettings;
 import 'args.dart';
 import 'burst.dart';
+import 'inbox.dart';
 
 /// Used to open dialogs from the tray, notifications and the clipboard watcher.
 final navigatorKey = GlobalKey<NavigatorState>();
@@ -33,9 +34,12 @@ final navigatorKey = GlobalKey<NavigatorState>();
 /// Windows integration: tray, closing to the tray, taskbar progress, notifications,
 /// start with Windows and the clipboard watcher. Nothing here runs in widget tests.
 class Desktop with TrayListener, WindowListener {
-  Desktop(this.container, this.engine);
+  Desktop(this.container, this.engine, {required this.started});
   final ProviderContainer container;
   final EngineApi engine;
+
+  /// When this process started.
+  final DateTime started;
 
   bool _inTray = false;
   bool _minimized = false;
@@ -104,41 +108,10 @@ class Desktop with TrayListener, WindowListener {
     if (!_inTray) await container.read(downloadsProvider.notifier).reload();
   }
 
-  /// A second `falcon.exe` start leaves its arguments here (see windows/runner/main.cpp).
   void _watchInbox() {
     final base = Platform.environment['LOCALAPPDATA'];
     if (base == null) return;
-    final inbox = Directory('$base\\Falcon\\inbox');
-    inbox.createSync(recursive: true);
-    var draining = false, again = false;
-    Future<void> drain() async {
-      if (draining) {
-        again = true; // one pass at a time; look once more afterwards
-        return;
-      }
-      draining = true;
-      try {
-        do {
-          again = false;
-          await for (final f in inbox.list()) {
-            if (f is! File || !f.path.endsWith('.txt')) continue; // .part: still being written
-            try {
-              final text = await f.length() <= 1024 * 1024 ? await f.readAsBytes() : const <int>[];
-              await f.delete();
-              await handleArgs(Args.read(text));
-            } catch (e) {
-              _tell('$e');
-            }
-          }
-        } while (again);
-      } finally {
-        draining = false;
-      }
-    }
-
-    drain();
-    // files are moved in whole, so there's nothing to wait for
-    inbox.watch(events: FileSystemEvent.create | FileSystemEvent.move).listen((_) => drain(), onError: (_) {});
+    Inbox(Directory('$base\\Falcon\\inbox'), started: started, handle: handleArgs, onError: _tell).start();
   }
 
   Future<void> init({required bool startHidden, List<String> args = const []}) async {
