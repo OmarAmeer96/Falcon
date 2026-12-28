@@ -1,16 +1,16 @@
 installed: C:\Users\runneradmin\AppData\Local/Programs/Falcon/falcon.exe
-installed app started and drew its first frame in 256 ms
+installed app showed its window in 661 ms
 Falcon processes after starting it a second time: 1
 second start handed its address to the running Falcon
 start menu shortcut: present
 native host registered: HKCU:/Software/Google/Chrome/NativeMessagingHosts/dev.falcon.host -> C:\Users\runneradmin\AppData\Local\Programs\Falcon\dev.falcon.host.chromium.json
 native host registered: HKCU:/Software/Microsoft/Edge/NativeMessagingHosts/dev.falcon.host -> C:\Users\runneradmin\AppData\Local\Programs\Falcon\dev.falcon.host.chromium.json
 native host registered: HKCU:/Software/Mozilla/NativeMessagingHosts/dev.falcon.host -> C:\Users\runneradmin\AppData\Local\Programs\Falcon\dev.falcon.host.firefox.json
-installed host answered: {"ok":true,"data":{"installed":true,"running":false}}
+installed host answered: {"data":{"installed":true,"running":false},"ok":true}
 browser download while in the tray: window visible True, size 596x711, in front True
 popup closed: Falcon back in the tray, main window never shown
 Quit ended Falcon, and it stayed closed
-quiet update installed and Falcon started again
+quiet update closed Falcon properly, installed, and started it again
 removed 1 saved logins
 saved logins removed from Credential Manager
-uninstalled cleanly (program folder removed)
+uninstalled cleanly (only what it had installed)

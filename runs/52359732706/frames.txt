@@ -1,0 +1,71 @@
+Resolving dependencies...
+Downloading packages...
+  cross_file 0.3.5+5 (0.4.1 available)
+  cupertino_icons 1.0.9 (2.0.0 available)
+  device_info_plus 11.5.0 (13.3.0 available)
+  device_info_plus_platform_interface 7.0.3 (8.1.0 available)
+  launch_at_startup 0.5.1 (0.6.0 available)
+  material_color_utilities 0.13.0 (0.13.1 available)
+  screen_retriever 0.2.2 (0.4.2 available)
+  test_api 0.7.14 (0.7.16 available)
+  tray_manager 0.5.3 (0.9.2 available)
+  vector_math 2.4.3 (2.4.4 available)
+  win32 5.15.0 (6.4.0 available)
+  win32_registry 2.1.0 (3.0.3 available)
+  window_manager 0.5.2 (0.7.2 available)
+Got dependencies!
+13 packages have newer versions incompatible with dependency constraints.
+Try `flutter pub outdated` for more information.
+Building Windows application...                                 
+Get-Item : Could not find item C:\Users\runneradmin\AppData.
+At D:\a\Falcon\Falcon\app\windows\flutter\ephemeral\.plugin_symlinks\super_native_extensions\cargokit\cmake\resolve_sym
+links.ps1:25 char:17
++         $item = Get-Item $realPath
++                 ~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : ObjectNotFound: (C:\Users\runneradmin\AppData:String) [Get-Item], IOException
+    + FullyQualifiedErrorId : ItemNotFound,Microsoft.PowerShell.Commands.GetItemCommand
+
+Building Windows application...                                   155.5s
+√ Built build\windows\x64\runner\Profile\falcon.exe
+VMServiceFlutterDriver: Connecting to Flutter application at http://127.0.0.1:53631/EtnJO2c3SiE=/
+VMServiceFlutterDriver: Isolate found with number: 1735210764850503
+VMServiceFlutterDriver: Isolate 1735210764850503 is runnable.
+VMServiceFlutterDriver: Isolate is paused at start.
+VMServiceFlutterDriver: Attempting to resume isolate
+00:00 +0: scrolling 5,000 downloads while 4 are running, then Resume all on 1,000
+VMServiceFlutterDriver: Connected to Flutter application.
+type '_Map<String, int>' is not a subtype of type 'int' of 'value'
+#0      _LinkedHashMapMixin.[]= (dart:_compact_hash:591)
+#1      main.<anonymous closure> (file:///D:/a/Falcon/Falcon/app/integration_test/perf_test.dart:94)
+<asynchronous suspension>
+#2      testWidgets.<anonymous closure>.<anonymous closure> (package:flutter_test/src/widget_tester.dart:192)
+<asynchronous suspension>
+#3      TestWidgetsFlutterBinding._runTestBody (package:flutter_test/src/binding.dart:1968)
+<asynchronous suspension>
+#4      TestWidgetsFlutterBinding._createTestCompletionHandler.<anonymous closure> (package:flutter_test/src/binding.dart:1723)
+<asynchronous suspension>
+02:12 +0: scrolling 5,000 downloads while 4 are running, then Resume all on 1,000 [E]
+  Test failed. See exception logs above.
+  The test description was: scrolling 5,000 downloads while 4 are running, then Resume all on 1,000
+
+02:12 +0 -1: (tearDownAll)
+Warning: integration_test plugin was not detected.
+
+If you're running the tests with `flutter drive`, please make sure your tests
+are in the `integration_test/` directory of your package and use
+`flutter test $path_to_test` to run it instead.
+
+If you're running the tests with Android instrumentation or XCTest, this means
+that you are not capturing test results properly! See the following link for
+how to set up the integration_test plugin:
+
+https://docs.flutter.dev/testing/integration-tests
+
+02:12 +1 -1: Some tests failed.
+Failure Details:
+Failure in method: scrolling 5,000 downloads while 4 are running, then Resume all on 1,000
+Instance of 'FlutterErrorDetails'
+end of failure 1
+
+
+

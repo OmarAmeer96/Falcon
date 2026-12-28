@@ -28,7 +28,7 @@ Parsing [Setup] section, line 27
 Parsing [Setup] section, line 28
 Parsing [Setup] section, line 29
 Parsing [Setup] section, line 30
-Parsing [Setup] section, line 31
+Parsing [Setup] section, line 32
 Reading file (WizardImageFile)
 Reading file (WizardSmallImageFile)
 Preparing Setup program executable
@@ -43,29 +43,28 @@ Parsing [LangOptions], [Messages], and [CustomMessages] sections
    Reading file: C:\Program Files (x86)\Inno Setup 6\Default.isl
    Messages in script file
 Reading [Code] section
-Parsing [Tasks] section, line 34
-Parsing [Icons] section, line 41
-Parsing [Icons] section, line 42
-Parsing [Registry] section, line 51
-Parsing [Registry] section, line 52
+Parsing [Tasks] section, line 35
+Parsing [Icons] section, line 44
+Parsing [Icons] section, line 45
+Parsing [Registry] section, line 54
 Parsing [Registry] section, line 55
-Parsing [Registry] section, line 56
-Parsing [Registry] section, line 57
 Parsing [Registry] section, line 58
 Parsing [Registry] section, line 59
-Parsing [UninstallDelete] section, line 67
-Parsing [Run] section, line 45
-Parsing [Run] section, line 47
-Parsing [UninstallRun] section, line 63
-Parsing [UninstallRun] section, line 64
-Parsing [Files] section, line 37
+Parsing [Registry] section, line 60
+Parsing [Registry] section, line 61
+Parsing [Registry] section, line 62
+Parsing [Run] section, line 48
+Parsing [Run] section, line 50
+Parsing [Files] section, line 39
+   Reading version info: D:\a\Falcon\Falcon\installer\..\app\build\windows\x64\runner\Release\falcon-host.exe
+Parsing [Files] section, line 40
 Compiling [Code] section
 Creating setup files
    Verification successful
    Updating icons (Setup.exe)
+   Compressing: D:\a\Falcon\Falcon\installer\..\app\build\windows\x64\runner\Release\falcon-host.exe
    Compressing: D:\a\Falcon\Falcon\installer\..\app\build\windows\x64\runner\Release\dev.falcon.host.chromium.json
    Compressing: D:\a\Falcon\Falcon\installer\..\app\build\windows\x64\runner\Release\dev.falcon.host.firefox.json
-   Compressing: D:\a\Falcon\Falcon\installer\..\app\build\windows\x64\runner\Release\falcon-host.exe
    Compressing: D:\a\Falcon\Falcon\installer\..\app\build\windows\x64\runner\Release\falcon.exe
    Compressing: D:\a\Falcon\Falcon\installer\..\app\build\windows\x64\runner\Release\falcon_bridge.dll
    Compressing: D:\a\Falcon\Falcon\installer\..\app\build\windows\x64\runner\Release\file_selector_windows_plugin.dll
@@ -97,6 +96,7 @@ Creating setup files
    Compressing: D:\a\Falcon\Falcon\installer\..\app\build\windows\x64\runner\Release\data\flutter_assets\shaders\stretch_effect.frag
    Compressing: D:\a\Falcon\Falcon\installer\..\app\build\windows\x64\runner\Release\extension\chromium\background.js
    Compressing: D:\a\Falcon\Falcon\installer\..\app\build\windows\x64\runner\Release\extension\chromium\content.js
+   Compressing: D:\a\Falcon\Falcon\installer\..\app\build\windows\x64\runner\Release\extension\chromium\link.js
    Compressing: D:\a\Falcon\Falcon\installer\..\app\build\windows\x64\runner\Release\extension\chromium\manifest.json
    Compressing: D:\a\Falcon\Falcon\installer\..\app\build\windows\x64\runner\Release\extension\chromium\popup.css
    Compressing: D:\a\Falcon\Falcon\installer\..\app\build\windows\x64\runner\Release\extension\chromium\popup.html
@@ -108,6 +108,7 @@ Creating setup files
    Compressing: D:\a\Falcon\Falcon\installer\..\app\build\windows\x64\runner\Release\extension\chromium\icons\icon48.png
    Compressing: D:\a\Falcon\Falcon\installer\..\app\build\windows\x64\runner\Release\extension\firefox\background.js
    Compressing: D:\a\Falcon\Falcon\installer\..\app\build\windows\x64\runner\Release\extension\firefox\content.js
+   Compressing: D:\a\Falcon\Falcon\installer\..\app\build\windows\x64\runner\Release\extension\firefox\link.js
    Compressing: D:\a\Falcon\Falcon\installer\..\app\build\windows\x64\runner\Release\extension\firefox\manifest.json
    Compressing: D:\a\Falcon\Falcon\installer\..\app\build\windows\x64\runner\Release\extension\firefox\popup.css
    Compressing: D:\a\Falcon\Falcon\installer\..\app\build\windows\x64\runner\Release\extension\firefox\popup.html
@@ -122,14 +123,15 @@ Creating setup files
    Updating manifest (Setup.exe)
 
 
-Successful compile (11.406 sec). Resulting Setup program filename is:
-D:\a\Falcon\Falcon\dist\Falcon-0.4.1-setup.exe
+Successful compile (13.671 sec). Resulting Setup program filename is:
+D:\a\Falcon\Falcon\dist\Falcon-0.4.2-setup.exe
 
 Name                               Length
 ----                               ------
-Falcon-0.4.1-setup.exe           15321418
-falcon-extension-chrome-edge.zip    21940
-falcon-extension-firefox.zip        21671
+Falcon-0.4.2-setup.exe           15568583
+falcon-extension-chrome-edge.zip    24453
+falcon-extension-firefox.zip        24190
+Falcon-update.json                    167
 SHA256SUMS.txt                        286
 
 
