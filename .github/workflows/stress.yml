@@ -28,9 +28,9 @@ jobs:
           export CARGO_TARGET_DIR="$RUNNER_TEMP/target"
           bad=0
           for v in v0.4.0-m4 v0.4.1 HEAD; do
-            # the extension and the helper of that version
+            # the extension and the helper of that version (the engine also reads release/update-key.pub)
             src="$RUNNER_TEMP/$v"
-            mkdir -p "$src" && git archive "$v" extension engine | tar x -C "$src"
+            mkdir -p "$src" && git archive "$v" | tar x -C "$src"
             (cd "$src/engine" && cargo build -q -p falcon-host -p falcon-cli -p falcon-testserver)
             node "$src/extension/build.mjs"
             xvfb-run -a timeout 240 node extension/test/history-flood.mjs "$CARGO_TARGET_DIR/debug" "$src/extension/build/chromium" "$v" 1000 || { echo "failed: $v"; bad=1; }

@@ -143,6 +143,10 @@ await check('the video button sends the page HLS stream', async () => {
   await v.goto(`${base}/static/video.html`);
   await sleep(1500); // the page fetches its playlist
   const box = await v.locator('#v').boundingBox();
+  await v.evaluate(() => {
+    window.overs = 0;
+    document.addEventListener('mouseover', () => window.overs++, true);
+  });
   let r = null;
   // hover the video until the button shows, then click the button where it is (up to 3 tries)
   for (let i = 0; i < 3 && !r; i++) {
@@ -166,7 +170,21 @@ await check('the video button sends the page HLS stream', async () => {
   }
   if (!r) {
     const host = await v.evaluate(() => [...document.documentElement.children].map((e) => `${e.tagName}:${e.style ? e.style.zIndex + '/' + e.style.display : ''}`));
-    console.log('video page elements:', JSON.stringify(host));
+    console.log('video page elements:', JSON.stringify(host), 'pointer events:', await v.evaluate(() => window.overs));
+    const inside = await sw.evaluate(async () => {
+      const [t] = await chrome.tabs.query({ url: '*://*/static/video.html' });
+      const run = chrome.scripting.executeScript({
+        target: { tabId: t.id },
+        func: async () => {
+          const at = Date.now();
+          const r = await chrome.runtime.sendMessage({ cmd: 'state' }).catch((e) => String(e));
+          return { loaded: window.__falconLoaded, r, ms: Date.now() - at };
+        },
+      });
+      const r = await Promise.race([run, new Promise((d) => setTimeout(() => d('no answer in 25 s'), 25000))]);
+      return { tab: { active: t.active, status: t.status }, waiting: link.waiting(), r: r[0]?.result ?? r };
+    });
+    console.log('extension in the page:', JSON.stringify(inside));
     console.log('extension notes:', JSON.stringify(await sw.evaluate(() => globalThis.falconDebug.slice(-10))));
   }
   assert(r, 'no media request');
