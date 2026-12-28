@@ -176,8 +176,103 @@ fn answer_json(reply: &Reply, id: Option<&str>) -> Vec<u8> {
     v.to_string().into_bytes()
 }
 
+/// The browser waits for its end of the pipes to close. A Falcon started from here must not keep them
+/// open for as long as it runs.
+#[cfg(windows)]
+fn keep_pipes_to_myself() {
+    use windows_sys::Win32::Foundation::{SetHandleInformation, HANDLE_FLAG_INHERIT};
+    use windows_sys::Win32::System::Console::{GetStdHandle, STD_ERROR_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE};
+    for h in [STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE] {
+        // SAFETY: a handle this process may not have is refused by the call, not used
+        unsafe { SetHandleInformation(GetStdHandle(h), HANDLE_FLAG_INHERIT, 0) };
+    }
+}
+
+/// For the installer and the uninstaller: asks the Falcon in `dir` to close properly, and ends what is
+/// still running from that folder after 20 seconds. Programs of other makers with the same file name
+/// are left alone.
+#[cfg(windows)]
+fn close_falcon(dir: &std::path::Path) -> usize {
+    let running = || win_processes(dir, &["falcon.exe"]).len();
+    if falcon_is_there() && running() > 0 {
+        let _ = std::process::Command::new(dir.join("falcon.exe")).arg("--quit").spawn();
+        let end = Instant::now() + Duration::from_secs(20);
+        while running() > 0 && Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(200));
+        }
+    }
+    let left = win_processes(dir, &["falcon.exe", "falcon-host.exe"]);
+    for pid in &left {
+        use windows_sys::Win32::Foundation::CloseHandle;
+        use windows_sys::Win32::System::Threading::{OpenProcess, TerminateProcess, WaitForSingleObject, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE};
+        // SAFETY: the handle is checked and closed once
+        unsafe {
+            let h = OpenProcess(PROCESS_TERMINATE | PROCESS_SYNCHRONIZE, 0, *pid);
+            if !h.is_null() {
+                TerminateProcess(h, 1);
+                WaitForSingleObject(h, 5000);
+                CloseHandle(h);
+            }
+        }
+    }
+    left.len()
+}
+
+/// Processes (other than this one) that run one of `names` from the folder `dir`.
+#[cfg(windows)]
+fn win_processes(dir: &std::path::Path, names: &[&str]) -> Vec<u32> {
+    use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS};
+    use windows_sys::Win32::System::Threading::{OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION};
+    let Ok(dir) = std::fs::canonicalize(dir) else { return vec![] };
+    let mut out = vec![];
+    // SAFETY: the snapshot and process handles are checked and closed; buffers outlive the calls
+    unsafe {
+        let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if snap == INVALID_HANDLE_VALUE {
+            return out;
+        }
+        let mut e: PROCESSENTRY32W = std::mem::zeroed();
+        e.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
+        let mut more = Process32FirstW(snap, &mut e);
+        while more != 0 {
+            let n = e.szExeFile.iter().position(|c| *c == 0).unwrap_or(e.szExeFile.len());
+            let name = String::from_utf16_lossy(&e.szExeFile[..n]);
+            if e.th32ProcessID != std::process::id() && names.iter().any(|x| name.eq_ignore_ascii_case(x)) {
+                let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, e.th32ProcessID);
+                if !h.is_null() {
+                    let mut buf = [0u16; 1024];
+                    let mut len = buf.len() as u32;
+                    if QueryFullProcessImageNameW(h, 0, buf.as_mut_ptr(), &mut len) != 0 {
+                        let path = PathBuf::from(String::from_utf16_lossy(&buf[..len as usize]));
+                        if path.parent().and_then(|p| std::fs::canonicalize(p).ok()).is_some_and(|p| p == dir) {
+                            out.push(e.th32ProcessID);
+                        }
+                    }
+                    CloseHandle(h);
+                }
+            }
+            more = Process32NextW(snap, &mut e);
+        }
+        CloseHandle(snap);
+    }
+    out
+}
+
+#[cfg(not(windows))]
+fn close_falcon(_: &std::path::Path) -> usize {
+    0
+}
+
 #[tokio::main(flavor = "current_thread")]
 async fn main() {
+    #[cfg(windows)]
+    keep_pipes_to_myself();
+    let args: Vec<String> = std::env::args().collect();
+    if let (Some("--close-falcon"), Some(dir)) = (args.get(1).map(String::as_str), args.get(2)) {
+        println!("ended {}", close_falcon(std::path::Path::new(dir)));
+        return;
+    }
     if std::env::args().any(|a| a == "--uninstall-cleanup") {
         // run by the uninstaller when you choose to remove your data: saved logins and the
         // update token go from Windows Credential Manager

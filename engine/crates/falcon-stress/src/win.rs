@@ -1,6 +1,5 @@
 use serde_json::{json, Value};
 use std::io::{Read, Write};
-use std::os::windows::io::AsRawHandle;
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -18,7 +17,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{EnumWindows, GetClassNameW, Ge
 /// The runner itself must survive: never more helpers than this at once.
 const MAX_HELPERS: usize = 400;
 
-fn arg(name: &str) -> Option<String> {
+pub fn arg(name: &str) -> Option<String> {
     let a: Vec<String> = std::env::args().collect();
     a.iter().position(|x| x == name).and_then(|i| a.get(i + 1).cloned())
 }
@@ -28,7 +27,7 @@ fn flag(name: &str) -> bool {
 }
 
 /// (id, threads) of every process with this file name.
-fn processes(exe: &str) -> Vec<(u32, u32)> {
+pub fn processes(exe: &str) -> Vec<(u32, u32)> {
     let mut out = vec![];
     unsafe {
         let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
@@ -48,15 +47,15 @@ fn processes(exe: &str) -> Vec<(u32, u32)> {
 }
 
 #[derive(Clone, Copy, Default)]
-struct Usage {
-    private_mb: f64,
-    handles: u32,
+pub struct Usage {
+    pub private_mb: f64,
+    pub handles: u32,
     cpu_secs: f64,
     written: u64,
     writes: u64,
 }
 
-fn usage(pid: u32) -> Usage {
+pub fn usage(pid: u32) -> Usage {
     let mut u = Usage::default();
     unsafe {
         let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
@@ -225,23 +224,22 @@ fn via_host(host: &str, msg: &Value) -> Option<Value> {
     }
     let mut out = vec![];
     let mut o = c.stdout.take()?;
-    // the browser gives up when the extension's worker ends; 60 s is generous
-    let t = Instant::now();
-    let done = Arc::new(AtomicBool::new(false));
-    let (d, h) = (done.clone(), c.as_raw_handle() as usize);
+    // Read like the browser: one length and that many bytes. (Older helpers let the Falcon they started
+    // keep this pipe open, so waiting for its end could take forever.)
+    let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
-        while !d.load(Ordering::SeqCst) {
-            if t.elapsed() > Duration::from_secs(60) {
-                unsafe { windows_sys::Win32::System::Threading::TerminateProcess(h as _, 1) };
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(100));
-        }
+        let mut n = [0u8; 4];
+        let r = o.read_exact(&mut n).and_then(|_| {
+            out.resize(u32::from_le_bytes(n).min(1 << 20) as usize, 0);
+            o.read_exact(&mut out)
+        });
+        let _ = tx.send(r.map(|_| out));
     });
-    let _ = o.read_to_end(&mut out);
+    // the browser gives up when the extension's worker ends; 60 s is generous
+    let r = rx.recv_timeout(Duration::from_secs(60)).ok().and_then(|r| r.ok());
+    let _ = c.kill();
     let _ = c.wait();
-    done.store(true, Ordering::SeqCst);
-    serde_json::from_slice(out.get(4..)?).ok()
+    serde_json::from_slice(&r?).ok()
 }
 
 fn flood() -> Value {
@@ -375,7 +373,9 @@ pub fn main() {
         "flood" => flood(),
         "hung" => hung(),
         "idle" => idle(),
-        _ => panic!("flood, hung or idle"),
+        "soak" => crate::soak::parent(),
+        "soak-run" => return crate::soak::child(),
+        _ => panic!("flood, hung, idle or soak"),
     };
     println!("STRESS {}", json!({"test": arg("--name").unwrap_or(cmd), "results": v}));
     kill_all("falcon.exe");

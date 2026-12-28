@@ -333,7 +333,13 @@ dependencies = [
 name = "falcon-stress"
 version = "0.4.2"
 dependencies = [
+ "falcon-core",
+ "falcon-testserver",
+ "fastrand",
+ "hex",
  "serde_json",
+ "sha2",
+ "tokio",
  "windows-sys 0.59.0",
 ]
 

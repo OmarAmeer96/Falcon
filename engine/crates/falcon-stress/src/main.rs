@@ -5,10 +5,13 @@
 //!
 //!   falcon-stress flood   --app falcon.exe --host falcon-host.exe --count 3000 --secs 10 [--not-running] [--silent] [--url BASE]
 //!   falcon-stress hung    --app falcon.exe --host falcon-host.exe     starts more Falcons while the first one is frozen
+//!   falcon-stress soak    --minutes 60 --url BASE --dir FOLDER         the engine for an hour with stalls, drops and kills
 //!   falcon-stress idle    --app falcon.exe --secs 60                  CPU, memory and disk writes in the tray
 //!
 //! Prints one JSON line with the results.
 
+#[cfg(windows)]
+mod soak;
 #[cfg(windows)]
 mod win;
 

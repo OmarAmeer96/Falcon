@@ -4,6 +4,7 @@
 //!   falcon-cli resume --db <file> [--fixed] [--quiet]     resume every unfinished download
 //!   falcon-cli list --db <file>
 //!   falcon-cli seed <count> --db <file> --dir <dir>          add <count> waiting downloads (for UI benchmarks)
+//!   falcon-cli setting <key> <value> --db <file>             change a setting of the app
 //!   falcon-cli fake-app --log <file> [--config JSON]        stand in for the Falcon app on the browser connection
 //!                                                           (browser tests): logs each request as a JSON line
 //!
@@ -71,6 +72,12 @@ async fn main() {
                 engine.add(AddRequest { url, dir: dir.clone(), queue_id: Some(q), defer_probe: true, ..Default::default() }).await.expect("add");
             }
             println!("{}", serde_json::json!({"event":"seeded","count":n}));
+            return;
+        }
+        "setting" => {
+            // the app's own settings, for tests that need them changed before it starts
+            let (k, v) = (args.get(2).expect("key"), args.get(3).expect("value"));
+            engine.store().set_meta(k, v).expect("saved");
             return;
         }
         "list" => {
