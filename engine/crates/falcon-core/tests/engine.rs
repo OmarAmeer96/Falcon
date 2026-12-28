@@ -339,3 +339,20 @@ async fn progress_is_saved_with_few_writes() {
     assert_eq!(engine.store().rows_written() - before, 2);
     assert_eq!(engine.store().segments(id).unwrap(), moved);
 }
+
+/// `falcon.exe <url> --name N --silent`, or a name the browser found: the server's name doesn't
+/// replace it. A name that only came from the address does get replaced.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_chosen_name_stays() {
+    let srv = TestServer::start().await.unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let engine = Engine::open(EngineConfig::default()).await.unwrap();
+    let mut names = vec![];
+    for name in [Some("mine.bin"), Some("mine.bin"), None, None] {
+        let url = srv.url("/file/get.php?size=1000&name=server.bin");
+        let id = engine.add(AddRequest { url, dir: dir.path().into(), filename: name.map(Into::into), start: true, defer_probe: true, ..Default::default() }).await.unwrap();
+        assert_eq!(engine.wait(id).await.unwrap(), State::Completed);
+        names.push(Path::new(&engine.progress(id).unwrap().file_path).file_name().unwrap().to_string_lossy().into_owned());
+    }
+    assert_eq!(names, ["mine.bin", "mine (1).bin", "server.bin", "server (1).bin"]);
+}

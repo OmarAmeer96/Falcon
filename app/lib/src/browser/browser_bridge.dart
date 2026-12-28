@@ -245,7 +245,7 @@ class BrowserBridge {
     return v is String && v.isNotEmpty ? v : null;
   }
 
-  static final _address = RegExp(r'^(https?|ftps?)://', caseSensitive: false);
+  static final _address = RegExp(r'^(https?|ftp)://', caseSensitive: false);
 
   static PageLink? _link(Object? item, {String? page, String nameKey = 'filename'}) {
     if (item is! Map<String, dynamic>) return null;

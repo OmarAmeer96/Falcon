@@ -870,12 +870,14 @@ impl Engine {
             }
         }
         if rec.final_url.is_empty() {
-            // Added without a probe (batch / import): learn the file now, and take the server's name.
+            // Added without a probe (batch / import): learn the file now, and take the server's name,
+            // unless the download was given a name of its own.
             let info = self.guarded(&cancel, src.probe()).await?;
             let old = PathBuf::from(&rec.file_path);
             let dir = old.parent().map(Path::to_path_buf).unwrap_or_else(|| PathBuf::from("."));
-            let from_url = old.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-            if info.filename != from_url {
+            let name = old.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+            let from_url = url::Url::parse(&rec.url).is_ok_and(|u| filename::is_numbered(&name, &filename::pick_filename(None, &u)));
+            if from_url && !filename::is_numbered(&name, &info.filename) {
                 let p = self.reserve_name(&dir, &info.filename, job.id, false).await?;
                 self.set_path(&job, &p)?;
             }

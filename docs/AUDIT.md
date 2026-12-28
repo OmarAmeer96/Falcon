@@ -43,6 +43,10 @@ Tests without a path are in `engine/crates/*/tests` or next to the code they tes
 | 20 | Medium | `store.rs` | Deleting and reordering weren't one transaction; schedules of a deleted queue stayed | Transactions; they go with the queue | `queues.rs` | Read |
 | 20a | Medium | `engine/media_run.rs` | A video that had to change its name and then couldn't be joined was downloaded again from the start, and its parts stayed on the disk | The work folder gets the new name too | `a_failed_join_keeps_the_segments_under_a_new_name` | Test |
 | 20b | Low | `desktop.dart` | A request file with unreadable text stayed in the inbox and was reported again and again | It is read as it is, once | `a file in the inbox may hold anything` | Read |
+| 20c | Medium | `links_dialog.dart` | FTP downloads that arrived while a window was open were accepted and then left out of the list | They are in it; the names the browser gave stay too | `downloads that waited keep their names, and FTP ones are there too` | Test |
+| 20d | Medium | `engine.rs` | A name given with `--name` or by the browser was replaced by the server's | It stays | `a_chosen_name_stays` | Test |
+| 20e | Low | `new_download_dialog.dart` | Pressing Enter twice added the download twice; "remember for this site" stayed ticked for the next site | Once; the tick belongs to the site | `Enter twice adds a download once` | Test (first), Read (second) |
+| 20f | Low | `zip_dialog.dart` | "Select all" also chose protected files, which can't be unpacked | Only the others | `ZIP preview: pick files...` | Test |
 
 ## Freezes and wasted resources
 
@@ -102,7 +106,7 @@ Tests without a path are in `engine/crates/*/tests` or next to the code they tes
 
 ## What froze the PC
 
-**How it froze: reproduced.** On GitHub's Windows machine (2 cores, 16 GB), v0.4.0-m4 got a burst of downloads from
+**How it froze: reproduced.** On GitHub's Windows machine (2 cores), v0.4.0-m4 got a burst of downloads from
 its browser helper. Each request that Falcon didn't answer fast enough started another Falcon, and every copy's
 waiting requests stayed in memory:
 

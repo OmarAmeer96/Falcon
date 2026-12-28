@@ -196,6 +196,12 @@ pub fn numbered(name: &str, n: u32) -> String {
     }
 }
 
+/// Whether `name` is `of`, or `of` with a number because that name was taken.
+pub fn is_numbered(name: &str, of: &str) -> bool {
+    let digits = |s: &str| s.rsplit_once(" (").and_then(|(_, r)| r.split_once(')')).and_then(|(n, _)| n.parse().ok());
+    name == of || digits(name).is_some_and(|n| numbered(of, n) == name)
+}
+
 /// Whether a file, or a download's partial file, is already there.
 pub fn in_use(p: &Path) -> bool {
     exists(p)
@@ -252,5 +258,12 @@ mod tests {
         let t = sanitize(&long);
         assert!(t.len() <= 200);
         assert!(t.ends_with(".mp4"));
+    }
+
+    #[test]
+    fn numbered_names() {
+        for (name, of, same) in [("a.zip", "a.zip", true), ("a (2).zip", "a.zip", true), ("a (b) (3)", "a (b)", true), ("a (x).zip", "a.zip", false), ("b (2).zip", "a.zip", false), ("(", "a", false), (" (1", "", false)] {
+            assert_eq!(is_numbered(name, of), same, "{name} {of}");
+        }
     }
 }

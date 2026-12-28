@@ -54,7 +54,7 @@ class _LinksDialogState extends ConsumerState<LinksDialog> {
     final seen = <String>{};
     return [
       for (final x in l)
-        if (x.url.startsWith('http') && seen.add(x.url)) x,
+        if (seen.add(x.url)) x,
     ];
   }
 
@@ -65,16 +65,19 @@ class _LinksDialogState extends ConsumerState<LinksDialog> {
     _classify();
   }
 
+  /// What the file will be called. (The title of a page's link is its text.)
+  String _name(int i) => (widget.fromBrowser ? _links[i].title : null) ?? _links[i].fileName;
+
   Future<void> _classify() async {
     final engine = ref.read(engineProvider);
     for (var i = 0; i < _links.length; i++) {
-      _cats[i] = await engine.classify(_links[i].fileName);
+      _cats[i] = await engine.classify(_name(i));
     }
     if (!mounted) return;
     setState(() {
       // files are picked; ordinary pages ("general" without an extension) are not
       for (var i = 0; i < _links.length; i++) {
-        if (_cats[i] != 'general' || _links[i].fileName.contains('.')) _picked.add(i);
+        if (_cats[i] != 'general' || _name(i).contains('.')) _picked.add(i);
       }
     });
   }
@@ -107,6 +110,7 @@ class _LinksDialogState extends ConsumerState<LinksDialog> {
         for (final i in ids)
           AddArgs(
             url: _links[i].url,
+            fileName: widget.fromBrowser ? _links[i].title : null,
             dir: base == s.effectiveDownloadDir ? s.folderFor(_cats[i] ?? 'general', categoryFolderNames[_cats[i]] ?? '') : base,
             connections: s.connections,
             start: false,
@@ -203,7 +207,7 @@ class _LinksDialogState extends ConsumerState<LinksDialog> {
                             mainAxisAlignment: MainAxisAlignment.center,
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text(x.fileName, maxLines: 1, overflow: TextOverflow.ellipsis, style: ui(13, c.text)),
+                              Text(_name(i), maxLines: 1, overflow: TextOverflow.ellipsis, style: ui(13, c.text)),
                               Text(x.url, maxLines: 1, overflow: TextOverflow.ellipsis, style: mono(11, c.muted)),
                             ],
                           ),

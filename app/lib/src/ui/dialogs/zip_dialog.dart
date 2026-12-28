@@ -73,6 +73,7 @@ class _ZipPreviewDialogState extends ConsumerState<ZipPreviewDialog> {
     final c = context.fc;
     final l = context.l;
     final entries = _entries;
+    final free = {for (final e in entries ?? const <ZipEntryInfo>[]) if (!e.encrypted) e.name};
     final size = entries == null ? 0 : entries.where((e) => _picked.contains(e.name)).fold<int>(0, (a, e) => a + e.size);
     return DialogFrame(
       title: l.zipTitle(widget.name),
@@ -92,8 +93,8 @@ class _ZipPreviewDialogState extends ConsumerState<ZipPreviewDialog> {
                   children: [
                     Checkbox(
                       key: const Key('zip-all'),
-                      value: _picked.length == entries.length && entries.isNotEmpty,
-                      onChanged: (v) => setState(() => v == true ? _picked.addAll(entries.map((e) => e.name)) : _picked.clear()),
+                      value: _picked.isNotEmpty && _picked.length == free.length,
+                      onChanged: (v) => setState(() => v == true ? _picked.addAll(free) : _picked.clear()),
                     ),
                     Text(l.zipSelectAll, style: ui(13, c.text)),
                     const Spacer(),

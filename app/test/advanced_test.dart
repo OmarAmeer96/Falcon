@@ -184,6 +184,13 @@ void main() {
     // three files (the folder entry is hidden), the protected one can't be picked
     expect(find.byKey(const Key('zip-entry-2')), findsOneWidget);
     expect(find.byKey(const Key('zip-entry-3')), findsNothing);
+    // "select all" leaves the protected one out as well
+    await tester.tap(find.byKey(const Key('zip-all')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('2 files selected'), findsOneWidget);
+    expect(tester.widget<Checkbox>(find.byKey(const Key('zip-all'))).value, isTrue);
+    await tester.tap(find.byKey(const Key('zip-all')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('zip-entry-1')));
     await tester.pumpAndSettle();
     expect(find.textContaining('1 files selected'), findsOneWidget);

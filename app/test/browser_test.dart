@@ -334,4 +334,31 @@ void main() {
       expect(fake.answers.last, (i + 1, false, false));
     }
   });
+
+  testWidgets('downloads that waited keep their names, and FTP ones are there too', (tester) async {
+    final (fake, bridge) = await setUp(tester);
+    bridge.handle(req('download', file('https://a.test/first.zip')));
+    await tester.pumpAndSettle();
+    bridge.handle(req('download', {'item': {'url': 'https://a.test/get.php?id=1', 'filename': 'report.pdf'}}));
+    bridge.handle(req('download', file('ftp://a.test/files/big.iso')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(find.text('report.pdf'), findsOneWidget);
+    expect(find.text('big.iso'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('ld-start')));
+    await tester.pumpAndSettle();
+    expect([for (final a in fake.added) (a.url, a.fileName)], [('https://a.test/get.php?id=1', 'report.pdf'), ('ftp://a.test/files/big.iso', null)]);
+  });
+
+  testWidgets('Enter twice adds a download once', (tester) async {
+    final (fake, bridge) = await setUp(tester);
+    bridge.handle(req('download', file('https://a.test/first.zip')));
+    await tester.pumpAndSettle();
+    final submit = tester.widget<TextField>(find.byKey(const Key('nd-url'))).onSubmitted!;
+    submit('');
+    submit('');
+    await tester.pumpAndSettle();
+    expect(fake.added, hasLength(1));
+  });
 }
