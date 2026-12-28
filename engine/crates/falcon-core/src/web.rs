@@ -167,6 +167,9 @@ impl Web {
     /// Like `get`; `allow` is asked about every address a redirect leads to.
     pub async fn get_checked(&self, url: &str, secrets: &Secrets, extra: &HeaderMap, allow: impl Fn(&Url) -> bool) -> Result<reqwest::Response> {
         let (mut at, login) = split_login(url)?;
+        if !matches!(at.scheme(), "http" | "https") {
+            return Err(Error::Invalid(format!("{} addresses can't be downloaded here", at.scheme())));
+        }
         if let Some((user, password)) = login {
             secrets.learn(&at, crate::source::basic_header(&user, &password));
         }

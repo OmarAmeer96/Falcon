@@ -29,6 +29,22 @@ pub fn available_space(dir: &Path) -> io::Result<u64> {
     fs4::available_space(dir)
 }
 
+/// Reads exactly `buf.len()` bytes from `offset`.
+pub fn read_exact_at(f: &File, mut buf: &mut [u8], mut offset: u64) -> io::Result<()> {
+    while !buf.is_empty() {
+        #[cfg(unix)]
+        let n = std::os::unix::fs::FileExt::read_at(f, buf, offset)?;
+        #[cfg(windows)]
+        let n = std::os::windows::fs::FileExt::seek_read(f, buf, offset)?;
+        if n == 0 {
+            return Err(io::Error::from(io::ErrorKind::UnexpectedEof));
+        }
+        buf = &mut buf[n..];
+        offset += n as u64;
+    }
+    Ok(())
+}
+
 /// Writes `buf` at `offset` without moving a shared cursor (safe from many tasks at once).
 pub fn write_all_at(f: &File, mut buf: &[u8], mut offset: u64) -> io::Result<()> {
     while !buf.is_empty() {
