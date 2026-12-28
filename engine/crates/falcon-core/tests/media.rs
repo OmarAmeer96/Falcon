@@ -227,3 +227,30 @@ async fn large_segments_join_correctly() {
     assert!(std::fs::read(&engine.progress(id).unwrap().file_path).unwrap() == want, "the video is damaged");
     assert!(waited_on_disk, "96 MB of segments stayed in memory");
 }
+
+/// The name was taken meanwhile, so the video gets another one, and then FFmpeg fails: the next try
+/// still finds what was downloaded.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_failed_join_keeps_the_segments_under_a_new_name() {
+    let srv = TestServer::start().await.unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let engine = Engine::open(cfg()).await.unwrap();
+    let broken = dir.path().join("ffmpeg.exe");
+    std::fs::write(&broken, "not a program").unwrap();
+    engine.set_ffmpeg_path(Some(broken));
+    let url = srv.url("/hls/720p/index.m3u8?segs=8&seg_size=50000");
+    let spec = MediaSpec { kind: MediaKind::Hls, manifest_url: url.clone(), video: url.clone(), audio: None };
+    let id = engine.add(AddRequest { url, dir: dir.path().to_path_buf(), filename: Some("clip.mp4".into()), media: Some(spec), ..Default::default() }).await.unwrap();
+    std::fs::write(dir.path().join("clip.mp4"), "somebody else's").unwrap();
+    engine.start(id).unwrap();
+    assert_eq!(tokio::time::timeout(Duration::from_secs(60), engine.wait(id)).await.unwrap().unwrap(), State::Failed);
+    let before = srv.stats.requests.load(std::sync::atomic::Ordering::SeqCst);
+    engine.set_ffmpeg_path(Some("-".into()));
+    engine.start(id).unwrap();
+    assert_eq!(tokio::time::timeout(Duration::from_secs(60), engine.wait(id)).await.unwrap().unwrap(), State::Completed);
+    assert_eq!(srv.stats.requests.load(std::sync::atomic::Ordering::SeqCst) - before, 1, "only the playlist is asked for again");
+    assert_eq!(std::fs::read(engine.progress(id).unwrap().file_path).unwrap(), expected_hls("720p", 8, 50000));
+    assert_eq!(std::fs::read_to_string(dir.path().join("clip.mp4")).unwrap(), "somebody else's");
+    let left: Vec<_> = std::fs::read_dir(dir.path()).unwrap().flatten().map(|f| f.file_name()).filter(|n| n.to_string_lossy().ends_with("falcon-media")).collect();
+    assert!(left.is_empty(), "{left:?}");
+}

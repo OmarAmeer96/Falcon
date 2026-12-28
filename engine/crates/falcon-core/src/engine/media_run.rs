@@ -373,6 +373,11 @@ async fn download_segments(ctx: Arc<SegCtx>, t: &Track, parallel: usize, est: &E
     Ok(())
 }
 
+/// Where a track's file is after its work folder got another name.
+fn in_folder(work: &Path, t: &Track) -> PathBuf {
+    work.join(t.out.file_name().unwrap_or_default())
+}
+
 pub(super) fn work_dir(final_path: &Path) -> PathBuf {
     let name = final_path.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "video".into());
     final_path.with_file_name(format!("{name}.falcon-media"))
@@ -451,7 +456,7 @@ impl Engine {
         };
 
         let final_path = PathBuf::from(&rec.file_path);
-        let work = work_dir(&final_path);
+        let mut work = work_dir(&final_path);
         on_disk({
             let work = work.clone();
             move || {
@@ -559,16 +564,17 @@ impl Engine {
             if any_ts {
                 final_path.set_extension("ts");
             }
-            final_path = self.free_path(&job, final_path).await?;
-            self.finish_video(&job, &tracks[0].out, &final_path).await?;
+            (final_path, work) = self.free_path(&job, final_path, work).await?;
+            self.finish_video(&job, &in_folder(&work, &tracks[0]), &final_path).await?;
         } else {
             let Some(ffmpeg) = ffmpeg else {
                 return Err(Error::NeedsFfmpeg("The video and its sound are downloaded. Add FFmpeg in Settings > Browser, then resume to join them.".into()));
             };
             final_path.set_extension("mp4");
-            final_path = self.free_path(&job, final_path).await?;
+            (final_path, work) = self.free_path(&job, final_path, work).await?;
             let tmp = work.join("joined.mp4");
-            let inputs: Vec<&Path> = tracks.iter().map(|t| t.out.as_path()).collect();
+            let outs: Vec<PathBuf> = tracks.iter().map(|t| in_folder(&work, t)).collect();
+            let inputs: Vec<&Path> = outs.iter().map(PathBuf::as_path).collect();
             ffmpeg_join(&cancel, &ffmpeg, &inputs, any_ts, &tmp).await?;
             self.finish_video(&job, &tmp, &final_path).await?;
         }
@@ -584,11 +590,21 @@ impl Engine {
         self.put_in_place(job, from, to, size).await
     }
 
-    /// The path itself if it's free, otherwise "name (2).ext"; reserved and recorded.
-    async fn free_path(&self, job: &Job, p: PathBuf) -> Result<PathBuf> {
+    /// The path itself if it's free, otherwise "name (2).ext"; reserved and recorded. The work folder
+    /// goes along, so that a next try finds it under the video's new name.
+    async fn free_path(&self, job: &Job, p: PathBuf, work: PathBuf) -> Result<(PathBuf, PathBuf)> {
         let p = self.reserve_name(p.parent().unwrap_or(Path::new(".")), &p.file_name().unwrap_or_default().to_string_lossy(), job.id, false).await?;
+        let moved = work_dir(&p);
+        if moved != work {
+            let (from, to) = (platform::long_path(&work), platform::long_path(&moved));
+            on_disk(move || {
+                let _ = std::fs::remove_dir_all(&to); // left by a crash: the name is ours now
+                std::fs::rename(from, to)
+            })
+            .await?;
+        }
         self.set_path(job, &p)?;
-        Ok(p)
+        Ok((p, moved))
     }
 }
 

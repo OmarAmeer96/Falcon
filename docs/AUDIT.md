@@ -41,6 +41,8 @@ Tests without a path are in `engine/crates/*/tests` or next to the code they tes
 | 18 | Medium | `actions.dart` | Deleting several files stopped at the first locked one | The others go on; the locked one is named | `one file that cannot be deleted…` | Read |
 | 19 | Medium | `grabber.rs` | The offline copy overwrote files with colliding names | A page that can't have its name isn't saved | none | Read |
 | 20 | Medium | `store.rs` | Deleting and reordering weren't one transaction; schedules of a deleted queue stayed | Transactions; they go with the queue | `queues.rs` | Read |
+| 20a | Medium | `engine/media_run.rs` | A video that had to change its name and then couldn't be joined was downloaded again from the start, and its parts stayed on the disk | The work folder gets the new name too | `a_failed_join_keeps_the_segments_under_a_new_name` | Test |
+| 20b | Low | `desktop.dart` | A request file with unreadable text stayed in the inbox and was reported again and again | It is read as it is, once | `a file in the inbox may hold anything` | Read |
 
 ## Freezes and wasted resources
 

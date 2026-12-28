@@ -394,7 +394,7 @@ class Desktop with TrayListener, WindowListener {
       win.popupPlace(width: popupMaxSize.width, height: popupMaxSize.height, centerOnCursor: false, offscreen: true);
       await windowManager.show(inactive: true);
       final c2 = navigatorKey.currentContext;
-      if (c2 == null || !c2.mounted) return;
+      if (c2 == null || !c2.mounted) throw StateError('Falcon has no window yet');
       final done = open(c2);
       final size = await _firstPopupSize();
       win.popupPlace(width: size.width, height: size.height, centerOnCursor: true, offscreen: false);
