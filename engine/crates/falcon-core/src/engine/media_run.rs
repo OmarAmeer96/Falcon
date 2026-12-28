@@ -373,7 +373,7 @@ async fn download_segments(ctx: Arc<SegCtx>, t: &Track, parallel: usize, est: &E
     Ok(())
 }
 
-fn work_dir(final_path: &Path) -> PathBuf {
+pub(super) fn work_dir(final_path: &Path) -> PathBuf {
     let name = final_path.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "video".into());
     final_path.with_file_name(format!("{name}.falcon-media"))
 }
@@ -560,7 +560,7 @@ impl Engine {
                 final_path.set_extension("ts");
             }
             final_path = self.free_path(&job, final_path).await?;
-            std::fs::rename(platform::long_path(&tracks[0].out), platform::long_path(&final_path)).map_err(Error::from_io)?;
+            self.finish_video(&job, &tracks[0].out, &final_path).await?;
         } else {
             let Some(ffmpeg) = ffmpeg else {
                 return Err(Error::NeedsFfmpeg("The video and its sound are downloaded. Add FFmpeg in Settings > Browser, then resume to join them.".into()));
@@ -570,15 +570,18 @@ impl Engine {
             let tmp = work.join("joined.mp4");
             let inputs: Vec<&Path> = tracks.iter().map(|t| t.out.as_path()).collect();
             ffmpeg_join(&cancel, &ffmpeg, &inputs, any_ts, &tmp).await?;
-            std::fs::rename(platform::long_path(&tmp), platform::long_path(&final_path)).map_err(Error::from_io)?;
+            self.finish_video(&job, &tmp, &final_path).await?;
         }
-        let size = std::fs::metadata(platform::long_path(&final_path)).map(|m| m.len()).unwrap_or(on_disk);
-        *job.total.lock().unwrap() = Some(size);
-        job.downloaded.store(size, Ordering::Relaxed);
-        inner.store.set_downloaded(job.id, size, Some(size))?;
         let _ = std::fs::remove_dir_all(platform::long_path(&work));
         platform::mark_downloaded(&final_path, &spec.manifest_url, rec.headers.iter().find(|(k, _)| k.eq_ignore_ascii_case("referer")).map(|(_, v)| v.as_str()));
         Ok(State::Completed)
+    }
+
+    async fn finish_video(&self, job: &Job, from: &Path, to: &Path) -> Result<()> {
+        let size = std::fs::metadata(platform::long_path(from)).map_err(Error::from_io)?.len();
+        *job.total.lock().unwrap() = Some(size);
+        job.downloaded.store(size, Ordering::Relaxed);
+        self.put_in_place(job, from, to, size).await
     }
 
     /// The path itself if it's free, otherwise "name (2).ext"; reserved and recorded.

@@ -88,32 +88,30 @@ impl Engine {
     pub async fn scheduler_tick(&self, now: chrono::NaiveDateTime) {
         let Ok(list) = self.schedules() else { return };
         for mut s in list {
-            let mut changed = false;
+            // what is due is noted before doing it: checking files can take long, and the schedule
+            // may be edited meanwhile
             if let Some(at) = schedule::should_stop(&s, now) {
                 s.last_stop = at;
-                changed = true;
+                let _ = self.inner.store.touch_schedule(&s);
                 let _ = self.stop_queue(s.queue_id).await;
                 self.inner.armed.lock().unwrap().remove(&s.id);
                 self.emit(&s, "stopped", 0, 0);
             }
             if let Some(at) = schedule::should_start(&s, now) {
                 s.last_start = at;
-                changed = true;
+                let _ = self.inner.store.touch_schedule(&s);
                 let _ = self.start_queue(s.queue_id);
                 self.inner.armed.lock().unwrap().insert(s.id);
                 self.emit(&s, "started", 0, 0);
             }
             if schedule::should_sync(&s, now) {
                 s.last_sync = now.and_utc().timestamp();
-                changed = true;
+                let _ = self.inner.store.touch_schedule(&s);
                 let (checked, n) = self.sync_queue(s.queue_id).await;
                 if n > 0 {
                     let _ = self.start_queue(s.queue_id);
                 }
                 self.emit(&s, "synced", checked, n);
-            }
-            if changed {
-                let _ = self.save_schedule(&s);
             }
             // Finished? (give the queue a moment to start its first downloads)
             let armed = self.inner.armed.lock().unwrap().contains(&s.id);
@@ -131,6 +129,7 @@ impl Engine {
         let mut checked = 0;
         let mut changed = 0;
         for rec in records.into_iter().filter(|r| r.queue_id == queue_id && r.state == State::Completed && r.media.is_none()) {
+            let Ok(Some(rec)) = self.record(rec.id) else { continue }; // with its cookies
             let Ok(src) = self.source_for(&rec.url, &rec.headers) else { continue };
             let Ok(info) = self.guarded(&self.inner.shutdown, src.probe()).await else { continue };
             checked += 1;

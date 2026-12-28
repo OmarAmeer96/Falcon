@@ -298,6 +298,26 @@ pub struct Engine {
     inner: Arc<Inner>,
 }
 
+/// Is the finished file of this download where it belongs?
+fn is_in_place(store: &Store, rec: &DownloadRecord) -> bool {
+    store.in_place(rec.id).unwrap_or(false)
+        && rec.total.is_some()
+        && !platform::long_path(&filename::part_path(Path::new(&rec.file_path))).exists()
+        && std::fs::metadata(platform::long_path(Path::new(&rec.file_path))).is_ok_and(|m| m.is_file() && Some(m.len()) == rec.total)
+}
+
+/// Deletes what a removed download left: its partial file, and its finished file if it has one.
+fn delete_files(path: &Path, finished: bool) -> Result<()> {
+    let gone = |r: std::io::Result<()>| match r {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(Error::Io(format!("Removed from the list, but the file couldn't be deleted: {e}"))),
+        _ => Ok(()),
+    };
+    let part = gone(std::fs::remove_file(platform::long_path(&filename::part_path(path))));
+    let work = gone(std::fs::remove_dir_all(platform::long_path(&media_run::work_dir(path))));
+    let file = if finished { gone(std::fs::remove_file(platform::long_path(path))) } else { Ok(()) };
+    part.and(work).and(file)
+}
+
 impl Engine {
     /// Opens the engine. Downloads that were running when the app last stopped
     /// (crash, power loss) come back as Paused with their saved progress.
@@ -342,6 +362,11 @@ impl Engine {
                 rec.state = State::Paused;
                 inner.store.set_state(rec.id, State::Paused, None)?;
             }
+            // finished, but Falcon stopped before writing that down
+            if !rec.state.is_finished() && rec.checksum.is_none() && is_in_place(&inner.store, &rec) {
+                rec.state = State::Completed;
+                inner.store.set_state(rec.id, State::Completed, None)?;
+            }
             let segs = inner.store.segments(rec.id)?;
             if !rec.state.is_finished() {
                 inner.names.lock().unwrap().claim(Path::new(&rec.file_path), rec.id);
@@ -352,11 +377,29 @@ impl Engine {
         e.reload_queues()?;
         e.spawn_pump();
         e.spawn_reporter();
+        e.spawn_backup();
         if e.inner.cfg.scheduler {
             e.spawn_scheduler();
         }
         e.pump();
         Ok(e)
+    }
+
+    /// A copy of the list once a day, a little after the start.
+    fn spawn_backup(&self) {
+        if self.inner.cfg.db_path.is_none() {
+            return;
+        }
+        let weak = Arc::downgrade(&self.inner);
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_secs(120)).await;
+            loop {
+                let Some(store) = weak.upgrade().filter(|i| !i.shutdown.is_cancelled()).map(|i| i.store.clone()) else { return };
+                // without a copy Falcon works as before; the next try is in an hour
+                let _ = tokio::task::spawn_blocking(move || store.back_up()).await;
+                tokio::time::sleep(Duration::from_secs(3600)).await;
+            }
+        });
     }
 
     pub fn store(&self) -> &Store {
@@ -560,7 +603,8 @@ impl Engine {
         crate::media::find_ffmpeg(self.inner.ffmpeg_path.lock().unwrap().as_deref())
     }
 
-    pub async fn add(&self, req: AddRequest) -> Result<i64> {
+    pub async fn add(&self, mut req: AddRequest) -> Result<i64> {
+        req.url = crate::web::take_login(&req.url, &mut req.headers)?;
         self.inner.proxies.warm(&req.url).await;
         let src = self.source_for(&req.url, &req.headers)?;
         let mut windows_auth = false;
@@ -717,11 +761,17 @@ impl Engine {
             self.pause(id).await?;
             self.inner.jobs.lock().unwrap().remove(&id);
             let p = PathBuf::from(job.file_path.lock().unwrap().clone());
-            if delete_file {
-                let _ = std::fs::remove_file(platform::long_path(&filename::part_path(&p)));
-                let _ = std::fs::remove_file(platform::long_path(&p));
-            }
+            // only a file that Falcon put there: something else may have that name by now
+            let ours = self.inner.store.in_place(id)?;
+            self.inner.store.delete(id)?;
+            let deleted = if delete_file {
+                let p = p.clone();
+                tokio::task::spawn_blocking(move || delete_files(&p, ours)).await.map_err(|e| Error::Io(e.to_string()))?
+            } else {
+                Ok(())
+            };
             self.inner.names.lock().unwrap().release(&p, id);
+            return deleted;
         }
         self.inner.store.delete(id)
     }
@@ -732,7 +782,8 @@ impl Engine {
         let rec = self.inner.store.get(id)?.ok_or_else(|| Error::Invalid("no such download".into()))?;
         self.pause(id).await?;
         // cookies and the like were given for the old address: they stay there
-        let headers = crate::web::headers_after_move(&rec.headers, &rec.url, new_url);
+        let mut headers = crate::web::headers_after_move(&rec.headers, &rec.url, new_url);
+        let new_url = &crate::web::take_login(new_url, &mut headers)?;
         let info = self.probe(new_url, &headers).await?;
         let v = Validator { etag: rec.etag.clone(), last_modified: rec.last_modified.clone(), total: rec.total };
         if v.conflicts_with(info.etag.as_deref(), info.last_modified.as_deref(), info.total) {
@@ -779,6 +830,14 @@ impl Engine {
         let inner = &self.inner;
         let cfg = &inner.cfg;
         let mut rec = inner.store.get(job.id)?.ok_or_else(|| Error::Invalid("missing record".into()))?;
+        if is_in_place(&inner.store, &rec) {
+            // the file is complete already: Falcon stopped (or was paused) while finishing it
+            job.downloaded.store(rec.total.unwrap_or(0), Ordering::Relaxed);
+            if rec.media.is_some() {
+                let _ = std::fs::remove_dir_all(platform::long_path(&media_run::work_dir(Path::new(&rec.file_path))));
+            }
+            return self.verify(&job, &cancel, &rec, PathBuf::from(&rec.file_path)).await;
+        }
         inner.proxies.warm(&rec.url).await;
         if let Some(m) = rec.media.as_deref() {
             let spec: crate::media::MediaSpec = serde_json::from_str(m).map_err(|e| Error::Invalid(format!("bad video record: {e}")))?;
@@ -1072,26 +1131,51 @@ impl Engine {
         }
         drop(ctx);
         drop(file);
-        if inner.store.replace_file(job.id).unwrap_or(false) && platform::long_path(&final_path).exists() {
-            // periodic sync: the new copy replaces the old file now that it is complete
-            std::fs::remove_file(platform::long_path(&final_path)).map_err(Error::from_io)?;
-            inner.store.clear_replace_file(job.id)?;
-        }
-        let final_path = if platform::long_path(&final_path).exists() {
+        let replace = inner.store.replace_file(job.id).unwrap_or(false);
+        let final_path = if !replace && platform::long_path(&final_path).exists() {
             let p = self.reserve_name(final_path.parent().unwrap_or(Path::new(".")), &final_path.file_name().unwrap_or_default().to_string_lossy(), job.id, false).await?;
             self.set_path(&job, &p)?;
             p
         } else {
             final_path
         };
-        std::fs::rename(platform::long_path(&part), platform::long_path(&final_path)).map_err(Error::from_io)?;
+        self.put_in_place(&job, &part, &final_path, written).await?;
         platform::mark_downloaded(&final_path, &rec.final_url, rec.headers.iter().find(|(k, _)| k.eq_ignore_ascii_case("referer")).map(|(_, v)| v.as_str()));
+        self.verify(&job, &cancel, &rec, final_path).await
+    }
 
+    /// Gives a complete file its real name (over an older one, when that is to be replaced).
+    async fn put_in_place(&self, job: &Job, from: &Path, to: &Path, size: u64) -> Result<()> {
+        self.inner.store.set_in_place(job.id, &to.to_string_lossy(), size)?;
+        let (from, to) = (platform::long_path(from), platform::long_path(to));
+        let moved = tokio::task::spawn_blocking(move || {
+            // a virus scanner may hold a new file for a moment
+            let mut tries = 0;
+            loop {
+                match std::fs::rename(&from, &to) {
+                    Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied && tries < 10 => {
+                        tries += 1;
+                        std::thread::sleep(Duration::from_millis(200));
+                    }
+                    r => return r,
+                }
+            }
+        })
+        .await
+        .map_err(|e| Error::Io(e.to_string()))?;
+        moved.map_err(|e| {
+            let replace = self.inner.store.replace_file(job.id).unwrap_or(false);
+            let _ = self.inner.store.start_over(job.id, replace);
+            Error::from_io(e)
+        })
+    }
+
+    async fn verify(&self, job: &Arc<Job>, cancel: &CancellationToken, rec: &DownloadRecord, path: PathBuf) -> Result<State> {
         if let Some((algo, expected)) = rec.checksum.clone() {
             job.set_state(State::Verifying, None);
-            inner.store.set_state(job.id, State::Verifying, None)?;
-            let p = final_path.clone();
-            let actual = tokio::task::spawn_blocking(move || checksum::hash_file(&p, algo)).await.map_err(|e| Error::Io(e.to_string()))??;
+            self.inner.store.set_state(job.id, State::Verifying, None)?;
+            let stop = cancel.clone();
+            let actual = tokio::task::spawn_blocking(move || checksum::hash_file_until(&path, algo, || stop.is_cancelled())).await.map_err(|e| Error::Io(e.to_string()))??;
             if !checksum::matches(&expected, &actual) {
                 return Err(Error::Checksum { expected, actual });
             }
