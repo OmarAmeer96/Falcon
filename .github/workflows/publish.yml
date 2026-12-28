@@ -15,21 +15,21 @@ jobs:
   publish:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Read the request
         id: req
         run: |
+          jq -e '(.run_id | type == "number") and (.tag | test("^v[0-9]+\\.[0-9]+\\.[0-9]+[0-9A-Za-z.-]*$")) and (.sha | test("^[0-9a-f]{40}$"))' release/publish.json
+          jq -r '"RUN=\(.run_id)", "TAG=\(.tag)", "SHA=\(.sha)"' release/publish.json >> "$GITHUB_ENV"
           echo "run_id=$(jq -r .run_id release/publish.json)" >> "$GITHUB_OUTPUT"
-          echo "tag=$(jq -r .tag release/publish.json)" >> "$GITHUB_OUTPUT"
-          echo "sha=$(jq -r .sha release/publish.json)" >> "$GITHUB_OUTPUT"
       - name: Skip if this version is already published
         id: done
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tag=${{ steps.req.outputs.tag }}
+          tag=$TAG
           # (a copy on the prereleases branch doesn't count: a later try may still make the real release)
-          if gh api repos/${{ github.repository }}/releases/tags/$tag >/dev/null 2>&1; then
+          if gh api repos/$GITHUB_REPOSITORY/releases/tags/$tag >/dev/null 2>&1; then
             echo "already=true" >> "$GITHUB_OUTPUT"; echo "$tag is already published"
           fi
       - name: Check that the run passed every test
@@ -37,12 +37,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          run=${{ steps.req.outputs.run_id }}
-          head=$(gh api repos/${{ github.repository }}/actions/runs/$run --jq .head_sha)
-          [ "$head" = "${{ steps.req.outputs.sha }}" ] || { echo "run $run built $head, not the requested commit"; exit 1; }
-          bad=$(gh api repos/${{ github.repository }}/actions/runs/$run/jobs --jq '[.jobs[0].steps[] | select(.name=="Fail if any test failed") | .conclusion][0]')
+          run=$RUN
+          head=$(gh api repos/$GITHUB_REPOSITORY/actions/runs/$run --jq .head_sha)
+          [ "$head" = "$SHA" ] || { echo "run $run built $head, not the requested commit"; exit 1; }
+          bad=$(gh api repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs --jq '[.jobs[0].steps[] | select(.name=="Fail if any test failed") | .conclusion][0]')
           [ "$bad" = "success" ] || { echo "run $run had failing tests ($bad)"; exit 1; }
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         if: steps.done.outputs.already != 'true'
         with:
           run-id: ${{ steps.req.outputs.run_id }}
@@ -53,33 +53,33 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tag=${{ steps.req.outputs.tag }}
+          tag=$TAG
           dir=$(ls -d art/*/ | head -1)
           notes="docs/releases/$tag.md"; [ -f "$notes" ] || echo "Falcon $tag (pre-release)" > "$notes"
-          files=$(ls "$dir"dist/*.exe "$dir"dist/*.zip "$dir"dist/*.txt 2>/dev/null || true)
+          files=$(ls "$dir"dist/*.exe "$dir"dist/*.zip "$dir"dist/*.txt "$dir"dist/*.json 2>/dev/null || true)
           extra=$(ls "$dir"ci-out/SUMMARY.md "$dir"ci-out/perf.json "$dir"ci-out/frames.json "$dir"ci-out/screenshots/*.png 2>/dev/null || true)
-          if gh api -X POST repos/${{ github.repository }}/releases -f tag_name="$tag" -f target_commitish="${{ steps.req.outputs.sha }}" \
+          if gh api -X POST repos/$GITHUB_REPOSITORY/releases -f tag_name="$tag" -f target_commitish="$SHA" \
                -f name="Falcon $tag" -F prerelease=true -F body=@"$notes" --jq .html_url; then
             gh release upload "$tag" $files $extra --clobber
             gh release view "$tag" --json url,assets --jq '.url, (.assets[].name)'
             exit 0
           fi
           echo "GitHub refused to create the release for this job's token; using the prereleases branch"
-          if gh api "repos/${{ github.repository }}/contents/$tag?ref=prereleases" >/dev/null 2>&1; then echo "::notice::$tag is already on the prereleases branch; nothing to add"; exit 0; fi
+          if gh api "repos/$GITHUB_REPOSITORY/contents/$tag?ref=prereleases" >/dev/null 2>&1; then echo "::notice::$tag is already on the prereleases branch; nothing to add"; exit 0; fi
           out=$(mktemp -d)
           git config --global user.name "falcon-ci"; git config --global user.email "falcon-ci@users.noreply.github.com"
           if git ls-remote --exit-code origin prereleases >/dev/null; then
-            git clone -q --depth 1 --branch prereleases "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git" "$out"
+            git clone -q --depth 1 --branch prereleases "https://x-access-token:${GH_TOKEN}@github.com/$GITHUB_REPOSITORY.git" "$out"
           else
             git init -q "$out"; git -C "$out" checkout -q -b prereleases
-            git -C "$out" remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git"
+            git -C "$out" remote add origin "https://x-access-token:${GH_TOKEN}@github.com/$GITHUB_REPOSITORY.git"
           fi
           mkdir -p "$out/$tag/screenshots"
           cp $files "$out/$tag/"; cp "$notes" "$out/$tag/RELEASE-NOTES.md"
           for f in $extra; do case "$f" in *.png) cp "$f" "$out/$tag/screenshots/";; *) cp "$f" "$out/$tag/";; esac; done
-          echo "${{ steps.req.outputs.sha }}" > "$out/$tag/COMMIT.txt"
+          echo "$SHA" > "$out/$tag/COMMIT.txt"
           printf '# Falcon pre-releases\n\nGitHub refused to let the build create GitHub releases, so each milestone build is kept here: one folder per version with the installer, the browser extension zips, release notes, test summary and screenshots.\n' > "$out/README.md"
           git -C "$out" add -A
           git -C "$out" commit -q -m "Falcon $tag"
           git -C "$out" push -q origin prereleases
-          echo "https://github.com/${{ github.repository }}/tree/prereleases/$tag"
+          echo "https://github.com/$GITHUB_REPOSITORY/tree/prereleases/$tag"
