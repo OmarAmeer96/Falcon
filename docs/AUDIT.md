@@ -179,7 +179,7 @@ What these numbers don't say:
 ## Not confirmed on Windows yet
 
 After `95c3c1b` one change to Falcon itself followed: #38d, and the drive check in #38c. Both pass on Linux and compile for
-Windows, but have not run there: GitHub refused further jobs on 2026-12-28 because of the account's payments or spending limit.
+Windows, but have not run there: the account's GitHub Actions minutes for December ran out on 2026-12-28.
 In the last complete run on Windows (`95c3c1b`), everything passed except one engine test, `progress_is_saved_with_few_writes`: it
 didn't wait for a busy drive before counting writes. The test is corrected.
 

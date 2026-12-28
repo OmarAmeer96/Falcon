@@ -40,8 +40,8 @@ Last updated: 2026-12-28
 - Environment overrides work only in test builds: Rust feature `test-overrides`, Dart `FALCON_TEST_BUILD`.
 - CI: `[win-ci]`, `[ext-ci]`, `[win-ci stress]` (floods, hung Falcon, idle, speed; old versions and this one),
   `[ext-ci history]`, `[win-ci soak]` (1 hour). `cargo deny` runs with `[ext-ci]`.
-- **Open:** the last Windows run of all tests. GitHub refused the jobs for `690d75d` (account payments or spending limit). Once that is
-  solved: a commit with `[win-ci] [ext-ci] [win-ci stress] [win-ci soak]`. See "Not confirmed on Windows yet" in `docs/AUDIT.md`.
+- **Open:** the last Windows run of all tests. The jobs for `690d75d` were refused: the month's Actions minutes had
+  run out. To repeat it: a commit with `[win-ci] [ext-ci] [win-ci stress] [win-ci soak]`. See "Not confirmed on Windows yet" in `docs/AUDIT.md`.
 - Not released. Before the first signed update Omar has to make the key: `docs/RELEASING.md`.
 
 ## Waiting on
