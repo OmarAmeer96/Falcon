@@ -273,28 +273,27 @@ const ctx2 = await within(
   'starting the browser again',
 );
 console.log('browser started again');
-// the extension's worker starts when something needs it: opening its popup does
-const wake = await within(ctx2.newPage(), 30000, 'opening a page');
-await wake.goto(`chrome-extension://${chromeId}/popup.html`).catch(() => {});
-// the browser may start the worker twice while it starts itself; the first one never answers then
-sw = null;
-for (let i = 0; i < 10 && !sw; i++) {
-  for (const w of ctx2.serviceWorkers()) {
-    if (await within(w.evaluate(() => typeof falconDebug), 3000, 'the worker').then((t) => t === 'object', () => false)) sw = w;
+// Asked from the extension's own popup page: what matters is that its worker answers there, and the test
+// tool's own line to a worker that the browser restarted can stay silent for good.
+const popup = await within(ctx2.newPage(), 30000, 'opening a page');
+await popup.goto(`chrome-extension://${chromeId}/popup.html`);
+await check('after a browser restart the extension answers and reaches Falcon', async () => {
+  let r = null;
+  for (let i = 0; i < 20 && !(r && r.running); i++) {
+    r = await within(popup.evaluate(() => chrome.runtime.sendMessage({ cmd: 'popup-state' })), 10000, 'the worker').catch((e) => ({ error: e.message }));
+    if (!r?.running) await sleep(1000);
   }
-  if (!sw) await sleep(1000);
-}
-if (!sw) throw new Error("the extension's worker doesn't answer after the browser restart");
+  assert(r && r.running, JSON.stringify(r));
+});
 await check('after a browser restart, downloads in its history do not go to Falcon and their files stay', async () => {
-  await sw.evaluate(() => chrome.downloads.search({})); // makes the browser load its download history
+  const find = () => popup.evaluate(() => chrome.downloads.search({ urlRegex: 'restart\\d\\.zip' }));
+  await find(); // makes the browser load its download history
   await sleep(6000);
   const sent = requests().filter((x) => x.type === 'download' && /restart\d\.zip/.test(String(x.item.url)));
   assert(sent.length === 0, `sent after restart: ${sent.length}`);
-  const dls = await sw.evaluate(() => chrome.downloads.search({ urlRegex: 'restart\\d\\.zip' }));
+  const dls = await find();
   // (the files themselves: the test browser removes its downloads when it closes, so only the history is checked here)
   assert(dls.length === 3 && dls.every((d) => d.state === 'complete'), `history after restart: ${JSON.stringify(dls.map((d) => [d.state, d.exists]))}`);
-  const notes = await sw.evaluate(() => globalThis.falconDebug);
-  console.log('notes after restart:', JSON.stringify(notes.slice(-8)));
 });
 await within(ctx2.close(), 30000, 'closing the browser').catch((e) => console.log(String(e)));
 server.kill();
