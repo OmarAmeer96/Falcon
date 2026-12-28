@@ -73,7 +73,7 @@ impl Default for EngineConfig {
             adaptive: true,
             min_split: 1 << 20,
             write_buffer: 256 * 1024,
-            checkpoint_interval: Duration::from_secs(1),
+            checkpoint_interval: Duration::from_secs(3),
             progress_interval: Duration::from_millis(200),
             read_timeout: Duration::from_secs(30),
             connect_timeout: Duration::from_secs(15),
@@ -166,8 +166,13 @@ impl Seg {
 }
 
 const UNKNOWN_END: u64 = u64::MAX;
-/// Also checkpoint after this much new data, so a crash on a fast link loses little.
-const CHECKPOINT_BYTES: u64 = 16 << 20;
+/// Also save progress after this much new data, so a crash on a fast link loses little (but never so
+/// often that the drive is busy with it: see `flush_rest`).
+const CHECKPOINT_BYTES: u64 = 32 << 20;
+/// On drives without sparse files, a new part starts at most this far beyond the data written so far.
+const MAX_GAP: u64 = 256 << 20;
+/// Disk flushes at once, across all downloads (each one makes the drive write everything it holds).
+const MAX_FLUSHES: usize = 2;
 
 struct Job {
     id: i64,
@@ -275,6 +280,7 @@ struct Inner {
     wanted_seq: AtomicU64,
     /// Connections beyond each download's first one (which is always allowed).
     extra_conns: Arc<tokio::sync::Semaphore>,
+    flushes: Arc<tokio::sync::Semaphore>,
     /// FFmpeg for joining video and audio (None = look next to Falcon and on PATH).
     ffmpeg_path: Mutex<Option<PathBuf>>,
     proxies: crate::net::ProxyResolver,
@@ -312,6 +318,7 @@ impl Engine {
             names: Mutex::new(Names::default()),
             pump_wake: Arc::default(),
             wanted_seq: AtomicU64::new(1),
+            flushes: Arc::new(tokio::sync::Semaphore::new(MAX_FLUSHES)),
             extra_conns: Arc::new(tokio::sync::Semaphore::new((cfg.max_connections_total as usize).saturating_sub(HARD_MAX_RUNNING))),
             ffmpeg_path: Mutex::new(None),
             proxies,
@@ -854,7 +861,9 @@ impl Engine {
         }
         job.downloaded.store(segs.iter().map(|s| s.pos - s.start).sum(), Ordering::Relaxed);
         *job.total.lock().unwrap() = rec.total;
-        inner.store.save_segments(job.id, &job.snapshot())?;
+        let mut saved = job.snapshot();
+        inner.store.save_segments(job.id, &saved)?;
+        let sparse = platform::is_sparse(&file);
 
         let validator = Arc::new(Validator { etag: rec.etag.clone(), last_modified: rec.last_modified.clone(), total: rec.total });
         let max_conns = if resumable { rec.max_connections.max(1) } else { 1 };
@@ -884,6 +893,10 @@ impl Engine {
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         let mut last_checkpoint = Instant::now();
         let mut last_checkpoint_bytes = job.downloaded.load(Ordering::Relaxed);
+        // a busy drive gets more time: flushing takes at most a tenth of it
+        let mut flush_rest = Duration::ZERO;
+        // progress being saved in the background, so that a slow drive doesn't hold up the connections
+        let mut saving: Option<Saving> = None;
         let mut samples: Vec<(Instant, u64)> = vec![(Instant::now(), job.downloaded.load(Ordering::Relaxed))];
         // adaptive state
         let mut saturated = !adaptive;
@@ -905,7 +918,7 @@ impl Engine {
                         Err(_) => break,
                     }
                 };
-                match self.assign(&job, cfg.min_split, resumable) {
+                match assign(&job, cfg.min_split, resumable, sparse) {
                     Some(idx) => {
                         let c = ctx.clone();
                         workers.spawn(async move {
@@ -995,18 +1008,42 @@ impl Engine {
                         }
                     }
 
-                    // Save progress every interval, or sooner when a lot of data arrived (fast links).
-                    if now.duration_since(last_checkpoint) >= cfg.checkpoint_interval || d.saturating_sub(last_checkpoint_bytes) >= CHECKPOINT_BYTES {
+                    let since = now.duration_since(last_checkpoint);
+                    let d = job.downloaded.load(Ordering::Relaxed);
+                    if saving.is_none() && since >= flush_rest && (since >= cfg.checkpoint_interval || d >= last_checkpoint_bytes + CHECKPOINT_BYTES) {
                         last_checkpoint = now;
                         last_checkpoint_bytes = d;
-                        checkpoint(&inner.store, &job, &file).await?;
+                        saving = self.save_progress(&job, &file, &saved);
+                    }
+                }
+                r = async { saving.as_mut().expect("checked").await }, if saving.is_some() => {
+                    saving = None;
+                    match r.unwrap_or_else(|e| Err(Error::Io(e.to_string()))) {
+                        Ok((snap, took)) => {
+                            saved = snap;
+                            flush_rest = (took * 10).min(Duration::from_secs(60));
+                        }
+                        Err(e) => {
+                            if fatal.is_none() { fatal = Some(e); }
+                            cancel.cancel();
+                        }
                     }
                 }
             }
         }
 
         // Make everything durable before deciding how we ended.
-        checkpoint(&inner.store, &job, &file).await?;
+        if let Some(t) = saving {
+            if let Ok(Ok((snap, _))) = t.await {
+                saved = snap;
+            }
+        }
+        if let Some(t) = self.save_progress(&job, &file, &saved) {
+            let r = t.await.unwrap_or_else(|e| Err(Error::Io(e.to_string())));
+            if fatal.is_none() {
+                r?;
+            }
+        }
         if let Some(e) = fatal {
             return Err(e);
         }
@@ -1057,28 +1094,55 @@ impl Engine {
         job.segs.lock().unwrap().iter().any(|s| s.remaining() > 0)
     }
 
-    /// Picks work for a free connection: an idle unfinished segment first, otherwise
-    /// split the largest remaining segment in half (dynamic segmentation).
-    fn assign(&self, job: &Job, min_split: u64, resumable: bool) -> Option<usize> {
-        let mut segs = job.segs.lock().unwrap();
-        if let Some((i, _)) = segs.iter().enumerate().filter(|(_, s)| !s.active && s.remaining() > 0).max_by_key(|(_, s)| s.remaining()) {
-            segs[i].active = true;
-            return Some(i);
-        }
-        if !resumable {
+    /// Flushes the file, then saves how far it is. Order matters for crash safety: the stored progress
+    /// is never ahead of the data. `None` when nothing changed since `saved`.
+    fn save_progress(&self, job: &Job, file: &Arc<File>, saved: &[SegRecord]) -> Option<Saving> {
+        let snap = job.snapshot();
+        if snap == saved {
             return None;
         }
-        let (i, s) = segs.iter().enumerate().filter(|(_, s)| s.active && s.end != UNKNOWN_END).max_by_key(|(_, s)| s.remaining())?;
-        if s.remaining() < min_split * 2 {
-            return None;
-        }
-        let mid = s.pos + s.remaining() / 2;
-        let mid = mid - (mid % (64 * 1024)).min(mid - s.pos - 1); // align to 64 KiB when possible
-        let old_end = s.end;
-        segs[i].end = mid;
-        segs.push(Seg { start: mid, end: old_end, pos: mid, active: true, sample_pos: mid, speed: 0 });
-        Some(segs.len() - 1)
+        let (file, store, gate, old, id) = (file.clone(), self.inner.store.clone(), self.inner.flushes.clone(), saved.to_vec(), job.id);
+        Some(tokio::spawn(async move {
+            let _turn = gate.acquire_owned().await;
+            tokio::task::spawn_blocking(move || {
+                let t = Instant::now();
+                file.sync_data().map_err(Error::from_io)?;
+                store.update_segments(id, &old, &snap)?;
+                Ok((snap, t.elapsed()))
+            })
+            .await
+            .map_err(|e| Error::Io(e.to_string()))?
+        }))
     }
+}
+
+type Saving = tokio::task::JoinHandle<Result<(Vec<SegRecord>, Duration)>>;
+
+/// Picks work for a free connection: an idle unfinished segment first, otherwise
+/// split the largest remaining segment in half (dynamic segmentation).
+fn assign(job: &Job, min_split: u64, resumable: bool, sparse: bool) -> Option<usize> {
+    let mut segs = job.segs.lock().unwrap();
+    if let Some((i, _)) = segs.iter().enumerate().filter(|(_, s)| !s.active && s.remaining() > 0).max_by_key(|(_, s)| s.remaining()) {
+        segs[i].active = true;
+        return Some(i);
+    }
+    if !resumable {
+        return None;
+    }
+    let (i, s) = segs.iter().enumerate().filter(|(_, s)| s.active && s.end != UNKNOWN_END).max_by_key(|(_, s)| s.remaining())?;
+    if s.remaining() < min_split.max(1) * 2 {
+        return None;
+    }
+    let mut mid = s.pos + s.remaining() / 2;
+    if !sparse {
+        let written = segs.iter().map(|s| s.pos).max().unwrap_or(0);
+        mid = mid.min(written.max(s.pos) + MAX_GAP);
+    }
+    let mid = mid - (mid % (64 * 1024)).min(mid - s.pos - 1); // align to 64 KiB when possible
+    let old_end = s.end;
+    segs[i].end = mid;
+    segs.push(Seg { start: mid, end: old_end, pos: mid, active: true, sample_pos: mid, speed: 0 });
+    Some(segs.len() - 1)
 }
 
 fn window_speed(samples: &[(Instant, u64)], window: Duration) -> f64 {
@@ -1090,17 +1154,6 @@ fn window_speed(samples: &[(Instant, u64)], window: Duration) -> f64 {
     } else {
         (b1.saturating_sub(first.1)) as f64 / dt
     }
-}
-
-/// Flush data to disk, then save progress. Order matters for crash safety.
-async fn checkpoint(store: &Store, job: &Job, file: &Arc<File>) -> Result<()> {
-    let snap = job.snapshot();
-    let f = file.clone();
-    tokio::task::spawn_blocking(move || f.sync_data()).await.map_err(|e| Error::Io(e.to_string()))?.map_err(Error::from_io)?;
-    let store = store.clone();
-    let id = job.id;
-    tokio::task::spawn_blocking(move || store.save_segments(id, &snap)).await.map_err(|e| Error::Io(e.to_string()))??;
-    Ok(())
 }
 
 struct WorkerCtx {
@@ -1282,5 +1335,57 @@ impl Drop for Inner {
     fn drop(&mut self) {
         self.shutdown.cancel();
         self.pump_wake.notify_one(); // lets the task that fills the slots end
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn job(total: u64) -> Job {
+        let rec = DownloadRecord {
+            id: 1,
+            url: String::new(),
+            final_url: String::new(),
+            file_path: String::new(),
+            total: Some(total),
+            resumable: true,
+            etag: None,
+            last_modified: None,
+            state: State::Downloading,
+            max_connections: 8,
+            checksum: None,
+            error: None,
+            headers: vec![],
+            downloaded: 0,
+            created_at: 0,
+            completed_at: None,
+            category: String::new(),
+            queue_id: 1,
+            queue_pos: 1,
+            speed_limit: 0,
+            media: None,
+        };
+        Job::new(&rec, vec![SegRecord { start: 0, end: total, pos: 0 }])
+    }
+
+    #[test]
+    fn parts_stay_close_together_on_drives_without_sparse_files() {
+        for (sparse, far) in [(true, true), (false, false)] {
+            let j = job(100 << 30);
+            for _ in 0..8 {
+                assign(&j, 1 << 20, true, sparse).unwrap();
+            }
+            let segs = j.snapshot();
+            assert_eq!(segs.len(), 8);
+            let furthest = segs.iter().map(|s| s.start).max().unwrap();
+            assert_eq!(furthest > 8 * MAX_GAP, far, "furthest part starts at {furthest}");
+            // together they still cover the file exactly once
+            let mut sorted = segs.clone();
+            sorted.sort_by_key(|s| s.start);
+            assert_eq!(sorted[0].start, 0);
+            assert_eq!(sorted.last().unwrap().end, 100 << 30);
+            assert!(sorted.windows(2).all(|w| w[0].end == w[1].start));
+        }
     }
 }

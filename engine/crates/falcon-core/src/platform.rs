@@ -50,9 +50,25 @@ pub fn write_all_at(f: &File, mut buf: &[u8], mut offset: u64) -> io::Result<()>
 pub fn preallocate(f: &File, len: u64) -> io::Result<()> {
     #[cfg(windows)]
     {
-        let _ = set_sparse(f);
+        let _ = set_sparse(f); // drives that can't are handled by `is_sparse`
     }
     f.set_len(len)
+}
+
+/// Whether writing far into the file is cheap. On drives without sparse files (FAT32, exFAT, some
+/// network shares) Windows first writes zeros up to that place.
+pub fn is_sparse(f: &File) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        const FILE_ATTRIBUTE_SPARSE_FILE: u32 = 0x200;
+        f.metadata().map(|m| m.file_attributes() & FILE_ATTRIBUTE_SPARSE_FILE != 0).unwrap_or(false)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = f;
+        true
+    }
 }
 
 #[cfg(windows)]

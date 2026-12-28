@@ -324,6 +324,11 @@ impl Store {
         Ok(())
     }
 
+    /// Rows written since the database was opened (tests check that an idle download writes nothing).
+    pub fn rows_written(&self) -> u64 {
+        self.conn.lock().unwrap().total_changes()
+    }
+
     /// Replaces the segment table for a download in one transaction.
     pub fn save_segments(&self, id: i64, segs: &[SegRecord]) -> Result<()> {
         let mut c = self.conn.lock().unwrap();
@@ -335,8 +340,32 @@ impl Store {
                 st.execute(params![id, i as i64, s.start as i64, s.end as i64, s.pos as i64])?;
             }
         }
-        let done: u64 = segs.iter().map(|s| s.pos - s.start).sum();
-        tx.execute("UPDATE downloads SET downloaded=?2 WHERE id=?1", params![id, done as i64])?;
+        tx.execute("UPDATE downloads SET downloaded=?2 WHERE id=?1", params![id, done_bytes(segs) as i64])?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Saves only the parts that changed since `old` was saved (parts are only ever added at the end).
+    pub fn update_segments(&self, id: i64, old: &[SegRecord], new: &[SegRecord]) -> Result<()> {
+        if new.len() < old.len() {
+            return self.save_segments(id, new);
+        }
+        let changed: Vec<(usize, &SegRecord)> = new.iter().enumerate().filter(|(i, s)| old.get(*i) != Some(*s)).collect();
+        if changed.is_empty() {
+            return Ok(());
+        }
+        let mut c = self.conn.lock().unwrap();
+        let tx = c.transaction()?;
+        {
+            let mut st = tx.prepare_cached(
+                "INSERT INTO segments (download_id, idx, start, end, pos) VALUES (?1,?2,?3,?4,?5)
+                 ON CONFLICT(download_id, idx) DO UPDATE SET start=excluded.start, end=excluded.end, pos=excluded.pos",
+            )?;
+            for (i, s) in changed {
+                st.execute(params![id, i as i64, s.start as i64, s.end as i64, s.pos as i64])?;
+            }
+            tx.prepare_cached("UPDATE downloads SET downloaded=?2 WHERE id=?1")?.execute(params![id, done_bytes(new) as i64])?;
+        }
         tx.commit()?;
         Ok(())
     }
@@ -558,6 +587,10 @@ impl Store {
         c.execute("DELETE FROM downloads WHERE id=?1", params![id])?;
         Ok(())
     }
+}
+
+fn done_bytes(segs: &[SegRecord]) -> u64 {
+    segs.iter().map(|s| s.pos.saturating_sub(s.start)).sum()
 }
 
 const SELECT: &str = "SELECT id, url, final_url, file_path, total, resumable, etag, last_modified, state, max_connections,

@@ -310,3 +310,32 @@ async fn damaged_partial_file_is_downloaded_again() {
     assert_eq!(engine.wait(id).await.unwrap(), State::Completed);
     assert_eq!(sha256_file(Path::new(&engine.progress(id).unwrap().file_path)), expected_sha256(size, 53));
 }
+
+/// Saving progress must cost little: nothing while no data arrives, and only the parts that moved.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn progress_is_saved_with_few_writes() {
+    let srv = TestServer::start().await.unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let engine = Engine::open(EngineConfig { checkpoint_interval: Duration::from_millis(100), read_timeout: Duration::from_secs(30), adaptive: false, ..cfg(None) }).await.unwrap();
+    // 8 connections that go silent after 100 KB each
+    let id = engine
+        .add(AddRequest { url: srv.url("/file?size=20000000&seed=61&stall_after=300000"), dir: dir.path().into(), start: true, connections: Some(8), ..Default::default() })
+        .await
+        .unwrap();
+    wait_for_bytes(&engine, id, 1_000_000).await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let before = engine.store().rows_written();
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    assert_eq!(engine.store().rows_written() - before, 0, "wrote to the database while nothing changed");
+    engine.pause(id).await.unwrap();
+
+    // one slow connection out of 8 parts: only its row and the total change
+    let segs: Vec<_> = (0..8).map(|i| falcon_core::store::SegRecord { start: i * 100, end: (i + 1) * 100, pos: i * 100 }).collect();
+    engine.store().save_segments(id, &segs).unwrap();
+    let mut moved = segs.clone();
+    moved[3].pos += 10;
+    let before = engine.store().rows_written();
+    engine.store().update_segments(id, &segs, &moved).unwrap();
+    assert_eq!(engine.store().rows_written() - before, 2);
+    assert_eq!(engine.store().segments(id).unwrap(), moved);
+}
