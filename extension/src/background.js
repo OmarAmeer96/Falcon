@@ -84,6 +84,13 @@ async function currentConfig() {
   return asking;
 }
 
+/** The rules known now, at once; new ones are asked for meanwhile. For what a page waits to show. */
+async function knownConfig() {
+  const fresh = currentConfig();
+  config ??= (await api.storage.local.get('config')).config || null;
+  return config ?? fresh;
+}
+
 async function askConfig() {
   const r = await native({ type: 'get_config' });
   if (r && r.ok && r.data && typeof r.data === 'object' && 'enabled' in r.data) {
@@ -404,7 +411,7 @@ api.runtime.onMessage.addListener((msg, sender, reply) => {
         save();
         return { ok: true };
       case 'state': {
-        const cfg = await currentConfig();
+        const cfg = await knownConfig();
         return { videoButton: !cfg || cfg.videoButton !== false, found: tab ? (found.get(tab.id) || []).length : 0 };
       }
       case 'video': {

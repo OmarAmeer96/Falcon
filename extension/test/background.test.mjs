@@ -18,7 +18,7 @@ const event = () => {
 const rules = { enabled: true, types: ['zip'], minSize: 0, skipSites: [], alwaysSites: [], videoButton: true };
 
 /** A browser. `answer(msg)` is Falcon; `session` is what the browser remembers between worker starts. */
-function browser({ answer, session = {}, chrome = true } = {}) {
+function browser({ answer, config = () => ({ ok: true, data: rules }), session = {}, chrome = true } = {}) {
   const b = { sent: [], ports: 0, open: 0, items: new Map(), log: [], session, badge: [] };
   const reply = answer || (() => ({ ok: true, data: { accepted: true, stored: false } }));
   const store = (o) => ({ get: async (k) => structuredClone(k in o ? { [k]: o[k] } : {}), set: async (v) => void Object.assign(o, structuredClone(v)) });
@@ -42,7 +42,7 @@ function browser({ answer, session = {}, chrome = true } = {}) {
         const port = { onMessage: event(), onDisconnect: event(), disconnect: () => b.open-- };
         port.postMessage = (m) => {
           b.sent.push(m);
-          const r = m.type === 'get_config' ? { ok: true, data: rules } : reply(m);
+          const r = m.type === 'get_config' ? config() : reply(m);
           if (r) setTimeout(() => port.onMessage.emit({ ...r, id: m.id }), 1);
         };
         return port;
@@ -140,6 +140,17 @@ function helper(onPost) {
   };
   return h;
 }
+
+test('the video button does not wait for a Falcon that hangs', async () => {
+  const b = browser({ config: () => null });
+  await b.api.storage.local.set({ config: { ...rules, videoButton: false } });
+  const state = () => new Promise((done) => {
+    setTimeout(() => done('no answer'), 200);
+    b.api.runtime.onMessage.emit({ cmd: 'state' }, { id: 'falcon', tab: { id: 1 }, url: 'https://a.test/' }, done);
+  });
+  assert.equal((await state()).videoButton, false); // the last known setting
+  assert.equal(b.sent.filter((m) => m.type === 'get_config').length, 1, 'asked for a new one meanwhile');
+});
 
 test('a helper that hangs is ended, and the message is never sent again', async () => {
   let posts = 0;

@@ -66,6 +66,7 @@ Tests without a path are in `engine/crates/*/tests` or next to the code they tes
 | 36 | Medium | `engine/grabber_run.rs` | Stop then start ran a project twice at once, and a run undid edits made meanwhile | One run at a time; only the time is written | `one_run_at_a_time_and_edits_stay` | Test |
 | 37 | Medium | `net.rs` | Looking up a proxy script blocked a download thread; the cache had no limit | Separate thread, limit | `net.rs` | Read |
 | 38 | Unproven | `engine.rs` | A pause could get lost in the moment a download starts | One lock per download for starting and stopping | `a_pause_is_never_lost` (also passed before) | Unproven |
+| 38a | Low | `background.js` | With a hung Falcon, the video button appeared up to 20 s late, because it waited for Falcon's settings | The last known settings, at once | `the video button does not wait for a Falcon that hangs` | Test |
 
 ## Starting and closing
 
