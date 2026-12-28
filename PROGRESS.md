@@ -40,8 +40,8 @@ Last updated: 2026-12-28
 - Environment overrides work only in test builds: Rust feature `test-overrides`, Dart `FALCON_TEST_BUILD`.
 - CI: `[win-ci]`, `[ext-ci]`, `[win-ci stress]` (floods, hung Falcon, idle, speed; old versions and this one),
   `[ext-ci history]`, `[win-ci soak]` (1 hour). `cargo deny` runs with `[ext-ci]`.
-- **Open:** the last Windows run of all tests. The jobs for `690d75d` were refused: the month's Actions minutes had
-  run out. To repeat it: a commit with `[win-ci] [ext-ci] [win-ci stress] [win-ci soak]`. See "Not confirmed on Windows yet" in `docs/AUDIT.md`.
+- All Windows tests passed on `0668fd3`. **Open:** the same run after the change to the browser helper (`081726c`):
+  a commit with `[win-ci]`.
 - Not released. Before the first signed update Omar has to make the key: `docs/RELEASING.md`.
 
 ## Waiting on

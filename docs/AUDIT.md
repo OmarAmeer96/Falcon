@@ -136,35 +136,35 @@ browser, one helper carries them, and Falcon takes a limited number whoever send
 
 ## Measured before and after
 
-GitHub Actions, Windows, 2 cores, no graphics card. Memory is private memory. The 0.4.2 numbers are from commit `95c3c1b`; times
-differ by a few tenths of a second from run to run.
+GitHub Actions, Windows, 4 cores, no graphics card, all on 2026-12-28 at the same time. Memory is private memory. 0.4.2 is commit
+`0668fd3`. The table under "What froze the PC" is from an earlier run with 2 cores.
 
 | Test | Target | v0.4.0-m4 | v0.4.1 | 0.4.2 |
 |---|---|---|---|---|
-| Idle for 60 s: processor (of one core) | under 1% | 0.36% | 0.16% | 0.31% |
-| Idle: memory | under 150 MB | 107 MB | 109 MB | 111 MB |
+| Idle for 60 s: processor (of one core) | under 1% | 0.16% | 0.34% | 0.47% |
+| Idle: memory | under 150 MB | 110 MB | 111 MB | 109 MB |
 | Idle: writes to the disk | none | 0 | 0 | 0 |
-| Start with 5,000 downloads | under 2 s | 0.45 s | 0.22 s | 0.46 s |
-| In the tray with 5,000 downloads: memory | under 150 MB | 137 MB | 140 MB | 143 MB |
-| 200 requests at once, not running: Falcon processes | 1 | 200 | 1 | 1 |
-| ... memory | under 300 MB | 5,983 MB | 157 MB | 146 MB |
-| 3,000 requests in 10 s: Falcon processes | 1 | 134 | 1 | 1 |
-| ... memory | under 300 MB | 10,153 MB | 165 MB | 165 MB |
-| ... longest time the window didn't answer | | 10.9 s | 0.31 s | 0.44 s |
-| 1,000 requests, "Ask" off: memory | under 300 MB | 634 MB | 381 MB | 175 MB |
-| ... longest time the window didn't answer | | 1.8 s | 1.4 s | 0.39 s |
+| Start with 5,000 downloads | under 2 s | 0.15 s | 0.18 s | 0.35 s |
+| In the tray with 5,000 downloads: memory | under 150 MB | 134 MB | 156 MB | 137 MB |
+| 200 requests at once, not running: Falcon processes | 1 | 176 | 1 | 1 |
+| ... memory | under 300 MB | 4,247 MB | 168 MB | 170 MB |
+| 3,000 requests in 10 s: Falcon processes | 1 | 398 | 1 | 1 |
+| ... memory | under 300 MB | 11,430 MB | 183 MB | 165 MB |
+| ... longest time the window didn't answer | | 5.9 s | 0.00 s | 0.00 s |
+| 1,000 requests, "Ask" off: memory | under 300 MB | 246 MB | 399 MB | 173 MB |
+| ... threads | | 126 | 212 | 42 |
 | Falcon hangs, 30 more starts: processes left | 1 | 32 | 32 | 1 |
 | ... a browser request takes | | over 60 s | over 60 s | 6 s |
 
 | Test | Target | 0.4.2 |
 |---|---|---|
-| Scrolling and sorting 5,000 downloads: preparing a frame | smooth (16 ms) | 1.8 ms on average, 99 of 100 under 20 ms, worst 37 ms; 38 of 2,591 frames over 16 ms |
-| "Resume all" on 1,000 paused downloads, limit 5 | the limit holds, the window answers | Never more than 5 at once, while the list was being scrolled |
+| Scrolling and sorting 5,000 downloads: preparing a frame | smooth (16 ms) | 1.7 ms on average, 99 of 100 under 21 ms, worst 25 ms; 69 of 2,596 frames over 16 ms |
+| "Resume all" on 1,000 paused downloads, limit 5 | the limit holds, the window answers | Never more than 5 at once; 2.0 s for all 1,000. Meanwhile 1.3 ms for a frame on average, worst 19 ms |
 | 1 hour of stalls, drops, pauses, restarts and 28 kills (commit `59dd945`) | every file right | 9,123 files, all SHA-256 right, nothing left behind |
 | ... handles, threads | no growth | 157 to 158, 17.5 to 18 |
 | ... memory | no growth | 10.1 to 13.0 MB (see below) |
-| Speed against v0.4.1: 1 GB / 200 MB on a limited line / 5 MB | at most 5% slower | +1.8% / -3.5% / -4.7% |
-| Falcon killed at 414 MB of 1 GB | goes on where it was | 645 MB fetched after that (35 MB twice) |
+| Speed against v0.4.1: 1 GB / 200 MB on a limited line / 5 MB | at most 5% slower | -1.6% / -1.2% / -4.1% |
+| Falcon killed at 414 MB of 1 GB | goes on where it was | 652 MB fetched after that (42 MB twice) |
 
 What these numbers don't say:
 
@@ -174,14 +174,12 @@ What these numbers don't say:
   probably the database's cache and what Windows keeps back, but that isn't proven. The soak now also reports the memory every five
   minutes, to tell a cache that fills up from a leak.
 - **Drawing:** the test machine has no graphics card, so only the preparation of each frame was measured, not the drawing.
-- **"Resume all":** the test passed, but how long the window took meanwhile wasn't read out.
 
-## Not confirmed on Windows yet
+## On Windows
 
-After `95c3c1b` one change to Falcon itself followed: #38d, and the drive check in #38c. Both pass on Linux and compile for
-Windows, but have not run there: the account's GitHub Actions minutes for December ran out on 2026-12-28.
-In the last complete run on Windows (`95c3c1b`), everything passed except one engine test, `progress_is_saved_with_few_writes`: it
-didn't wait for a busy drive before counting writes. The test is corrected.
+Commit `0668fd3` passed everything there: engine tests, kill and resume, app, integration, scrolling, start and memory, install and
+uninstall, floods, speed, and the extension's tests. After it, the browser helper's places moved from files into memory
+(`081726c`, #38b); that change still has to pass the same run.
 
 ## What was read
 
