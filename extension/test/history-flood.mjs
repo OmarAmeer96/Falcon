@@ -72,7 +72,8 @@ ctx = await open({ args: [`--disable-extensions-except=${ext}`, `--load-extensio
 const sw = ctx.serviceWorkers()[0] || (await ctx.waitForEvent('serviceworker', { timeout: 20000 }).catch(() => null));
 let mostHosts = 0;
 const end = Date.now() + 30000;
-if (sw) await sw.evaluate(() => chrome.downloads.search({ limit: 1 })).catch(() => {}); // the browser loads its history when it is first needed
+// the browser loads its history when it is first needed
+if (sw) await sw.evaluate(() => { globalThis.created = 0; chrome.downloads.onCreated.addListener(() => globalThis.created++); return chrome.downloads.search({ limit: 1 }); }).catch(() => {});
 while (Date.now() < end) {
   const n = Number(execSync('pgrep -c -x falcon-host || true').toString().trim() || 0);
   mostHosts = Math.max(mostHosts, n);
@@ -81,7 +82,14 @@ while (Date.now() < end) {
 const sent = requests().filter((r) => r.type === 'download');
 const old = sent.filter((r) => /old\d+\.zip/.test(String(r.item.url))).length;
 const inHistory = sw ? await sw.evaluate(() => chrome.downloads.search({ limit: 0 }).then((l) => l.length)).catch((e) => String(e)) : null;
-console.log(`HISTORY ${JSON.stringify({ label, rows, in_history: inHistory, old_downloads_sent_to_falcon: old, all_sent: sent.length, most_host_processes: mostHosts })}`);
+const seen = sw ? await sw.evaluate(() => ({ created: globalThis.created, notes: (globalThis.falconDebug || []).slice(0, 4) })).catch((e) => String(e)) : null;
+// does the extension work at all here? A new download must arrive.
+const p2 = await ctx.newPage();
+await p2.goto(`${base}/static/page.html`);
+await p2.click('#zip').catch(() => {});
+await sleep(4000);
+const fresh = requests().filter((r) => r.type === 'download').length - sent.length;
+console.log(`HISTORY ${JSON.stringify({ label, rows, in_history: inHistory, old_downloads_sent_to_falcon: old, all_sent: sent.length, most_host_processes: mostHosts, seen_by_extension: seen, a_new_download_arrives: fresh })}`);
 await Promise.race([ctx.close(), sleep(20000)]).catch(() => {});
 server.kill();
 app.kill();
