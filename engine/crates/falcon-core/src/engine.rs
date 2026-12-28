@@ -947,6 +947,11 @@ impl Engine {
 
         // Open (or create) the partial file and preallocate it.
         let fresh = segs.iter().all(|s| s.pos == s.start);
+        if fresh && has_progress {
+            // The list first: if Falcon ended between the two, the next start would take the emptied file
+            // for finished parts.
+            inner.store.save_segments(job.id, &segs)?;
+        }
         let file = {
             let mut oo = OpenOptions::new();
             oo.read(true).write(true).create(true);

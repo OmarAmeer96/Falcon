@@ -74,8 +74,9 @@ Tests without a path are in `engine/crates/*/tests` or next to the code they tes
 | 37 | Medium | `net.rs` | Looking up a proxy script blocked a download thread; the cache had no limit | Separate thread, limit | `net.rs` | Read |
 | 38 | Unproven | `engine.rs` | A pause could get lost in the moment a download starts | One lock per download for starting and stopping | `a_pause_is_never_lost` (also passed before) | Unproven |
 | 38a | Low | `background.js` | With a hung Falcon, the video button appeared up to 20 s late, because it waited for Falcon's settings | The last known settings, at once | `the video button does not wait for a Falcon that hangs` | Test |
-| 38b | Medium | `falcon-host` | 3,000 requests at once started up to 393 helpers: only 8 worked, the others waited 2 s to be refused | 8 work and 8 wait; the rest end at once with an answer | `a_crowd_of_helpers_doesnt_pile_up` | Test |
-| 38c | Medium | `engine.rs` | Caused by #27: on a busy drive the saved progress could be up to 60 s old, so a killed Falcon downloaded most of a file again (978 MB of 1 GB on Windows) | Between flushes the progress is noted without one, and that note counts only while the computer hasn't restarted | `a_killed_falcon_goes_on_where_it_was`, `kill_resume.rs` | Test |
+| 38b | Medium | `falcon-host` | With 3,000 requests at once, each with its own helper, only 8 worked and the others waited 2 s to be refused | 8 work and 8 wait; the rest end at once with an answer. (How many start is up to whoever starts them: the extension uses one) | `a_crowd_of_helpers_doesnt_pile_up` | Test |
+| 38c | Medium | `engine.rs` | Caused by #27: on a busy drive the saved progress could be up to 60 s old, so a killed Falcon downloaded most of a file again (978 MB of 1 GB on Windows) | Between flushes the progress is noted without one, and that note counts only while the computer hasn't restarted, and only on a built-in drive | `a_killed_falcon_goes_on_where_it_was`, `kill_resume.rs` | Test |
+| 38d | High | `engine.rs` | When a download had to start over, its partial file was emptied before its old progress was removed. A crash between the two left a wrong file marked as finished | The progress goes first | `starting_over_clears_the_progress_before_the_file` | Test |
 
 ## Starting and closing
 

@@ -396,3 +396,25 @@ async fn a_killed_falcon_goes_on_where_it_was() {
         assert_eq!(new.store().get_meta(&format!("progress:{id}")).unwrap(), None, "the note is gone once it isn't needed");
     }
 }
+
+/// The old progress must be gone from the list before the partial file is emptied: if Falcon ends between the
+/// two, the next start would take a file of zeros for finished parts. (Here the step in between fails because
+/// a folder has the partial file's name.)
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn starting_over_clears_the_progress_before_the_file() {
+    let srv = TestServer::start().await.unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let engine = Engine::open(EngineConfig { adaptive: false, default_connections: 4, ..cfg(None) }).await.unwrap();
+    let size = 4 << 20;
+    let id = engine.add(AddRequest { url: srv.url(&format!("/file?size={size}&seed=61&rate=400000")), dir: dir.path().into(), start: true, ..Default::default() }).await.unwrap();
+    wait_for_bytes(&engine, id, size / 4).await;
+    engine.pause(id).await.unwrap();
+    engine.wait(id).await.unwrap();
+    assert!(engine.store().segments(id).unwrap().iter().any(|s| s.pos > s.start));
+    let part = falcon_core::filename::part_path(Path::new(&engine.progress(id).unwrap().file_path));
+    std::fs::remove_file(&part).unwrap();
+    std::fs::create_dir(&part).unwrap();
+    engine.start(id).unwrap();
+    assert_eq!(engine.wait(id).await.unwrap(), State::Failed);
+    assert!(engine.store().segments(id).unwrap().iter().all(|s| s.pos == s.start), "progress of a file that is gone");
+}
