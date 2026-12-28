@@ -141,8 +141,10 @@ pub fn parent() -> Value {
     let q = steady.len() / 4;
     let log = std::fs::read_to_string(dir.join("soak.log")).unwrap_or_default();
     let count = |w: &str| log.lines().filter(|l| l.starts_with(w)).count();
+    // one number for every five minutes: a cache that fills up levels off, a leak goes on
+    let over_time: Vec<f64> = samples.chunks(30).map(|c| average(c)[0]).collect();
     let left = std::fs::read_dir(dir.join("files")).map(|d| d.count()).unwrap_or(0);
     json!({"minutes": minutes, "kills": kills, "ended_by_itself": ended, "files_right": count("ok "), "files_wrong": count("WRONG "), "files_failed": count("FAILED "),
-        "failed": log.lines().filter(|l| !l.starts_with("ok ")).take(10).collect::<Vec<_>>(), "files_left_behind": left,
+        "failed": log.lines().filter(|l| !l.starts_with("ok ")).take(10).collect::<Vec<_>>(), "files_left_behind": left, "mb_every_5_minutes": over_time,
         "first_quarter_mb_handles_threads": average(&steady[..q]), "last_quarter_mb_handles_threads": average(&steady[steady.len() - q..])})
 }

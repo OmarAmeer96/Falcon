@@ -149,6 +149,11 @@ impl Stats {
         self.seen.lock().unwrap().clone()
     }
 
+    /// Drops that list and its memory.
+    pub fn forget_seen(&self) {
+        *self.seen.lock().unwrap() = Vec::new();
+    }
+
     fn note(&self, req: &Request<hyper::body::Incoming>) {
         let text = |v: &hyper::header::HeaderValue| String::from_utf8_lossy(v.as_bytes()).into_owned();
         let get = |k: hyper::header::HeaderName| req.headers().get(k).map(text);
