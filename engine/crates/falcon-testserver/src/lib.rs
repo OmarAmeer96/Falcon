@@ -85,10 +85,45 @@ pub struct Seen {
 pub struct GhConfig {
     /// Token the API wants ("Authorization: Bearer ..."); None = public.
     pub token: Option<String>,
-    /// Report the asset's SHA-256 as GitHub's "digest"; otherwise only SHA256SUMS.txt has it.
-    pub digest: bool,
     /// Serve a damaged installer.
     pub corrupt: bool,
+    /// Leave out the signature, as before 0.4.2.
+    pub unsigned: bool,
+    /// The version in the signed description (9.9.0 when empty).
+    pub signed_as: String,
+    /// Change the description after signing it.
+    pub forged: bool,
+    /// Where the release says its installer is (GitHub's stand-in itself when empty).
+    pub asset_host: String,
+}
+
+/// The key that signs the stand-in's releases.
+fn gh_key() -> ring::signature::Ed25519KeyPair {
+    ring::signature::Ed25519KeyPair::from_seed_unchecked(&[7; 32]).expect("test key")
+}
+
+fn ssh_strings(parts: &[&[u8]]) -> Vec<u8> {
+    parts.iter().flat_map(|p| (p.len() as u32).to_be_bytes().into_iter().chain(p.iter().copied())).collect()
+}
+
+/// Its public half, as in `release/update-key.pub`.
+pub fn gh_public_key() -> String {
+    use base64::Engine as _;
+    use ring::signature::KeyPair as _;
+    format!("ssh-ed25519 {}", base64::engine::general_purpose::STANDARD.encode(ssh_strings(&[b"ssh-ed25519", gh_key().public_key().as_ref()])))
+}
+
+/// Signs like `ssh-keygen -Y sign -n falcon-update`.
+fn gh_sign(message: &[u8]) -> String {
+    use base64::Engine as _;
+    use ring::signature::KeyPair as _;
+    let key = gh_key();
+    let digest = sha2::Sha512::digest(message);
+    let signed = [b"SSHSIG".to_vec(), ssh_strings(&[b"falcon-update", b"", b"sha512", &digest])].concat();
+    let public = ssh_strings(&[b"ssh-ed25519", key.public_key().as_ref()]);
+    let sig = ssh_strings(&[b"ssh-ed25519", key.sign(&signed).as_ref()]);
+    let blob = [b"SSHSIG\0\0\0\x01".to_vec(), ssh_strings(&[&public, b"falcon-update", b"", b"sha512", &sig])].concat();
+    format!("-----BEGIN SSH SIGNATURE-----\n{}\n-----END SSH SIGNATURE-----\n", base64::engine::general_purpose::STANDARD.encode(blob))
 }
 
 pub const GH_ASSET_SIZE: u64 = 300_000;
@@ -641,16 +676,29 @@ fn github(req: &Request<hyper::body::Incoming>, stats: &Stats) -> Response<Body>
         return empty(if req.headers().contains_key(hyper::header::AUTHORIZATION) { StatusCode::UNAUTHORIZED } else { StatusCode::NOT_FOUND });
     }
     if path.ends_with("/releases") {
-        let digest = if cfg.digest { format!(r#","digest":"sha256:{good_hash}""#) } else { String::new() };
+        let signed = if cfg.unsigned { String::new() } else { format!(r#",{{"name":"Falcon-update.json","url":"{base}/assets/9"}},{{"name":"Falcon-update.json.sig","url":"{base}/assets/10"}}"#) };
+        let at = if cfg.asset_host.is_empty() { &base } else { &cfg.asset_host };
         let body = format!(
-            r#"[{{"tag_name":"v9.9.0-m9","body":"Test notes","prerelease":true,"draft":false,"assets":[{{"name":"Falcon-9.9.0-setup.exe","url":"{base}/assets/7","size":{GH_ASSET_SIZE}{digest}}},{{"name":"SHA256SUMS.txt","url":"{base}/assets/8","size":100}}]}},{{"tag_name":"v0.1.0-m1","prerelease":true,"assets":[]}}]"#
+            r#"[{{"tag_name":"v9.9.0-m9","html_url":"https://github.com/me/repo/releases/v9.9.0-m9","body":"Test notes","prerelease":true,"draft":false,"assets":[{{"name":"Falcon-9.9.0-setup.exe","url":"{at}/assets/7","size":{GH_ASSET_SIZE}}}{signed}]}},{{"tag_name":"v0.1.0-m1","prerelease":true,"assets":[]}}]"#
         );
         return Response::builder().status(StatusCode::OK).header("content-type", "application/json").body(Full::new(Bytes::from(body)).boxed()).unwrap();
     }
     let wants_file = req.headers().get(hyper::header::ACCEPT).and_then(|v| v.to_str().ok()) == Some("application/octet-stream");
     match path {
         "/gh/assets/7" if wants_file => Response::builder().status(StatusCode::FOUND).header("location", format!("{base}/blob/7")).body(Full::new(Bytes::new()).boxed()).unwrap(),
-        "/gh/assets/8" if wants_file => Response::builder().status(StatusCode::OK).body(Full::new(Bytes::from(format!("{good_hash}  Falcon-9.9.0-setup.exe\n"))).boxed()).unwrap(),
+        "/gh/assets/9" | "/gh/assets/10" if wants_file => {
+            let version = if cfg.signed_as.is_empty() { "9.9.0" } else { &cfg.signed_as };
+            let mut manifest = format!(r#"{{"version":"{version}","file":"Falcon-9.9.0-setup.exe","size":{GH_ASSET_SIZE},"sha256":"{good_hash}"}}"#);
+            let body = if path.ends_with("/10") {
+                gh_sign(manifest.as_bytes())
+            } else {
+                if cfg.forged {
+                    manifest.push(' ');
+                }
+                manifest
+            };
+            Response::builder().status(StatusCode::OK).body(Full::new(Bytes::from(body)).boxed()).unwrap()
+        }
         _ => empty(StatusCode::NOT_FOUND),
     }
 }

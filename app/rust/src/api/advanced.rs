@@ -68,10 +68,10 @@ pub fn watch_schedule_events(sink: StreamSink<String>) -> anyhow::Result<()> {
 }
 
 /// Puts the computer to sleep, hibernates it or shuts it down (after the app's countdown).
-/// With FALCON_POWER_DRY_RUN set to a file, writes the action there instead (tests).
+/// In test builds with FALCON_POWER_DRY_RUN set to a file, writes the action there instead.
 pub fn system_action(action: String) -> anyhow::Result<()> {
     let _g = rt().enter();
-    if let Some(f) = std::env::var_os("FALCON_POWER_DRY_RUN") {
+    if let Some(f) = falcon_ipc::test_override("FALCON_POWER_DRY_RUN") {
         use std::io::Write;
         let mut file = std::fs::OpenOptions::new().create(true).append(true).open(f)?;
         writeln!(file, "{action}")?;
@@ -203,43 +203,54 @@ pub fn has_update_token() -> bool {
     creds::secret(creds::UPDATE_TOKEN).is_some()
 }
 
-fn update_source(api_base: Option<String>) -> update::UpdateSource {
+fn update_source() -> update::UpdateSource {
     let mut s = update::UpdateSource { token: creds::secret(creds::UPDATE_TOKEN), ..Default::default() };
-    if let Some(b) = api_base.filter(|b| !b.is_empty()) {
+    // only in test builds: a stand-in for GitHub, with its own key
+    if let Some(b) = falcon_ipc::test_override("FALCON_UPDATE_API") {
         s.api_base = b;
-    }
-    if let Ok(b) = std::env::var("FALCON_UPDATE_API") {
-        s.api_base = b;
+        s.key = falcon_ipc::test_override("FALCON_UPDATE_KEY").as_deref().and_then(update::parse_key);
     }
     s
 }
 
-fn http() -> reqwest::Client {
-    reqwest::Client::builder().user_agent(concat!("Falcon/", env!("CARGO_PKG_VERSION"))).build().unwrap_or_default()
+/// The version to update from: never lower than what this library was built as, so that nothing can
+/// make Falcon take an older release for a new one.
+fn installed(current: String) -> String {
+    let built = env!("CARGO_PKG_VERSION");
+    if update::parse_version(&current) >= update::parse_version(built) { current } else { built.to_string() }
+}
+
+fn updates_dir() -> PathBuf {
+    falcon_ipc::run_dir().with_file_name("updates")
 }
 
 /// JSON of the newer release, or None when Falcon is up to date.
 pub async fn check_update(current: String) -> anyhow::Result<Option<String>> {
-    let info = rt().spawn(async move { update::check(&http(), &update_source(None), &current).await }).await??;
+    let web = engine()?.web();
+    let info = rt()
+        .spawn(async move {
+            let _ = tokio::task::spawn_blocking(|| update::clean(&updates_dir())).await; // the last one's installer
+            update::check(&web, &update_source(), &installed(current)).await
+        })
+        .await??;
     Ok(info.map(|i| serde_json::to_string(&i).unwrap_or_default()))
 }
 
-/// Downloads the installer (checksum checked) and starts it quietly. The app quits next.
+/// Downloads the installer, checks its signature and starts it quietly. The app quits next.
 pub async fn install_update(json: String, current: String) -> anyhow::Result<()> {
-    rt().spawn(install_update_inner(json, current)).await?
-}
-
-async fn install_update_inner(json: String, current: String) -> anyhow::Result<()> {
-    let src = update_source(None);
-    // check again so the asset comes straight from GitHub's answer, not from the app
-    let info = update::check(&http(), &src, &current).await?.ok_or_else(|| anyhow::anyhow!("Falcon is already up to date"))?;
-    let wanted: serde_json::Value = serde_json::from_str(&json)?;
-    anyhow::ensure!(wanted.get("tag").and_then(|t| t.as_str()) == Some(info.tag.as_str()), "a newer release appeared; check again");
-    let dir = std::env::temp_dir().join("falcon-update");
-    let path = update::download(&http(), &src, &info, &dir).await?;
-    if std::env::var_os("FALCON_POWER_DRY_RUN").is_some() {
-        return Ok(()); // tests: don't run the installer
-    }
-    update::install(&path)?;
-    Ok(())
+    let web = engine()?.web();
+    rt().spawn(async move {
+        let (src, current) = (update_source(), installed(current));
+        // check again so the asset comes straight from GitHub's answer, not from the app
+        let info = update::check(&web, &src, &current).await?.ok_or_else(|| anyhow::anyhow!("Falcon is already up to date"))?;
+        let wanted: serde_json::Value = serde_json::from_str(&json)?;
+        anyhow::ensure!(wanted.get("tag").and_then(|t| t.as_str()) == Some(info.tag.as_str()), "a newer release appeared; check again");
+        let installer = update::download(&web, &src, &info, &current, &updates_dir()).await?;
+        if falcon_ipc::test_override("FALCON_POWER_DRY_RUN").is_some() {
+            return Ok(()); // tests: don't run the installer
+        }
+        update::install(installer)?;
+        Ok(())
+    })
+    .await?
 }

@@ -263,7 +263,7 @@ dependencies = [
 
 [[package]]
 name = "falcon-cli"
-version = "0.1.0"
+version = "0.4.2"
 dependencies = [
  "falcon-core",
  "falcon-ipc",
@@ -275,7 +275,7 @@ dependencies = [
 
 [[package]]
 name = "falcon-core"
-version = "0.1.0"
+version = "0.4.2"
 dependencies = [
  "base64 0.22.1",
  "bytes",
@@ -290,6 +290,7 @@ dependencies = [
  "md-5",
  "percent-encoding",
  "reqwest",
+ "ring",
  "roxmltree",
  "rusqlite",
  "serde",
@@ -309,7 +310,7 @@ dependencies = [
 
 [[package]]
 name = "falcon-host"
-version = "0.1.0"
+version = "0.4.2"
 dependencies = [
  "falcon-ipc",
  "serde_json",
@@ -320,7 +321,7 @@ dependencies = [
 
 [[package]]
 name = "falcon-ipc"
-version = "0.1.0"
+version = "0.4.2"
 dependencies = [
  "serde",
  "serde_json",
@@ -330,7 +331,7 @@ dependencies = [
 
 [[package]]
 name = "falcon-stress"
-version = "0.1.0"
+version = "0.4.2"
 dependencies = [
  "serde_json",
  "windows-sys 0.59.0",
@@ -338,7 +339,7 @@ dependencies = [
 
 [[package]]
 name = "falcon-testserver"
-version = "0.1.0"
+version = "0.4.2"
 dependencies = [
  "base64 0.22.1",
  "bytes",
@@ -349,6 +350,7 @@ dependencies = [
  "hyper",
  "hyper-util",
  "percent-encoding",
+ "ring",
  "sha2",
  "tokio",
  "url",

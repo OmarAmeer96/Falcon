@@ -1,6 +1,6 @@
 import 'package:falcon/src/engine/advanced_api.dart';
 import 'package:falcon/src/ui/dialogs/scheduler_dialog.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'fake_advanced.dart';
@@ -115,6 +115,22 @@ void main() {
     await tester.tap(find.byKey(const Key('upd-install')));
     await tester.pumpAndSettle();
     expect(adv.calls, contains('installUpdate v9.9.0-m9'));
+  });
+
+  testWidgets('updates: one that is not signed is not installed by Falcon', (tester) async {
+    final u = UpdateInfo.fromJsonString('{"version":"9.9.0","tag":"v9.9.0","installable":false,"page":"https://github.com/me/repo/releases/v9.9.0"}');
+    final adv = FakeAdvanced()..update = u;
+    final engine = await pumpApp(tester, advanced: adv);
+    await tester.tap(find.byKey(const Key('tb-settings')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Updates'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('upd-check')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('upd-install')), findsNothing);
+    await tester.tap(find.byKey(const Key('upd-page')));
+    await tester.pumpAndSettle();
+    expect(engine.calls, contains('openPage https://github.com/me/repo/releases/v9.9.0'));
   });
 
   testWidgets('grabber: new project, run, progress shown', (tester) async {

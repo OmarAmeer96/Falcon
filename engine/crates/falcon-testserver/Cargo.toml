@@ -7,6 +7,7 @@ publish.workspace = true
 description = "Local fault-injecting HTTP server for Falcon tests and benchmarks"
 
 [dependencies]
+ring = { workspace = true }
 base64 = { workspace = true }
 tokio = { workspace = true }
 hyper = { workspace = true }

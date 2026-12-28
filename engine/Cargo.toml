@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/falcon-core", "crates/falcon-testserver", "crates/falcon-cli", "crates/falcon-ipc", "crates/falcon-host", "crates/falcon-stress"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.4.2"
 edition = "2021"
 license = "UNLICENSED"
 publish = false
@@ -35,6 +35,7 @@ tempfile = "3"
 suppaftp = { version = "13", features = ["tokio"] }
 roxmltree = "0.20"
 base64 = "0.22"
+ring = "0.17"
 flate2 = "1"
 crc32fast = "1"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
