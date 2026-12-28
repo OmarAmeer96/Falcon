@@ -34,8 +34,9 @@ impl Engine {
         self.inner.grabber_tx.subscribe()
     }
 
+    /// Asks a project to stop. It counts as running until it has.
     pub fn stop_grabber(&self, id: i64) {
-        if let Some(t) = self.inner.grabbing.lock().unwrap().remove(&id) {
+        if let Some(t) = self.inner.grabbing.lock().unwrap().get(&id) {
             t.cancel();
         }
     }
@@ -50,8 +51,8 @@ impl Engine {
         let token = self.inner.shutdown.child_token();
         {
             let mut g = self.inner.grabbing.lock().unwrap();
-            if g.contains_key(&id) {
-                return Ok(());
+            if let Some(t) = g.get(&id) {
+                return if t.is_cancelled() { Err(Error::Invalid("it's still stopping; try again in a moment".into())) } else { Ok(()) };
             }
             g.insert(id, token.clone());
         }
@@ -65,12 +66,11 @@ impl Engine {
     }
 
     /// Runs a project to the end (also used by tests). Returns the final event.
-    pub async fn run_grabber(&self, mut p: GrabberProject, token: &CancellationToken) -> GrabberEvent {
+    pub async fn run_grabber(&self, p: GrabberProject, token: &CancellationToken) -> GrabberEvent {
         let id = p.id;
         let mut ev = GrabberEvent { project_id: id, state: "running".into(), pages: 0, files: 0, added: 0, skipped_by_robots: 0, message: None };
         let _ = self.inner.grabber_tx.send(ev.clone());
-        p.last_run = crate::store::now_secs();
-        let _ = self.inner.store.save_grabber_project(&p);
+        let _ = self.inner.store.touch_grabber_project(id, crate::store::now_secs());
         let crawler = Crawler { web: self.inner.web.clone() };
         let tx = self.inner.grabber_tx.clone();
         let res = crawler
@@ -93,9 +93,13 @@ impl Engine {
         ev.pages = r.pages.len() as u32;
         ev.files = r.files.len() as u32;
         ev.skipped_by_robots = r.skipped_by_robots;
-        let known: std::collections::HashSet<String> = self.inner.store.all().map(|v| v.into_iter().map(|d| d.url).collect()).unwrap_or_default();
+        let known = self.inner.store.urls().unwrap_or_default();
         let dest = PathBuf::from(&p.dest_dir);
         for (url, page) in r.files {
+            if token.is_cancelled() {
+                ev.state = "stopped".into();
+                break;
+            }
             if known.contains(&url) {
                 continue;
             }
@@ -122,7 +126,9 @@ impl Engine {
         if ev.added > 0 {
             let _ = self.start_queue(p.queue_id);
         }
-        ev.state = "done".into();
+        if ev.state == "running" {
+            ev.state = "done".into();
+        }
         ev
     }
 

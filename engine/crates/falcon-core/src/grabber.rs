@@ -105,7 +105,7 @@ impl Robots {
                 }
                 "disallow" | "allow" => {
                     in_rules = true;
-                    if !v.is_empty() {
+                    if !v.is_empty() && cur.rules.len() < MAX_RULES {
                         cur.rules.push((k == "allow", v));
                     }
                 }
@@ -146,6 +146,12 @@ fn pattern_match(pat: &str, path: &str) -> bool {
     let anchored = pat.ends_with('$');
     let pat = pat.trim_end_matches('$');
     let parts: Vec<&str> = pat.split('*').collect();
+    if anchored && parts.len() > 1 {
+        // the last piece belongs to the end, wherever else it also occurs
+        let last = parts[parts.len() - 1];
+        let Some(front) = path.strip_suffix(last) else { return false };
+        return pattern_match(&pat[..pat.len() - last.len()], front);
+    }
     let mut pos = 0usize;
     for (i, p) in parts.iter().enumerate() {
         if i == 0 {
@@ -159,7 +165,7 @@ fn pattern_match(pat: &str, path: &str) -> bool {
             return false;
         }
     }
-    !anchored || pos == path.len() || parts.last().map(|l| l.is_empty()).unwrap_or(false)
+    !anchored || pos == path.len()
 }
 
 // ------------------------------------------------------------------ links in HTML
@@ -172,6 +178,9 @@ pub fn link_values(html: &str) -> Vec<(usize, usize, String)> {
     let mut out = Vec::new();
     for attr in ["href", "src", "srcset", "data-src", "poster"] {
         let mut from = 0;
+        // a kind of quote that doesn't come again is not looked for again (that would read the rest of
+        // the page once for every link)
+        let mut gone = [false; 2];
         while let Some(i) = lower[from..].find(attr) {
             let at = from + i;
             from = at + attr.len();
@@ -196,9 +205,16 @@ pub fn link_values(html: &str) -> Vec<(usize, usize, String)> {
             let (start, end) = match bytes[j] {
                 q @ (b'"' | b'\'') => {
                     let s = j + 1;
+                    let kind = usize::from(q == b'"');
+                    if gone[kind] {
+                        continue;
+                    }
                     match html[s..].find(q as char) {
                         Some(e) => (s, s + e),
-                        None => continue,
+                        None => {
+                            gone[kind] = true;
+                            continue;
+                        }
                     }
                 }
                 _ => {
@@ -332,6 +348,36 @@ pub fn rewrite(html: &str, page_url: &url::Url, page_file: &Path, map: &HashMap<
 /// More than any real robots.txt or page needs.
 const MAX_ROBOTS: usize = 1 << 20;
 const MAX_PAGE: usize = 20 << 20;
+const MAX_RULES: usize = 5000;
+/// Whatever a site makes up: this many addresses from one page, files from one run, pages waiting, and
+/// sites whose robots.txt is read.
+const MAX_LINKS: usize = 20_000;
+const MAX_FILES: usize = 50_000;
+const MAX_WAITING: usize = 50_000;
+const MAX_SITES: usize = 200;
+
+/// In your own network: this computer, a private address, or a name without a domain.
+fn in_local_network(u: &url::Url) -> bool {
+    match u.host() {
+        Some(url::Host::Ipv4(ip)) => ip.is_loopback() || ip.is_private() || ip.is_link_local() || ip.is_unspecified(),
+        Some(url::Host::Ipv6(ip)) => {
+            let mapped = ip.to_ipv4_mapped().is_some_and(|ip| ip.is_loopback() || ip.is_private() || ip.is_link_local());
+            ip.is_loopback() || ip.is_unspecified() || mapped || ip.segments()[0] & 0xfe00 == 0xfc00 || ip.segments()[0] & 0xffc0 == 0xfe80
+        }
+        Some(url::Host::Domain(d)) => {
+            let d = d.trim_end_matches('.');
+            !d.contains('.') || [".local", ".localhost", ".lan", ".home", ".internal", ".intranet"].iter().any(|e| d.ends_with(e))
+        }
+        None => true,
+    }
+}
+
+fn save_page(file: &Path, html: &str) -> Result<()> {
+    if let Some(parent) = file.parent() {
+        std::fs::create_dir_all(crate::platform::long_path(parent)).map_err(Error::from_io)?;
+    }
+    std::fs::write(crate::platform::long_path(file), html).map_err(Error::from_io)
+}
 
 pub struct Crawler {
     pub web: Web,
@@ -342,6 +388,9 @@ impl Crawler {
         let origin = u.origin().ascii_serialization();
         if let Some(r) = cache.get(&origin) {
             return r.clone();
+        }
+        if cache.len() >= MAX_SITES {
+            return Robots { rules: vec![(false, "/".into())], crawl_delay: None };
         }
         let r = match self.web.text(&format!("{origin}/robots.txt"), &Secrets::none(), MAX_ROBOTS).await {
             Ok(text) => Robots::parse(&text),
@@ -365,7 +414,9 @@ impl Crawler {
         let mut seen_pages: HashSet<String> = HashSet::new();
         let mut seen_files: HashSet<String> = HashSet::new();
         let mut res = GrabResult::default();
-        let mut saved: Vec<(url::Url, PathBuf, String)> = Vec::new();
+        let mut saved: Vec<(url::Url, PathBuf)> = Vec::new();
+        // a page on the internet must not make Falcon ask around in your own network
+        let from_outside = !in_local_network(&start);
         let mut map: HashMap<String, PathBuf> = HashMap::new();
         seen_pages.insert(start.as_str().to_string());
         while let Some((page, depth)) = queue.pop_front() {
@@ -391,7 +442,7 @@ impl Crawler {
                     _ = tokio::time::sleep(Duration::from_secs_f64(wait)) => {}
                 }
             }
-            let resp = match self.web.get_checked(page.as_str(), &Secrets::none(), &HeaderMap::new(), |u| !p.same_site || site_of(u) == site).await {
+            let resp = match self.web.get_checked(page.as_str(), &Secrets::none(), &HeaderMap::new(), |u| (!p.same_site || site_of(u) == site) && !(from_outside && in_local_network(u))).await {
                 Ok(r) if r.status().is_success() => r,
                 _ => continue,
             };
@@ -410,19 +461,27 @@ impl Crawler {
                 let lp = local_path(&dest, &final_url, true);
                 map.insert(page.as_str().to_string(), lp.clone());
                 map.insert(final_url.as_str().to_string(), lp.clone());
-                saved.push((final_url.clone(), lp, html.clone()));
+                // kept on the disk until all pages are known and the links can be changed
+                match save_page(&lp, &html) {
+                    Ok(()) => saved.push((final_url.clone(), lp)),
+                    Err(e @ Error::DiskFull) => return Err(e),
+                    Err(_) => {} // a page and a folder with the same name: that page isn't kept
+                }
             }
             let base = base_href(&html, &final_url);
-            for (_, _, v) in link_values(&html) {
+            for (_, _, v) in link_values(&html).into_iter().take(MAX_LINKS) {
                 if v.starts_with('#') || v.starts_with("javascript:") || v.starts_with("mailto:") || v.starts_with("data:") {
                     continue;
                 }
                 let Ok(mut u) = base.join(&v) else { continue };
                 u.set_fragment(None);
-                if !matches!(u.scheme(), "http" | "https") || excluded(u.as_str(), &p.exclude) {
+                if !matches!(u.scheme(), "http" | "https") || excluded(u.as_str(), &p.exclude) || (from_outside && in_local_network(&u)) {
                     continue;
                 }
                 if type_matches(&u, &p.file_types) {
+                    if seen_files.contains(u.as_str()) || res.files.len() >= MAX_FILES {
+                        continue;
+                    }
                     let ur = self.robots_for(&u, &mut robots).await;
                     if !ur.allowed(u.path()) {
                         res.skipped_by_robots += 1;
@@ -438,18 +497,15 @@ impl Crawler {
                 }
                 let name = u.path_segments().and_then(|mut s| s.next_back()).unwrap_or("");
                 let looks_like_page = !name.contains('.') || [".html", ".htm", ".php", ".asp", ".aspx", ".jsp", ".shtml"].iter().any(|e| name.to_ascii_lowercase().ends_with(e));
-                if depth < p.max_depth && looks_like_page && (!p.same_site || site_of(&u) == site) && seen_pages.insert(u.as_str().to_string()) {
+                if depth < p.max_depth && looks_like_page && queue.len() < MAX_WAITING && (!p.same_site || site_of(&u) == site) && seen_pages.insert(u.as_str().to_string()) {
                     queue.push_back((u, depth + 1));
                 }
             }
         }
         // write the offline copy, links pointing at local copies
-        for (u, lp, html) in saved {
-            let text = rewrite(&html, &u, &lp, &map);
-            if let Some(parent) = lp.parent() {
-                std::fs::create_dir_all(crate::platform::long_path(parent)).map_err(Error::from_io)?;
-            }
-            std::fs::write(crate::platform::long_path(&lp), text).map_err(Error::from_io)?;
+        for (u, lp) in saved {
+            let html = std::fs::read_to_string(crate::platform::long_path(&lp)).map_err(Error::from_io)?;
+            save_page(&lp, &rewrite(&html, &u, &lp, &map))?;
             res.saved_pages.push(lp);
         }
         Ok(res)
@@ -468,8 +524,29 @@ mod tests {
         assert!(r.allowed("/private/ok.html"));
         assert!(!r.allowed("/x/run.cgi"));
         assert!(r.allowed("/x/run.cgi?x=1"));
+        assert!(!r.allowed("/a.cgi/b.cgi"), "the end counts, not the first place where it fits");
         assert_eq!(r.crawl_delay, Some(2.0));
         assert!(Robots::parse("").allowed("/anything"));
+    }
+
+    #[test]
+    fn a_page_of_open_quotes_is_read_quickly() {
+        let html = "<a href=\"x' src='".replace('\'', "").repeat(400_000);
+        let t = std::time::Instant::now();
+        link_values(&html);
+        let open = "<a href='".repeat(400_000).replacen('\'', "\"", 399_999);
+        link_values(&open);
+        assert!(t.elapsed() < Duration::from_secs(5), "{:?}", t.elapsed());
+    }
+
+    #[test]
+    fn local_network() {
+        for u in ["http://localhost/", "http://127.0.0.1/", "http://192.168.1.1/x", "http://10.0.0.8/", "http://[::1]/", "http://[fe80::1]/", "http://[::ffff:192.168.1.1]/", "http://router/", "http://nas.local/", "http://169.254.169.254/"] {
+            assert!(in_local_network(&url::Url::parse(u).unwrap()), "{u}");
+        }
+        for u in ["https://example.com/", "http://8.8.8.8/", "http://[2606:4700::1111]/"] {
+            assert!(!in_local_network(&url::Url::parse(u).unwrap()), "{u}");
+        }
     }
 
     #[test]

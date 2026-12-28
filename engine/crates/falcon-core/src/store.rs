@@ -739,12 +739,27 @@ impl Store {
         let c = self.db();
         let json = serde_json::to_string(p).map_err(|e| crate::Error::Invalid(e.to_string()))?;
         if p.id > 0 {
-            c.execute("UPDATE grabber_projects SET json=?1 WHERE id=?2", params![json, p.id])?;
+            // (the time of the last run is the later one: it may have run while the user edited it)
+            c.execute("UPDATE grabber_projects SET json=json_set(?1, '$.last_run', MAX(?3, COALESCE(json_extract(json, '$.last_run'), 0))) WHERE id=?2", params![json, p.id, p.last_run])?;
             Ok(p.id)
         } else {
             c.execute("INSERT INTO grabber_projects (json) VALUES (?1)", params![json])?;
             Ok(c.last_insert_rowid())
         }
+    }
+
+    /// Notes when a project ran, leaving the rest as it is.
+    pub fn touch_grabber_project(&self, id: i64, at: i64) -> Result<()> {
+        self.db().execute("UPDATE grabber_projects SET json=json_set(json, '$.last_run', ?2) WHERE id=?1", params![id, at])?;
+        Ok(())
+    }
+
+    /// Every address in the list.
+    pub fn urls(&self) -> Result<std::collections::HashSet<String>> {
+        let c = self.db();
+        let mut st = c.prepare("SELECT url FROM downloads")?;
+        let rows = st.query_map([], |r| r.get(0))?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 
     pub fn delete_grabber_project(&self, id: i64) -> Result<()> {
