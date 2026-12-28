@@ -114,6 +114,10 @@ mod win {
             if IsIconic(h) != 0 {
                 ShowWindow(h, SW_RESTORE);
             }
+            // above the other windows once, without staying "always on top"
+            let same = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
+            SetWindowPos(h, HWND_TOPMOST, 0, 0, 0, 0, same);
+            SetWindowPos(h, HWND_NOTOPMOST, 0, 0, 0, 0, same);
             BringWindowToTop(h);
             SetForegroundWindow(h) != 0
         }

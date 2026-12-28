@@ -40,14 +40,11 @@ class FalconActions {
   Future<void> batch() => showBatchDialog(context, ref);
 
   Future<void> resume() => _guard(() async {
-    for (final d in selected.where((d) => d.canResume)) {
-      if (d.state == 'needs_new_address') continue;
-      await engine.resume(d.id);
-    }
+    await engine.resumeMany([for (final d in selected) if (d.canResume && d.state != 'needs_new_address') d.id]);
   });
 
   Future<void> pause() => _guard(() async {
-    await Future.wait([for (final d in selected.where((d) => d.isActive || d.state == 'queued')) engine.pause(d.id)]);
+    await engine.pauseMany([for (final d in selected) if (d.isActive || d.state == 'queued') d.id]);
   });
 
   Future<void> stopAll() => _guard(() async {
@@ -55,7 +52,7 @@ class FalconActions {
     for (final q in ref.read(queuesProvider).where((q) => q.running)) {
       await ref.read(queuesProvider.notifier).save(q.copyWith(running: false));
     }
-    await Future.wait([for (final d in all.values.where((d) => d.isActive)) engine.pause(d.id)]);
+    await engine.pauseMany([for (final d in all.values) if (d.isActive) d.id]);
   });
 
   Future<void> enqueue() => _guard(() async {
