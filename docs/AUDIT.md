@@ -1,0 +1,99 @@
+# Audit for 0.4.2
+
+Everything found while reading and testing all of Falcon after 0.4.1, and what was done about it.
+
+**Severity:** Critical = wrong files, lost files, stolen logins, or a PC that stops responding. High = likely to hurt in daily
+use, or usable by a hostile website or program. Medium = wrong or wasteful in some situations. Low = small.
+
+**Proof:**
+- **Test** = a test failed on the old code, and passes now.
+- **Read** = found by reading the code; a test covers the new behaviour where one is named, but nobody saw the old code fail.
+- **Unproven** = a suspicion that could not be reproduced. The code was made safe anyway.
+
+Tests without a path are in `engine/crates/*/tests` or next to the code they test.
+
+## Confirmed bugs from the request
+
+| # | Severity | Where | Cause | Fix | Test | Proof |
+|---|---|---|---|---|---|---|
+| 1 | Critical | `engine.rs` `start`, `resume`, `refresh_url` | Only the queue pump looked at the limits; every other path started at once (40 downloads, 640 connections with a limit of 3) | One place hands out slots (`engine/slots.rs`), checking and taking in one step; the rest waits. At most 32 downloads and a cap on all connections, also with every limit off | `limits.rs` (8 tests) | Test |
+| 2 | Critical | `falcon-host/src/main.rs`, `falcon-ipc` | A timeout counted as "not running": the helper started Falcon and sent the same request up to 60 times | Falcon is started only when the pipe doesn't exist, once for all helpers. A request that may have arrived is never sent again, has an id, and is done once. Short total time limit | `host.rs`, `falcon-ipc/tests/limits.rs` | Test |
+| 3 | Critical | `engine.rs` `worker` | After a stall the unwritten bytes stayed in the buffer and were then received again | The buffer belongs to one attempt; the position moves only with written bytes. Same for FTP; WinHTTP uses the same code | `stalled_connections_never_corrupt_the_file`, `ftp_stall_never_corrupts` | Test |
+| 4 | Critical | `source.rs`, `creds.rs` | The login for the site a redirect ended on was sent to the first site | Every login is bound to scheme, host and port of the site that asked, never sent from HTTPS to HTTP, and no longer covers subdomains unless saved as `*.example.com` | `origins.rs` | Test |
+| 5 | Critical | `engine/media_run.rs` | The page's cookies went to every playlist, segment and key host | Private headers go only to the site they came from (`web.rs`); also in `refresh_url`, ZIP preview and grabber | `video_cookies_stay_on_their_site`, `a_new_address_elsewhere_gets_no_old_cookie`, `zip_preview_keeps_cookies_home` | Test |
+
+## Wrong or lost files
+
+| # | Severity | Where | Cause | Fix | Test | Proof |
+|---|---|---|---|---|---|---|
+| 6 | Critical | `engine.rs` | A partial file that had become shorter was continued, leaving zeros in it | The length is checked; it starts over | `damaged_partial_file_is_downloaded_again` | Test |
+| 7 | Critical | `ftp.rs` | A cut transfer of unknown size was marked Completed | The server's final answer is required | `ftp_cut_transfer_of_unknown_size_is_not_complete` | Test |
+| 8 | Critical | `installer/falcon.iss` | The uninstaller deleted the whole chosen program folder with everything in it | It removes only what it installed | Install test in `windows.yml` (own file survives) | Read |
+| 9 | Critical | `store.rs`, `engine.rs` `remove` | Deleting an unfinished download also deleted a file of that name that Falcon hadn't written | Only Falcon's own file is deleted | `removing_an_unfinished_download_spares_other_files` | Test |
+| 10 | High | `browser_bridge.dart` | The browser was told "accepted" before Falcon had decided; a duplicate or one over the cap was then lost in both | The answer comes after the decision, and "stored" only once it is in the list. A late answer takes it out of the list again | `browser_test.dart` | Test |
+| 11 | High | `engine.rs` | Two downloads of the same name added at once used the same file | Names are reserved | `simultaneous_adds_never_share_a_file_name` | Test |
+| 12 | High | `engine/media_run.rs` | A damaged video track was filled up with zeros | It starts over | `a_damaged_track_starts_over` | Test |
+| 13 | High | `engine.rs` | After a crash a finished file was downloaded again as "name (1)" | Falcon notes that the file is in place | `a_finished_file_is_not_downloaded_again` | Test |
+| 14 | High | `store.rs` | A damaged list: an invisible process that never opened a window. A list from a newer Falcon was opened and changed | Daily copy, used when the list is damaged, with a message. A newer list is left alone | `a_damaged_list_comes_back_from_its_copy`, `a_newer_list_is_left_alone` | Read |
+| 15 | High | `media.rs` | Only the first part (Period) of a DASH video was saved, without a word | All parts, or a clear refusal | `dash_periods_are_all_there_or_refused` | Read |
+| 16 | Medium | `engine.rs` | A server without ranges that dropped once made the download fail for good | It starts over | `stall_or_drop_without_ranges_starts_over` | Test |
+| 17 | Medium | `zip_remote.rs` | A failed ZIP extraction left its temporary file; a ZIP that changed on the server gave a mixed file | Removed; the size and version must stay the same | `hostile_input.rs` `zip_files` | Test (temporary file), Read (rest) |
+| 18 | Medium | `actions.dart` | Deleting several files stopped at the first locked one | The others go on; the locked one is named | `one file that cannot be deleted…` | Read |
+| 19 | Medium | `grabber.rs` | The offline copy overwrote files with colliding names | A page that can't have its name isn't saved | none | Read |
+| 20 | Medium | `store.rs` | Deleting and reordering weren't one transaction; schedules of a deleted queue stayed | Transactions; they go with the queue | `queues.rs` | Read |
+
+## Freezes and wasted resources
+
+| # | Severity | Where | Cause | Fix | Test | Proof |
+|---|---|---|---|---|---|---|
+| 21 | Critical | `windows/runner/main.cpp` | A second start called `ShowWindow` on the running window and waited for it: with a hung Falcon every start stayed as a process | It leaves its request in the inbox and ends. No waiting, and `--minimized` is respected | `falcon-stress hung` on Windows | Test |
+| 22 | High | `desktop.dart`, `browser_bridge.dart` | Links, videos, clipboard, command line and "without asking" skipped the flood guard; the list of waiting windows had no limit | One queue for all of them, with one window at a time, a limit, and a message when it is reached | `browser_test.dart`, `desktop_test.dart` | Test |
+| 23 | High | `background.js` | No time limit for the helper; one helper process per message; the guards were forgotten whenever the browser restarted the extension's worker | `link.js`: one helper, 20 s limit, at most 32 waiting. The guards are kept until the browser closes | `background.test.mjs` | Test |
+| 24 | High | `falcon-host` | A Falcon started by the helper kept the browser's pipes open for as long as it ran | The helper keeps its pipes to itself | `falcon-stress hung` | Test |
+| 25 | High | `engine.rs` | Pausing or quitting waited for a silent server; quitting could start new downloads | Both stop at once | `pause_and_quit_dont_wait_for_a_silent_server`, `quitting_starts_nothing_new` | Test |
+| 26 | High | `engine.rs` | A server that sent one byte per attempt was retried without end | Retries are counted against real progress | `engine.rs` tests | Read |
+| 27 | High | `engine.rs`, `store.rs` | One flush to the disk per download each second, all segments rewritten each time, also when nothing had changed; on the threads that download | At most every 3 s, only what changed, a few at a time, on separate threads | `progress_is_saved_with_few_writes` | Test |
+| 28 | High | `platform.rs` | Without sparse files (USB sticks) Windows fills gaps with gigabytes of zeros | Parts stay close together there | `parts_stay_close_together_on_drives_without_sparse_files` | Read |
+| 29 | High | `engine/media_run.rs` | Whole video segments in memory, up to 512 MB each and several at once | At most 64 MB for all; bigger ones go to the disk | `large_segments_join_correctly` | Read |
+| 30 | High | `engine/media_run.rs`, `scan.rs` | FFmpeg and the virus scanner could run for ever, also after a cancel | Time limits; they end with the download | `media.rs`, `scan.rs` | Read |
+| 31 | Medium | `engine.rs`, `slots.rs`, bridge | Work that grows with the square of the list: all records read per start or stop, one query per changed row, list reloaded per added download | Kept in memory, read together, and once per burst | `limits.rs`, `perf_test.dart` | Read |
+| 32 | Medium | `engine.rs` | After a panic a download counted as running for ever | The slot is always given back | none | Read |
+| 33 | Medium | `popup.dart` | The small window was always on top, also when it hung | It isn't any more | none | Read |
+| 34 | Medium | `desktop.dart` | Loops for tray and taskbar kept running; one notification per finished download, never released | They end; notifications are grouped and released | none | Read |
+| 35 | Medium | `grabber.rs` | All pages kept in memory; no limit on links, files or sites; a page of open quotes took minutes | Pages go to the disk; limits; read once | `a_page_of_open_quotes_is_read_quickly` | Read |
+| 36 | Medium | `engine/grabber_run.rs` | Stop then start ran a project twice at once, and a run undid edits made meanwhile | One run at a time; only the time is written | `one_run_at_a_time_and_edits_stay` | Test |
+| 37 | Medium | `net.rs` | Looking up a proxy script blocked a download thread; the cache had no limit | Separate thread, limit | `net.rs` | Read |
+| 38 | Unproven | `engine.rs` | A pause could get lost in the moment a download starts | One lock per download for starting and stopping | `a_pause_is_never_lost` (also passed before) | Unproven |
+
+## Starting and closing
+
+| # | Severity | Where | Cause | Fix | Test | Proof |
+|---|---|---|---|---|---|---|
+| 39 | High | `startup.rs`, `main.dart` | No way out when something in the list crashes Falcon at each start | After two failed starts: everything paused, browser takeover off, and a message | `two_failed_starts_make_a_safe_one`, `a_safe_start_starts_nothing`, `start_test.dart` | Read |
+| 40 | High | `engine.rs`, `main.dart` | Waiting downloads started before the speed limit, the number at once and **the proxy** were set | Nothing runs until the settings are in place; if they can't be set, nothing starts and Falcon says why | `a_new_start_waits_for_the_settings` | Test |
+| 41 | High | `main.dart` | An engine that couldn't open left a process without a window that kept the next one from starting | A window says what is wrong | `start_test.dart` | Read |
+| 42 | High | `installer/falcon.iss` | `taskkill /F` of every `falcon.exe`, in the middle of writing | Asks Falcon to quit, waits, then ends only the processes from its own folder | Install test in `windows.yml` | Read |
+| 43 | Medium | `scheduler_dialog.dart` | The countdown before a shutdown closed whichever window was on top | It closes itself | `the countdown closes itself…` | Read |
+| 44 | Medium | `desktop.dart` | The start-with-Windows entry had no quotes, and overrode "disabled" in Task Manager | Quoted; the user's choice stays | none | Read |
+
+## Security
+
+| # | Severity | Where | Cause | Fix | Test | Proof |
+|---|---|---|---|---|---|---|
+| 45 | Critical | `update.rs` | The checksum came from the same place as the installer; an older version could be offered; the file could be swapped between check and start; the token went to other hosts | A signature by a key that is built into Falcon (`release/update-key.pub`), newer versions only, checked and started from a locked file with a random name, the token only for GitHub's API | `only_what_the_key_signed_is_installed`, `private_repo_needs_the_token_and_it_stays_there` | Read |
+| 46 | High | `store.rs` | Cookies and logins were readable in the list and never deleted | Encrypted with Windows' DPAPI (`vault.rs`), deleted when a download is done, old ones converted and wiped | `cookies_and_logins_are_not_readable_and_go_when_done`, `an_old_list_is_kept_and_its_secrets_wiped` | Test |
+| 47 | High | `falcon-ipc` | Any program could take the pipe's name first and receive the browser's cookies; no explicit access list | Random name, only for this user, and the helper checks which program answers | `only_this_user_can_open_the_pipe`, `a_taken_name_is_an_error` | Read |
+| 48 | High | `falcon-ipc`, `browser_bridge.dart` | `silent` in a request skipped the question | It is ignored: asking is only the user's setting | `a sender cannot skip the question` | Test |
+| 49 | High | `falcon-host`, `update.rs`, `main.dart` | Environment variables could make release builds start another program or send cookies elsewhere | Only test builds read them | Install test in `windows.yml` | Read |
+| 50 | High | `winhttp.rs`, `net.rs` | The Windows account was offered to any server that asked; a saved login went to the proxy; a proxy script found on the network got it too | Only for this network or domain; logins stay with their site; never automatic for a found script | `the_windows_account_stays_in_the_neighbourhood`, `windows_sign_in_only_where_it_is_asked` | Read |
+| 51 | High | `ftp.rs` | A line break in an address became an FTP command; the server could send Falcon to another computer | Refused | `no_commands_in_addresses` | Read |
+| 52 | High | `engine/media_run.rs` | A playlist could make FFmpeg open other files and addresses | Only the files Falcon gives it | `media.rs` | Read |
+| 53 | High | `app/rust/Cargo.lock` | The app was built with much older libraries than the tests: 7 known holes in `rustls`/`rustls-webpki`, one in SQLite | Updated; both lock files have the same versions; `cargo deny` runs in CI | `cargo audit`: none left | Test |
+| 54 | Medium | `web.rs` | The page's full address went to other sites as `Referer` | Only to its own site, otherwise the origin | `origins.rs` | Test |
+| 55 | Medium | `filename.rs`, `batch.rs`, `import_export.rs`, `media.rs`, `zip_remote.rs` | `CON .txt`, overflowing batch ranges and byte ranges, line breaks and passwords in exported lists, ZIP bombs, panics on odd playlists | Each handled or refused | `hostile_input.rs` (random input for every parser) | Test (first three), Read (rest) |
+| 56 | Medium | `error.rs`, `platform.rs` | Addresses with keys in error messages and in the file's "from the internet" mark | Left out | `no_address_in_messages`, `the_mark_holds_no_secrets_and_no_extra_lines` | Read |
+| 57 | Medium | `background.js` | Links of other sites got the page's cookies; pages could send commands meant for the popup; `tabs` permission | Cookies per address; refused; removed | `background.test.mjs` | Test |
+| 58 | Medium | `grabber.rs` | A website could lead the grabber to addresses in the user's own network, and off the chosen site by redirects | Refused, unless the project starts there | `local_network` | Read |
+| 59 | Medium | `.github/workflows` | Actions by tag, write tokens for jobs that run tests, event text inside scripts | Pinned to commits, read-only, one small job that writes, no event text | none | Read |
+| 60 | Low | `shell.rs`, `power.rs`, `winutil.rs` | `explorer.exe`, `shutdown.exe` and `uxtheme.dll` by name only | Windows functions, or Windows' own folder | none | Read |
+

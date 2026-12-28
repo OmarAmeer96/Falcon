@@ -1,6 +1,6 @@
 # Progress
 
-Last updated: 2026-12-26
+Last updated: 2026-12-28
 
 ## Done
 - Repo access proven from the cloud session: cloned, pushed branch `test/push-check`, and a tiny Actions run passed (ubuntu, run 51852508884).
@@ -29,6 +29,18 @@ Last updated: 2026-12-26
   download): extension isFreshDownload/makeGate, no removeFile, host start lock, Falcon one window at a
   time with a capped waiting list. Extension 0.4.1 must be reloaded on the extensions page.
 - Published: GitHub pre-release v0.4.1 from Windows run 51949195931 (all tests passed).
+
+## 0.4.2 (2026-12-28, branch `hardening/0.4.2` into `m4-advanced`)
+- Full audit after the freeze on a real PC. All findings with cause, fix, test and proof: `docs/AUDIT.md`.
+- New parts: `engine/slots.rs` (the only place that starts downloads), `web.rs` (which header may go to which
+  site), `vault.rs` (DPAPI), `startup.rs` (safe start), `falcon-ipc` split into transport / pending / win,
+  `extension/src/link.js` (one helper with a time limit), `app/rust/src/shell.rs` (no `explorer.exe`).
+- Saved list: schema 5 (column `secret`, encrypted). `EngineConfig::hold` keeps downloads waiting until the app
+  has set the limits and the proxy (`settings_applied`).
+- Environment overrides work only in test builds: Rust feature `test-overrides`, Dart `FALCON_TEST_BUILD`.
+- CI: `[win-ci]`, `[ext-ci]`, `[win-ci stress]` (floods, hung Falcon, idle, speed; old versions and this one),
+  `[ext-ci history]`, `[win-ci soak]` (1 hour). `cargo deny` runs with `[ext-ci]`.
+- Not released. Before the first signed update Omar has to make the key: `docs/RELEASING.md`.
 
 ## Waiting on
 - Omar: merging PRs #1 to #4 in order, and the hand tests. Omar asked on 2026-12-26 to run M2 → M3 → M4 without pausing and to leave merging the PRs to him.
