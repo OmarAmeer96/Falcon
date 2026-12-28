@@ -1,7 +1,7 @@
 import 'dart:io';
 
 import 'package:file_selector/file_selector.dart' as fs;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -103,11 +103,21 @@ class FalconActions {
     if (ok != true) return;
     await _guard(() async {
       final ids = [for (final d in items) d.id];
+      Object? failed;
       for (final id in ids) {
-        await engine.remove(id, deleteFile: withFiles);
+        try {
+          await engine.remove(id, deleteFile: withFiles);
+        } catch (e) {
+          failed ??= e; // one file that is open somewhere doesn't keep the others
+        }
       }
-      ref.read(downloadsProvider.notifier).removeLocal(ids);
       ref.read(selectionProvider.notifier).drop(ids);
+      if (failed == null) {
+        ref.read(downloadsProvider.notifier).removeLocal(ids);
+      } else {
+        await ref.read(downloadsProvider.notifier).reload();
+        throw failed;
+      }
     });
   }
 
@@ -134,19 +144,11 @@ class FalconActions {
     await ref.read(downloadsProvider.notifier).reload();
   });
 
-  void openFile(DownloadItem d) {
-    if (!Platform.isWindows) return;
-    Process.run('explorer.exe', [d.filePath]);
-  }
+  void openInShell(String path) => _guard(() => engine.openPath(path));
 
-  void openFolder(DownloadItem d) {
-    if (!Platform.isWindows) return;
-    if (d.isFinished && File(d.filePath).existsSync()) {
-      Process.run('explorer.exe', ['/select,', d.filePath]);
-    } else {
-      Process.run('explorer.exe', [d.folder]);
-    }
-  }
+  void openFile(DownloadItem d) => _guard(() => engine.openPath(d.filePath));
+
+  void openFolder(DownloadItem d) => _guard(() => d.isFinished ? engine.showInFolder(d.filePath) : engine.openPath(d.folder));
 
   Future<void> refreshLink(DownloadItem d) async {
     final l = context.l;

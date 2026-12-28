@@ -14,7 +14,7 @@ import 'package:falcon/src/engine/providers.dart';
 import 'package:falcon/src/engine/rust_advanced.dart';
 import 'package:falcon/src/rust/api/window.dart' as win;
 import 'package:falcon/src/settings/app_settings.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -371,7 +371,7 @@ for (\$i = 0; \$i -lt 520; \$i += 4) { for (\$j = 0; \$j -lt 360; \$j += 4) { \$
         await trayManager.popUpContextMenu();
         return shooter;
       });
-      final res = await r!;
+      final res = r!;
       final m = RegExp(r'white=(\d+)').firstMatch('${res.stdout}');
       expect(m, isNotNull, reason: 'capture script: ${res.stdout} ${res.stderr}');
       return int.parse(m!.group(1)!);

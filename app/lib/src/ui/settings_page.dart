@@ -1,7 +1,7 @@
 import 'dart:io';
 
 import 'package:file_selector/file_selector.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../engine/advanced_api.dart';
@@ -10,6 +10,7 @@ import '../settings/app_settings.dart';
 import 'download_table.dart' show columnTitle;
 import 'theme.dart';
 import 'widgets.dart';
+import 'actions.dart';
 
 part 'settings_advanced.dart';
 
@@ -491,12 +492,6 @@ String extensionFolder(String browser) {
   return '$exe${Platform.pathSeparator}extension${Platform.pathSeparator}$browser';
 }
 
-void openInShell(String target) {
-  if (Platform.isWindows) {
-    Process.start('explorer.exe', [target]);
-  }
-}
-
 class _Browser extends ConsumerStatefulWidget {
   const _Browser();
   @override
@@ -599,8 +594,8 @@ class _BrowserState extends ConsumerState<_Browser> {
               Wrap(
                 spacing: 8,
                 children: [
-                  FButton(compact: true, icon: Icons.folder_open_rounded, label: l.chromeEdgeFolder, onPressed: () => openInShell(extensionFolder('chromium'))),
-                  FButton(compact: true, icon: Icons.folder_open_rounded, label: l.firefoxFolder, onPressed: () => openInShell(extensionFolder('firefox'))),
+                  FButton(compact: true, icon: Icons.folder_open_rounded, label: l.chromeEdgeFolder, onPressed: () => FalconActions(ref, context).openInShell(extensionFolder('chromium'))),
+                  FButton(compact: true, icon: Icons.folder_open_rounded, label: l.firefoxFolder, onPressed: () => FalconActions(ref, context).openInShell(extensionFolder('firefox'))),
                 ],
               ),
             ],

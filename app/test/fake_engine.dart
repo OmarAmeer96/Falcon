@@ -9,6 +9,9 @@ class FakeEngine implements EngineApi {
   final calls = <String>[];
   final added = <AddArgs>[];
   Object? addError;
+
+  /// Downloads whose file is open in another program.
+  final locked = <int>{};
   final settings = <String, String>{};
   var queuesList = <QueueInfo>[const QueueInfo(id: 1, name: 'Main queue', maxActive: 3, running: true)];
   int _next = 1;
@@ -56,7 +59,19 @@ class FakeEngine implements EngineApi {
       put(make(id, state: state, done: done, name: items[id]?.fileName ?? '', category: items[id]?.category ?? 'compressed'));
 
   @override
-  Future<void> start({required String dbPath, required int connections}) async {}
+  Future<StartInfo> start({required String dbPath, required int connections}) async => const StartInfo();
+
+  @override
+  Future<void> startWentWell() async => calls.add('startWentWell');
+
+  @override
+  Future<void> openPath(String path) async => calls.add('openPath $path');
+
+  @override
+  Future<void> showInFolder(String path) async => calls.add('showInFolder $path');
+
+  @override
+  Future<void> openPage(String url) async => calls.add('openPage $url');
 
   @override
   Future<ProbeInfo> probe(String url, {String? referer, String? cookie, String? userAgent}) async {
@@ -123,6 +138,7 @@ class FakeEngine implements EngineApi {
   Future<void> remove(int id, {bool deleteFile = false}) async {
     calls.add('remove $id $deleteFile');
     items.remove(id);
+    if (deleteFile && locked.contains(id)) throw Exception('the file could not be deleted');
   }
 
   @override

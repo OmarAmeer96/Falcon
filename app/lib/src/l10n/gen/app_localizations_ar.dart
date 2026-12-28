@@ -1301,4 +1301,29 @@ class SAr extends S {
     );
     return '$_temp0';
   }
+
+  @override
+  String get updPage => 'فتح صفحة التنزيل';
+
+  @override
+  String get updByHand => 'لا يستطيع Falcon التحقق من مصدره، لذا ثبّته بنفسك.';
+
+  @override
+  String get startSafe =>
+      'توقف Falcon فجأة في آخر مرتين بدأ فيهما. كل شيء متوقف مؤقتًا الآن، والمتصفح يحتفظ بتنزيلاته. استأنف تنزيلاتك من هنا، وأعد تفعيل المتصفح من الإعدادات > المتصفح.';
+
+  @override
+  String get startRestored =>
+      'كانت قائمة التنزيلات تالفة، ففتح Falcon أحدث نسخة منها (عمرها بضعة أيام على الأكثر).';
+
+  @override
+  String get startEmpty =>
+      'كانت قائمة التنزيلات تالفة ولا توجد نسخة منها، لذا تبدأ فارغة. ملفاتك التي نزّلتها ما زالت موجودة.';
+
+  @override
+  String get startFailed => 'تعذّر بدء Falcon';
+
+  @override
+  String get startFailedSub =>
+      'أغلق هذه النافذة ثم أعد تشغيل الجهاز وحاول مرة أخرى. ملفاتك التي نزّلتها لم تتأثر.';
 }

@@ -195,7 +195,7 @@ class StatusView extends SideView {
   /// all, downloading, unfinished, completed, failed
   final String kind;
   @override
-  bool operator ==(Object o) => o is StatusView && o.kind == kind;
+  bool operator ==(Object other) => other is StatusView && other.kind == kind;
   @override
   int get hashCode => kind.hashCode;
 }
@@ -204,7 +204,7 @@ class CategoryView extends SideView {
   const CategoryView(this.key);
   final String key;
   @override
-  bool operator ==(Object o) => o is CategoryView && o.key == key;
+  bool operator ==(Object other) => other is CategoryView && other.key == key;
   @override
   int get hashCode => key.hashCode ^ 7;
 }
@@ -213,7 +213,7 @@ class QueueView extends SideView {
   const QueueView(this.id);
   final int id;
   @override
-  bool operator ==(Object o) => o is QueueView && o.id == id;
+  bool operator ==(Object other) => other is QueueView && other.id == id;
   @override
   int get hashCode => id.hashCode ^ 13;
 }

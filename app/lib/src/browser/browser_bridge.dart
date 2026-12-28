@@ -96,7 +96,7 @@ class BrowserBridge {
     if (p != null) return p(open);
     await show();
     final ctx = context();
-    if (ctx == null || !ctx.mounted) return;
+    if (ctx == null || !ctx.mounted) throw StateError('Falcon has no window yet');
     await open(ctx);
   }
 

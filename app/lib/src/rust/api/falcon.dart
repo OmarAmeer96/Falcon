@@ -10,11 +10,29 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 // These functions are ignored because they are not marked as `pub`: `add_request`, `engine_ref`, `engine`, `file_name_of`, `headers_for`, `headers`, `item_view`, `queue_view`, `rt`, `runtime`, `view`
 
 /// Opens the engine with its SQLite file. Safe to call more than once.
-Future<void> startEngine({required String dbPath, required int connections}) =>
-    RustLib.instance.api.crateApiFalconStartEngine(
-      dbPath: dbPath,
-      connections: connections,
-    );
+Future<StartView> startEngine({
+  required String dbPath,
+  required int connections,
+}) => RustLib.instance.api.crateApiFalconStartEngine(
+  dbPath: dbPath,
+  connections: connections,
+);
+
+/// Falcon has run well for a while: the next start is an ordinary one.
+Future<void> startWentWell() =>
+    RustLib.instance.api.crateApiFalconStartWentWell();
+
+/// Opens a file with its program, or a folder.
+Future<void> openPath({required String path}) =>
+    RustLib.instance.api.crateApiFalconOpenPath(path: path);
+
+/// Shows a file in its folder.
+Future<void> showInFolder({required String path}) =>
+    RustLib.instance.api.crateApiFalconShowInFolder(path: path);
+
+/// Opens an https page in the browser.
+Future<void> openPage({required String url}) =>
+    RustLib.instance.api.crateApiFalconOpenPage(url: url);
 
 Future<String> engineVersion() =>
     RustLib.instance.api.crateApiFalconEngineVersion();
@@ -765,6 +783,28 @@ class SegmentView {
           end == other.end &&
           pos == other.pos &&
           speed == other.speed;
+}
+
+/// What was unusual about this start.
+class StartView {
+  /// The last starts crashed or hung, so nothing starts by itself this time.
+  final bool safe;
+
+  /// The saved list was damaged: "backup" (yesterday's copy is used) or "empty" (there was none).
+  final String? repaired;
+
+  const StartView({required this.safe, this.repaired});
+
+  @override
+  int get hashCode => safe.hashCode ^ repaired.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is StartView &&
+          runtimeType == other.runtimeType &&
+          safe == other.safe &&
+          repaired == other.repaired;
 }
 
 class StopEvent {

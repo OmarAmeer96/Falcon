@@ -61,6 +61,8 @@ pub struct EngineConfig {
     pub max_connections_total: u32,
     /// Run the scheduler clock (tests drive it by hand with `scheduler_tick`).
     pub scheduler: bool,
+    /// After repeated crashes: nothing starts by itself, not even what was waiting.
+    pub start_paused: bool,
     /// Proxies (default: Windows' settings).
     pub proxy: crate::net::ProxyMode,
 }
@@ -86,6 +88,7 @@ impl Default for EngineConfig {
             max_active_total: 0,
             max_connections_total: 96,
             scheduler: true,
+            start_paused: false,
             proxy: crate::net::ProxyMode::System,
         }
     }
@@ -358,7 +361,7 @@ impl Engine {
             shutdown: CancellationToken::new(),
         });
         for mut rec in inner.store.all()? {
-            if matches!(rec.state, State::Downloading | State::Verifying) {
+            if matches!(rec.state, State::Downloading | State::Verifying) || (rec.state == State::Queued && inner.cfg.start_paused) {
                 rec.state = State::Paused;
                 inner.store.set_state(rec.id, State::Paused, None)?;
             }
@@ -378,7 +381,7 @@ impl Engine {
         e.spawn_pump();
         e.spawn_reporter();
         e.spawn_backup();
-        if e.inner.cfg.scheduler {
+        if e.inner.cfg.scheduler && !e.inner.cfg.start_paused {
             e.spawn_scheduler();
         }
         e.pump();
@@ -581,6 +584,11 @@ impl Engine {
     /// Virus scan when a download finishes.
     pub fn set_scan(&self, cfg: crate::scan::ScanConfig) {
         *self.inner.scan.lock().unwrap() = cfg;
+    }
+
+    /// The HTTP client, with the proxy settings, for things that aren't downloads (updates).
+    pub fn web(&self) -> crate::web::Web {
+        self.inner.web.clone()
     }
 
     /// Changes how Falcon connects (no proxy, Windows' settings, or your own proxies).

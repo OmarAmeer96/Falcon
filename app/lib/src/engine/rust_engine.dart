@@ -53,7 +53,22 @@ class RustEngine implements EngineApi {
   );
 
   @override
-  Future<void> start({required String dbPath, required int connections}) => rust.startEngine(dbPath: dbPath, connections: connections);
+  Future<StartInfo> start({required String dbPath, required int connections}) async {
+    final r = await rust.startEngine(dbPath: dbPath, connections: connections);
+    return StartInfo(safe: r.safe, repaired: r.repaired);
+  }
+
+  @override
+  Future<void> startWentWell() => rust.startWentWell();
+
+  @override
+  Future<void> openPath(String path) => rust.openPath(path: path);
+
+  @override
+  Future<void> showInFolder(String path) => rust.showInFolder(path: path);
+
+  @override
+  Future<void> openPage(String url) => rust.openPage(url: url);
 
   @override
   Future<ProbeInfo> probe(String url, {String? referer, String? cookie, String? userAgent}) async {

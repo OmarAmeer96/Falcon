@@ -352,7 +352,7 @@ dependencies = [
 
 [[package]]
 name = "falcon-core"
-version = "0.1.0"
+version = "0.4.2"
 dependencies = [
  "base64",
  "bytes",
@@ -366,6 +366,7 @@ dependencies = [
  "md-5",
  "percent-encoding",
  "reqwest",
+ "ring",
  "roxmltree",
  "rusqlite",
  "serde",
@@ -383,7 +384,7 @@ dependencies = [
 
 [[package]]
 name = "falcon-ipc"
-version = "0.1.0"
+version = "0.4.2"
 dependencies = [
  "serde",
  "serde_json",
@@ -393,13 +394,12 @@ dependencies = [
 
 [[package]]
 name = "falcon_bridge"
-version = "0.1.0"
+version = "0.4.2"
 dependencies = [
  "anyhow",
  "falcon-core",
  "falcon-ipc",
  "flutter_rust_bridge",
- "reqwest",
  "serde",
  "serde_json",
  "tokio",

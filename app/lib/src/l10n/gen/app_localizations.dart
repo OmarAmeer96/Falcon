@@ -2307,6 +2307,48 @@ abstract class S {
   /// In en, this message translates to:
   /// **'{n, plural, =1{1 more download finished or stopped} other{{n} more downloads finished or stopped}}'**
   String notifyMore(int n);
+
+  /// No description provided for @updPage.
+  ///
+  /// In en, this message translates to:
+  /// **'Open the download page'**
+  String get updPage;
+
+  /// No description provided for @updByHand.
+  ///
+  /// In en, this message translates to:
+  /// **'Falcon can\'t check who made it, so install it by hand.'**
+  String get updByHand;
+
+  /// No description provided for @startSafe.
+  ///
+  /// In en, this message translates to:
+  /// **'Falcon stopped unexpectedly the last two times it started. Everything is paused, and your browser keeps its downloads. Resume your downloads here, and turn the browser on again in Settings > Browser.'**
+  String get startSafe;
+
+  /// No description provided for @startRestored.
+  ///
+  /// In en, this message translates to:
+  /// **'The list of downloads was damaged, so Falcon opened its latest copy (at most a few days old).'**
+  String get startRestored;
+
+  /// No description provided for @startEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'The list of downloads was damaged and there was no copy of it, so it starts empty. Your downloaded files are still there.'**
+  String get startEmpty;
+
+  /// No description provided for @startFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Falcon can\'t start'**
+  String get startFailed;
+
+  /// No description provided for @startFailedSub.
+  ///
+  /// In en, this message translates to:
+  /// **'Close this window, restart the computer and try again. Your downloaded files aren\'t affected.'**
+  String get startFailedSub;
 }
 
 class _SDelegate extends LocalizationsDelegate<S> {

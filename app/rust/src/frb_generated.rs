@@ -39,7 +39,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -1608933764;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -1125712049;
 
 // Section: executor
 
@@ -1187,6 +1187,76 @@ fn wire__crate__api__falcon__move_to_queue_impl(
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || {
                         let output_ok = crate::api::falcon::move_to_queue(api_id, api_queue_id)?;
+                        std::result::Result::Ok(output_ok)
+                    })(),
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__falcon__open_page_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "open_page",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_url = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
+                    (move || {
+                        let output_ok = crate::api::falcon::open_page(api_url)?;
+                        std::result::Result::Ok(output_ok)
+                    })(),
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__falcon__open_path_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "open_path",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_path = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
+                    (move || {
+                        let output_ok = crate::api::falcon::open_path(api_path)?;
                         std::result::Result::Ok(output_ok)
                     })(),
                 )
@@ -2345,6 +2415,41 @@ fn wire__crate__api__advanced__set_update_token_impl(
         },
     )
 }
+fn wire__crate__api__falcon__show_in_folder_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "show_in_folder",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_path = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
+                    (move || {
+                        let output_ok = crate::api::falcon::show_in_folder(api_path)?;
+                        std::result::Result::Ok(output_ok)
+                    })(),
+                )
+            }
+        },
+    )
+}
 fn wire__crate__api__falcon__shutdown_engine_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -2520,6 +2625,40 @@ fn wire__crate__api__advanced__start_queue_now_impl(
                         std::result::Result::Ok(output_ok)
                     })(),
                 )
+            }
+        },
+    )
+}
+fn wire__crate__api__falcon__start_went_well_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "start_went_well",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, ()>((move || {
+                    let output_ok = Ok::<_, ()>({
+                        crate::api::falcon::start_went_well();
+                    })?;
+                    std::result::Result::Ok(output_ok)
+                })())
             }
         },
     )
@@ -3598,6 +3737,18 @@ impl SseDecode for crate::api::falcon::SegmentView {
     }
 }
 
+impl SseDecode for crate::api::falcon::StartView {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_safe = <bool>::sse_decode(deserializer);
+        let mut var_repaired = <Option<String>>::sse_decode(deserializer);
+        return crate::api::falcon::StartView {
+            safe: var_safe,
+            repaired: var_repaired,
+        };
+    }
+}
+
 impl SseDecode for crate::api::falcon::StopEvent {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -3715,74 +3866,78 @@ fn pde_ffi_dispatcher_primary_impl(
         31 => wire__crate__api__falcon__list_queues_impl(port, ptr, rust_vec_len, data_len),
         32 => wire__crate__api__advanced__list_schedules_impl(port, ptr, rust_vec_len, data_len),
         33 => wire__crate__api__falcon__move_to_queue_impl(port, ptr, rust_vec_len, data_len),
-        34 => wire__crate__api__falcon__parse_list_impl(port, ptr, rust_vec_len, data_len),
-        35 => wire__crate__api__falcon__pause_all_impl(port, ptr, rust_vec_len, data_len),
-        36 => wire__crate__api__falcon__pause_download_impl(port, ptr, rust_vec_len, data_len),
-        37 => wire__crate__api__falcon__pause_downloads_impl(port, ptr, rust_vec_len, data_len),
-        40 => wire__crate__api__falcon__probe_media_impl(port, ptr, rust_vec_len, data_len),
-        41 => wire__crate__api__falcon__probe_url_impl(port, ptr, rust_vec_len, data_len),
-        42 => wire__crate__api__advanced__proxy_for_impl(port, ptr, rust_vec_len, data_len),
-        43 => wire__crate__api__falcon__quota_status_impl(port, ptr, rust_vec_len, data_len),
-        44 => {
+        34 => wire__crate__api__falcon__open_page_impl(port, ptr, rust_vec_len, data_len),
+        35 => wire__crate__api__falcon__open_path_impl(port, ptr, rust_vec_len, data_len),
+        36 => wire__crate__api__falcon__parse_list_impl(port, ptr, rust_vec_len, data_len),
+        37 => wire__crate__api__falcon__pause_all_impl(port, ptr, rust_vec_len, data_len),
+        38 => wire__crate__api__falcon__pause_download_impl(port, ptr, rust_vec_len, data_len),
+        39 => wire__crate__api__falcon__pause_downloads_impl(port, ptr, rust_vec_len, data_len),
+        42 => wire__crate__api__falcon__probe_media_impl(port, ptr, rust_vec_len, data_len),
+        43 => wire__crate__api__falcon__probe_url_impl(port, ptr, rust_vec_len, data_len),
+        44 => wire__crate__api__advanced__proxy_for_impl(port, ptr, rust_vec_len, data_len),
+        45 => wire__crate__api__falcon__quota_status_impl(port, ptr, rust_vec_len, data_len),
+        46 => {
             wire__crate__api__falcon__refresh_download_url_impl(port, ptr, rust_vec_len, data_len)
         }
-        45 => wire__crate__api__falcon__remove_download_impl(port, ptr, rust_vec_len, data_len),
-        46 => wire__crate__api__advanced__remove_login_impl(port, ptr, rust_vec_len, data_len),
-        47 => wire__crate__api__falcon__reorder_queue_impl(port, ptr, rust_vec_len, data_len),
-        48 => wire__crate__api__falcon__resume_download_impl(port, ptr, rust_vec_len, data_len),
-        49 => wire__crate__api__falcon__resume_downloads_impl(port, ptr, rust_vec_len, data_len),
-        50 => {
+        47 => wire__crate__api__falcon__remove_download_impl(port, ptr, rust_vec_len, data_len),
+        48 => wire__crate__api__advanced__remove_login_impl(port, ptr, rust_vec_len, data_len),
+        49 => wire__crate__api__falcon__reorder_queue_impl(port, ptr, rust_vec_len, data_len),
+        50 => wire__crate__api__falcon__resume_download_impl(port, ptr, rust_vec_len, data_len),
+        51 => wire__crate__api__falcon__resume_downloads_impl(port, ptr, rust_vec_len, data_len),
+        52 => {
             wire__crate__api__advanced__save_grabber_project_impl(port, ptr, rust_vec_len, data_len)
         }
-        51 => wire__crate__api__advanced__save_login_impl(port, ptr, rust_vec_len, data_len),
-        52 => wire__crate__api__advanced__save_schedule_impl(port, ptr, rust_vec_len, data_len),
-        53 => wire__crate__api__falcon__set_adaptive_impl(port, ptr, rust_vec_len, data_len),
-        54 => wire__crate__api__falcon__set_browser_config_impl(port, ptr, rust_vec_len, data_len),
-        55 => wire__crate__api__falcon__set_category_impl(port, ptr, rust_vec_len, data_len),
-        56 => wire__crate__api__falcon__set_download_speed_limit_impl(
+        53 => wire__crate__api__advanced__save_login_impl(port, ptr, rust_vec_len, data_len),
+        54 => wire__crate__api__advanced__save_schedule_impl(port, ptr, rust_vec_len, data_len),
+        55 => wire__crate__api__falcon__set_adaptive_impl(port, ptr, rust_vec_len, data_len),
+        56 => wire__crate__api__falcon__set_browser_config_impl(port, ptr, rust_vec_len, data_len),
+        57 => wire__crate__api__falcon__set_category_impl(port, ptr, rust_vec_len, data_len),
+        58 => wire__crate__api__falcon__set_download_speed_limit_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        57 => wire__crate__api__falcon__set_ffmpeg_path_impl(port, ptr, rust_vec_len, data_len),
-        58 => wire__crate__api__falcon__set_hourly_quota_impl(port, ptr, rust_vec_len, data_len),
-        59 => {
+        59 => wire__crate__api__falcon__set_ffmpeg_path_impl(port, ptr, rust_vec_len, data_len),
+        60 => wire__crate__api__falcon__set_hourly_quota_impl(port, ptr, rust_vec_len, data_len),
+        61 => {
             wire__crate__api__falcon__set_max_active_total_impl(port, ptr, rust_vec_len, data_len)
         }
-        61 => wire__crate__api__advanced__set_proxy_impl(port, ptr, rust_vec_len, data_len),
-        62 => wire__crate__api__advanced__set_scan_impl(port, ptr, rust_vec_len, data_len),
-        63 => wire__crate__api__falcon__set_setting_impl(port, ptr, rust_vec_len, data_len),
-        64 => wire__crate__api__falcon__set_speed_limit_impl(port, ptr, rust_vec_len, data_len),
-        65 => wire__crate__api__advanced__set_update_token_impl(port, ptr, rust_vec_len, data_len),
-        66 => wire__crate__api__falcon__shutdown_engine_impl(port, ptr, rust_vec_len, data_len),
-        67 => {
+        63 => wire__crate__api__advanced__set_proxy_impl(port, ptr, rust_vec_len, data_len),
+        64 => wire__crate__api__advanced__set_scan_impl(port, ptr, rust_vec_len, data_len),
+        65 => wire__crate__api__falcon__set_setting_impl(port, ptr, rust_vec_len, data_len),
+        66 => wire__crate__api__falcon__set_speed_limit_impl(port, ptr, rust_vec_len, data_len),
+        67 => wire__crate__api__advanced__set_update_token_impl(port, ptr, rust_vec_len, data_len),
+        68 => wire__crate__api__falcon__show_in_folder_impl(port, ptr, rust_vec_len, data_len),
+        69 => wire__crate__api__falcon__shutdown_engine_impl(port, ptr, rust_vec_len, data_len),
+        70 => {
             wire__crate__api__falcon__start_browser_bridge_impl(port, ptr, rust_vec_len, data_len)
         }
-        68 => wire__crate__api__falcon__start_engine_impl(port, ptr, rust_vec_len, data_len),
-        69 => wire__crate__api__advanced__start_grabber_impl(port, ptr, rust_vec_len, data_len),
-        70 => wire__crate__api__advanced__start_queue_now_impl(port, ptr, rust_vec_len, data_len),
-        71 => {
+        71 => wire__crate__api__falcon__start_engine_impl(port, ptr, rust_vec_len, data_len),
+        72 => wire__crate__api__advanced__start_grabber_impl(port, ptr, rust_vec_len, data_len),
+        73 => wire__crate__api__advanced__start_queue_now_impl(port, ptr, rust_vec_len, data_len),
+        74 => wire__crate__api__falcon__start_went_well_impl(port, ptr, rust_vec_len, data_len),
+        75 => {
             wire__crate__api__falcon__stop_clipboard_watch_impl(port, ptr, rust_vec_len, data_len)
         }
-        72 => wire__crate__api__advanced__stop_grabber_impl(port, ptr, rust_vec_len, data_len),
-        73 => wire__crate__api__advanced__stop_queue_now_impl(port, ptr, rust_vec_len, data_len),
-        74 => wire__crate__api__advanced__system_action_impl(port, ptr, rust_vec_len, data_len),
-        75 => wire__crate__api__falcon__update_queue_impl(port, ptr, rust_vec_len, data_len),
-        76 => wire__crate__api__falcon__watch_clipboard_impl(port, ptr, rust_vec_len, data_len),
-        77 => wire__crate__api__falcon__watch_events_impl(port, ptr, rust_vec_len, data_len),
-        78 => {
+        76 => wire__crate__api__advanced__stop_grabber_impl(port, ptr, rust_vec_len, data_len),
+        77 => wire__crate__api__advanced__stop_queue_now_impl(port, ptr, rust_vec_len, data_len),
+        78 => wire__crate__api__advanced__system_action_impl(port, ptr, rust_vec_len, data_len),
+        79 => wire__crate__api__falcon__update_queue_impl(port, ptr, rust_vec_len, data_len),
+        80 => wire__crate__api__falcon__watch_clipboard_impl(port, ptr, rust_vec_len, data_len),
+        81 => wire__crate__api__falcon__watch_events_impl(port, ptr, rust_vec_len, data_len),
+        82 => {
             wire__crate__api__advanced__watch_grabber_events_impl(port, ptr, rust_vec_len, data_len)
         }
-        79 => wire__crate__api__falcon__watch_progress_impl(port, ptr, rust_vec_len, data_len),
-        80 => wire__crate__api__advanced__watch_schedule_events_impl(
+        83 => wire__crate__api__falcon__watch_progress_impl(port, ptr, rust_vec_len, data_len),
+        84 => wire__crate__api__advanced__watch_schedule_events_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        82 => wire__crate__api__advanced__zip_extract_impl(port, ptr, rust_vec_len, data_len),
-        83 => wire__crate__api__advanced__zip_list_impl(port, ptr, rust_vec_len, data_len),
+        86 => wire__crate__api__advanced__zip_extract_impl(port, ptr, rust_vec_len, data_len),
+        87 => wire__crate__api__advanced__zip_list_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -3796,10 +3951,10 @@ fn pde_ffi_dispatcher_sync_impl(
     // Codec=Pde (Serialization + dispatch), see doc to use other codecs
     match func_id {
         5 => wire__crate__api__window__bring_to_front_impl(ptr, rust_vec_len, data_len),
-        38 => wire__crate__api__window__popup_place_impl(ptr, rust_vec_len, data_len),
-        39 => wire__crate__api__window__popup_work_area_impl(ptr, rust_vec_len, data_len),
-        60 => wire__crate__api__window__set_menu_theme_impl(ptr, rust_vec_len, data_len),
-        81 => wire__crate__api__window__window_info_impl(ptr, rust_vec_len, data_len),
+        40 => wire__crate__api__window__popup_place_impl(ptr, rust_vec_len, data_len),
+        41 => wire__crate__api__window__popup_work_area_impl(ptr, rust_vec_len, data_len),
+        62 => wire__crate__api__window__set_menu_theme_impl(ptr, rust_vec_len, data_len),
+        85 => wire__crate__api__window__window_info_impl(ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -4100,6 +4255,24 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::falcon::SegmentView>
     for crate::api::falcon::SegmentView
 {
     fn into_into_dart(self) -> crate::api::falcon::SegmentView {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::falcon::StartView {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.safe.into_into_dart().into_dart(),
+            self.repaired.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::falcon::StartView {}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::falcon::StartView>
+    for crate::api::falcon::StartView
+{
+    fn into_into_dart(self) -> crate::api::falcon::StartView {
         self
     }
 }
@@ -4576,6 +4749,14 @@ impl SseEncode for crate::api::falcon::SegmentView {
         <u64>::sse_encode(self.end, serializer);
         <u64>::sse_encode(self.pos, serializer);
         <u64>::sse_encode(self.speed, serializer);
+    }
+}
+
+impl SseEncode for crate::api::falcon::StartView {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.safe, serializer);
+        <Option<String>>::sse_encode(self.repaired, serializer);
     }
 }
 

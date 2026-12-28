@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:file_selector/file_selector.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../engine/engine_api.dart';
@@ -254,7 +254,10 @@ class _BatchDialogState extends ConsumerState<BatchDialog> with SingleTickerProv
               child: Row(
                 children: [
                   TextButton(
-                    onPressed: () => FalconActions(ref, context).importList().then((_) => mounted ? Navigator.pop(context) : null),
+                    onPressed: () async {
+                      await FalconActions(ref, context).importList();
+                      if (context.mounted) Navigator.pop(context);
+                    },
                     child: Text(l.importFromFile, style: ui(13, c.accent)),
                   ),
                   const Spacer(),

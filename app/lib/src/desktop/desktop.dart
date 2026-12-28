@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:collection';
 import 'dart:io';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:launch_at_startup/launch_at_startup.dart';
@@ -22,6 +22,7 @@ import '../ui/dialogs/links_dialog.dart' show PageLink;
 import '../ui/dialogs/new_download_dialog.dart';
 import '../ui/dialogs/scheduler_dialog.dart';
 import '../ui/popup.dart';
+import '../ui/shell.dart' show startNotice, startNoticeText;
 import '../ui/settings_page.dart' show installUpdateHook, showSettings;
 import 'burst.dart';
 
@@ -176,6 +177,10 @@ class Desktop with TrayListener, WindowListener {
     } else {
       _startTaskbar();
     }
+    // dialogs need the app's first frame; before it there is nowhere to show them
+    if (navigatorKey.currentContext == null) await WidgetsBinding.instance.endOfFrame.timeout(const Duration(seconds: 5), onTimeout: () {});
+    final unusual = startNoticeText(l, startNotice.value);
+    if (unusual != null) _tell(unusual);
     _watchInbox();
     _bridge.start();
     _startAdvanced();
@@ -319,8 +324,8 @@ class Desktop with TrayListener, WindowListener {
   void onTrayIconRightMouseDown() => trayManager.popUpContextMenu();
 
   @override
-  void onTrayMenuItemClick(MenuItem item) async {
-    switch (item.key) {
+  void onTrayMenuItemClick(MenuItem menuItem) async {
+    switch (menuItem.key) {
       case 'show':
         await showWindow();
       case 'new':
@@ -373,11 +378,12 @@ class Desktop with TrayListener, WindowListener {
     if (mainOpen) {
       await showWindow();
       final ctx = navigatorKey.currentContext;
-      if (ctx != null && ctx.mounted) await open(ctx);
+      if (ctx == null || !ctx.mounted) throw StateError('Falcon has no window yet');
+      await open(ctx);
       return;
     }
     final ctx = navigatorKey.currentContext;
-    if (ctx == null || !ctx.mounted) return;
+    if (ctx == null || !ctx.mounted) throw StateError('Falcon has no window yet');
     final wasMinimized = _minimized;
     final wasMaximized = await windowManager.isMaximized();
     final bounds = await windowManager.getBounds();
@@ -605,8 +611,9 @@ class Desktop with TrayListener, WindowListener {
           LocalNotificationAction(text: l.openFolder),
         ],
       );
-      n.onClickAction = (i) => i == 0 ? Process.run('explorer.exe', [e.filePath]) : Process.run('explorer.exe', ['/select,', e.filePath]);
-      n.onClick = () => Process.run('explorer.exe', ['/select,', e.filePath]);
+      void go(Future<void> Function(String path) open) => unawaited(open(e.filePath).catchError((Object err) => _tell('$err')));
+      n.onClickAction = (i) => go(i == 0 ? engine.openPath : engine.showInFolder);
+      n.onClick = () => go(engine.showInFolder);
       _notify(n);
     } else if (e.state != 'paused' && e.state != 'completed' && e.state != 'queued' && s.notifyOnError) {
       final n = LocalNotification(title: l.notifyFailed(e.fileName), body: e.error ?? '');

@@ -724,5 +724,12 @@
         "type": "int"
       }
     }
-  }
+  },
+  "updPage": "Open the download page",
+  "updByHand": "Falcon can't check who made it, so install it by hand.",
+  "startSafe": "Falcon stopped unexpectedly the last two times it started. Everything is paused, and your browser keeps its downloads. Resume your downloads here, and turn the browser on again in Settings > Browser.",
+  "startRestored": "The list of downloads was damaged, so Falcon opened its latest copy (at most a few days old).",
+  "startEmpty": "The list of downloads was damaged and there was no copy of it, so it starts empty. Your downloaded files are still there.",
+  "startFailed": "Falcon can't start",
+  "startFailedSub": "Close this window, restart the computer and try again. Your downloaded files aren't affected."
 }

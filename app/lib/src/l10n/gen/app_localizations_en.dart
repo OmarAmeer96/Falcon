@@ -1288,4 +1288,30 @@ class SEn extends S {
     );
     return '$_temp0';
   }
+
+  @override
+  String get updPage => 'Open the download page';
+
+  @override
+  String get updByHand =>
+      'Falcon can\'t check who made it, so install it by hand.';
+
+  @override
+  String get startSafe =>
+      'Falcon stopped unexpectedly the last two times it started. Everything is paused, and your browser keeps its downloads. Resume your downloads here, and turn the browser on again in Settings > Browser.';
+
+  @override
+  String get startRestored =>
+      'The list of downloads was damaged, so Falcon opened its latest copy (at most a few days old).';
+
+  @override
+  String get startEmpty =>
+      'The list of downloads was damaged and there was no copy of it, so it starts empty. Your downloaded files are still there.';
+
+  @override
+  String get startFailed => 'Falcon can\'t start';
+
+  @override
+  String get startFailedSub =>
+      'Close this window, restart the computer and try again. Your downloaded files aren\'t affected.';
 }

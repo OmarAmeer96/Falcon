@@ -4,8 +4,8 @@
 use crate::frb_generated::StreamSink;
 use falcon_core::media::{MediaKind, MediaSpec};
 use falcon_core::import_export::{self, ListItem};
-use falcon_core::store::DownloadRecord;
-use falcon_core::{batch, categories, links, platform, AddRequest, Engine, EngineConfig, HashAlgo, Progress, QueueRecord};
+use falcon_core::store::{DownloadRecord, Repair};
+use falcon_core::{batch, categories, links, platform, startup, AddRequest, Engine, EngineConfig, HashAlgo, Progress, QueueRecord};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::OnceLock;
@@ -201,18 +201,56 @@ fn item_view(i: ListItem) -> ListItemView {
     ListItemView { url: i.url, file_name: i.filename, referer: i.referer, user_agent: i.user_agent, cookie: i.cookie, category: i.category, sha256: i.sha256 }
 }
 
+/// What was unusual about this start.
+pub struct StartView {
+    /// The last starts crashed or hung, so nothing starts by itself this time.
+    pub safe: bool,
+    /// The saved list was damaged: "backup" (yesterday's copy is used) or "empty" (there was none).
+    pub repaired: Option<String>,
+}
+
+static DATA_DIR: OnceLock<PathBuf> = OnceLock::new();
+
 /// Opens the engine with its SQLite file. Safe to call more than once.
-pub fn start_engine(db_path: String, connections: u32) -> anyhow::Result<()> {
+pub fn start_engine(db_path: String, connections: u32) -> anyhow::Result<StartView> {
     if ENGINE.get().is_some() {
-        return Ok(());
+        return Ok(StartView { safe: false, repaired: None });
     }
-    if let Some(parent) = PathBuf::from(&db_path).parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    let cfg = EngineConfig { db_path: Some(PathBuf::from(db_path)), default_connections: connections.clamp(1, 32), ..Default::default() };
+    let db_path = PathBuf::from(db_path);
+    let dir = db_path.parent().unwrap_or(std::path::Path::new(".")).to_path_buf();
+    std::fs::create_dir_all(&dir)?;
+    let safe = startup::begin(&dir);
+    let _ = DATA_DIR.set(dir);
+    let cfg = EngineConfig { db_path: Some(db_path), default_connections: connections.clamp(1, 32), start_paused: safe, ..Default::default() };
     let e = rt().block_on(Engine::open(cfg))?;
+    let repaired = e.store().repair().map(|r| match r {
+        Repair::FromBackup => "backup".to_string(),
+        Repair::StartedOver => "empty".to_string(),
+    });
     let _ = ENGINE.set(e);
-    Ok(())
+    Ok(StartView { safe, repaired })
+}
+
+/// Falcon has run well for a while: the next start is an ordinary one.
+pub fn start_went_well() {
+    if let Some(d) = DATA_DIR.get() {
+        startup::went_well(d);
+    }
+}
+
+/// Opens a file with its program, or a folder.
+pub fn open_path(path: String) -> anyhow::Result<()> {
+    crate::shell::open_path(&path)
+}
+
+/// Shows a file in its folder.
+pub fn show_in_folder(path: String) -> anyhow::Result<()> {
+    crate::shell::show_in_folder(&path)
+}
+
+/// Opens an https page in the browser.
+pub fn open_page(url: String) -> anyhow::Result<()> {
+    crate::shell::open_page(&url)
 }
 
 pub fn engine_version() -> String {
@@ -747,5 +785,6 @@ pub fn start_browser_bridge(sink: StreamSink<BrowserRequest>) -> anyhow::Result<
 pub fn shutdown_engine() {
     if let Some(e) = ENGINE.get() {
         rt().block_on(e.shutdown());
+        start_went_well();
     }
 }

@@ -177,3 +177,26 @@ async fn removing_an_unfinished_download_spares_other_files() {
     engine.remove(id, true).await.unwrap();
     assert!(!dir.path().join("b.bin").exists());
 }
+
+/// After two crashes in a row nothing starts by itself, also not what waited in a queue.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_safe_start_starts_nothing() {
+    let srv = TestServer::start().await.unwrap();
+    let (dbs, dir) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let db = dbs.path().join("falcon.db");
+    {
+        let engine = Engine::open(cfg(&db)).await.unwrap();
+        for i in 0..6 {
+            engine.add(AddRequest { url: srv.url(&format!("/file?size=9000000&seed={i}&rate=100000&name=f{i}.bin")), dir: dir.path().into(), start: true, defer_probe: true, ..Default::default() }).await.unwrap();
+        }
+        rusqlite::Connection::open(&db).unwrap().execute("UPDATE downloads SET state='queued' WHERE id>3", []).unwrap();
+        // no shutdown: it crashed
+    }
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let engine = Engine::open(EngineConfig { start_paused: true, ..cfg(&db) }).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert!(engine.list().iter().all(|p| p.state == State::Paused), "{:?}", engine.list().iter().map(|p| p.state).collect::<Vec<_>>());
+    engine.start(1).unwrap();
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(engine.progress(1).unwrap().state, State::Downloading, "what the user starts does start");
+}

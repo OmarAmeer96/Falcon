@@ -1,8 +1,29 @@
 import 'dart:async';
 
 /// What the UI needs from the engine. The real one talks to Rust; tests use a fake.
+/// What was unusual about this start.
+class StartInfo {
+  const StartInfo({this.safe = false, this.repaired});
+
+  /// The last starts crashed or hung, so nothing starts by itself this time.
+  final bool safe;
+
+  /// The saved list was damaged: 'backup' (yesterday's copy is used) or 'empty' (there was none).
+  final String? repaired;
+}
+
 abstract class EngineApi {
-  Future<void> start({required String dbPath, required int connections});
+  Future<StartInfo> start({required String dbPath, required int connections});
+
+  /// Falcon has run well for a while (or closes properly): the next start is an ordinary one.
+  Future<void> startWentWell();
+
+  /// Opens a file with its program, or a folder.
+  Future<void> openPath(String path);
+  Future<void> showInFolder(String path);
+
+  /// Opens an https page in the browser.
+  Future<void> openPage(String url);
   Future<ProbeInfo> probe(String url, {String? referer, String? cookie, String? userAgent});
   Future<int> add(AddArgs args);
 
