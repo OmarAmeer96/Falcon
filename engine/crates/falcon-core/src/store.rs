@@ -888,7 +888,12 @@ fn encrypt_secrets(conn: &Connection) -> rusqlite::Result<()> {
     }
     tx.execute(FORGET_SECRETS, [])?;
     tx.execute("UPDATE meta SET value='5' WHERE key='schema_version'", [])?;
+    // (also of a download that was deleted: its text stays in the file until it's overwritten)
+    let used: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM sqlite_sequence WHERE name='downloads')", [], |r| r.get(0))?;
     tx.commit()?;
+    if !used {
+        return Ok(()); // a new list
+    }
     // free pages and the write-ahead log can still hold the old text
     conn.execute_batch("VACUUM; PRAGMA wal_checkpoint(TRUNCATE);")
 }

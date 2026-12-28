@@ -246,4 +246,56 @@ mod tests {
             assert_eq!(r.is_ok(), len <= 3, "length {len}");
         }
     }
+
+    /// Whatever a browser, a broken extension or another program writes: an answer or an error, never
+    /// a panic, and a message that is understood survives being passed on.
+    #[test]
+    fn random_messages() {
+        let seeds = [
+            r#"{"id":"x1","type":"download","item":{"url":"https://a.test/x.zip","final_url":"https://b.test/","filename":"\u0645.zip","size":18446744073709551615,"cookies":"a=1"}}"#,
+            r#"{"type":"links","page":null,"items":[{"url":"ftp://a.test/"},{"url":"","title":"\ud83d\ude00"}]}"#,
+            r#"{"type":"media","page":"https://a.test/","items":[{"url":"https://a.test/m.m3u8","kind":"hls"}],"silent":true}"#,
+            r#"{"type":"get_config","id":null}"#,
+        ];
+        let mut rnd = 0x9e37_79b9_7f4a_7c15u64;
+        let mut next = move || {
+            rnd ^= rnd << 13;
+            rnd ^= rnd >> 7;
+            rnd ^= rnd << 17;
+            rnd as usize
+        };
+        let mut understood = 0;
+        for i in 0..60_000 {
+            let mut m = seeds[i % seeds.len()].as_bytes().to_vec();
+            for _ in 0..next() % 4 {
+                let at = next() % m.len().max(1);
+                if m.is_empty() {
+                    break;
+                }
+                match next() % 5 {
+                    0 => m[at] = next() as u8,
+                    1 => m.insert(at, b"{}[]\",:\\0e-"[next() % 11]),
+                    2 => drop(m.remove(at)),
+                    3 => m.truncate(at + 1),
+                    _ => {
+                        let part = m[at..].to_vec();
+                        m.extend(part);
+                    }
+                }
+            }
+            let mut framed = Vec::new();
+            native::write_message(&mut framed, &m).unwrap();
+            if next() % 8 == 0 {
+                let at = next() % 4;
+                framed[at] = next() as u8;
+            }
+            let Ok(Some(got)) = native::read_message(&mut std::io::Cursor::new(framed)) else { continue };
+            if let Ok(e) = serde_json::from_slice::<Envelope>(&got) {
+                understood += 1;
+                let again: Envelope = serde_json::from_slice(&serde_json::to_vec(&e).unwrap()).unwrap();
+                assert_eq!(again, e);
+            }
+        }
+        assert!(understood > 10_000, "{understood}");
+    }
 }
