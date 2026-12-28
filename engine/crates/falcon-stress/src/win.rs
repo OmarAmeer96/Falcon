@@ -339,7 +339,7 @@ fn hung() -> Value {
         std::thread::sleep(Duration::from_millis(100));
     }
     std::thread::sleep(Duration::from_secs(8));
-    let piled = more.iter_mut().filter(|c| matches!(c.try_wait(), Ok(None))).count();
+    let piled = more.iter_mut().map(|c| matches!(c.try_wait(), Ok(None))).filter(|running| *running).count();
     // and one request from the browser
     let t = Instant::now();
     let r = via_host(&host, &json!({"type": "download", "item": {"url": "http://127.0.0.1:8099/file/hung.zip?size=1000", "filename": "hung.zip"}}));
