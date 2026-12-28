@@ -24,6 +24,7 @@ import '../ui/dialogs/scheduler_dialog.dart';
 import '../ui/popup.dart';
 import '../ui/shell.dart' show startNotice, startNoticeText;
 import '../ui/settings_page.dart' show installUpdateHook, showSettings;
+import 'args.dart';
 import 'burst.dart';
 
 /// Used to open dialogs from the tray, notifications and the clipboard watcher.
@@ -63,29 +64,15 @@ class Desktop with TrayListener, WindowListener {
 
   S get l => lookupS(Locale(container.read(settingsProvider).locale));
 
-  /// Command line: `falcon.exe <url>... [--dir D] [--name N] [--silent] [--minimized]`.
-  /// One address opens "New download" (or starts at once with --silent); several go to the main queue.
-  Future<void> handleArgs(List<String> args) async {
-    final urls = <String>[];
-    String? dir, name;
-    var silent = false;
-    if (args.any((a) => a.trim() == '--quit')) {
+  /// Does what the command line asks: one address opens "New download" (or starts at once with --silent);
+  /// several go to the main queue.
+  Future<void> handleArgs(Args args) async {
+    if (args.quit) {
       // `falcon.exe --quit`: the same as Quit in the tray menu
       await quit();
       return;
     }
-    for (var i = 0; i < args.length; i++) {
-      final a = args[i].trim();
-      if (a == '--silent' || a == '/s') {
-        silent = true;
-      } else if (a == '--dir' && i + 1 < args.length) {
-        dir = args[++i];
-      } else if (a == '--name' && i + 1 < args.length) {
-        name = args[++i];
-      } else if (RegExp(r'^(https?|ftp)://', caseSensitive: false).hasMatch(a)) {
-        urls.add(a);
-      }
-    }
+    final Args(:urls, :dir, :name, :silent) = args;
     if (urls.isEmpty) return;
     if (urls.length == 1 && !silent) {
       unawaited(_bridge.offer(PageLink(url: urls.single, title: name)));
@@ -136,9 +123,9 @@ class Desktop with TrayListener, WindowListener {
           await for (final f in inbox.list()) {
             if (f is! File || !f.path.endsWith('.txt')) continue; // .part: still being written
             try {
-              final lines = await f.length() <= 1024 * 1024 ? await f.readAsLines() : const <String>[];
+              final text = await f.length() <= 1024 * 1024 ? await f.readAsBytes() : const <int>[];
               await f.delete();
-              await handleArgs(lines);
+              await handleArgs(Args.read(text));
             } catch (e) {
               _tell('$e');
             }
@@ -184,7 +171,7 @@ class Desktop with TrayListener, WindowListener {
     _watchInbox();
     _bridge.start();
     _startAdvanced();
-    await handleArgs(args);
+    await handleArgs(Args(args));
   }
 
   // ------------------------------------------------- scheduler, grabber, updates

@@ -32,7 +32,13 @@ bool LeaveInInbox(const std::vector<std::string>& args) {
   std::wstring part = file + L".part";
   {
     std::ofstream out(part, std::ios::binary);
-    for (const auto& a : args) out << a << "\n";
+    // one per line: a line break inside an argument must not make two of it
+    for (auto a : args) {
+      for (char& c : a) {
+        if (c == '\n' || c == '\r') c = ' ';
+      }
+      out << a << "\n";
+    }
     out.close();
     if (!out) {
       ::DeleteFileW(part.c_str());
