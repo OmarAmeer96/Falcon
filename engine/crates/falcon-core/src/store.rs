@@ -305,6 +305,10 @@ impl Store {
         Ok(())
     }
 
+    pub fn has_url(&self, url: &str) -> Result<bool> {
+        Ok(self.conn.lock().unwrap().query_row("SELECT EXISTS(SELECT 1 FROM downloads WHERE url=?1)", params![url], |r| r.get(0))?)
+    }
+
     pub fn set_file_path(&self, id: i64, path: &str) -> Result<()> {
         self.conn.lock().unwrap().execute("UPDATE downloads SET file_path=?2 WHERE id=?1", params![id, path])?;
         Ok(())
@@ -382,6 +386,17 @@ impl Store {
     pub fn get(&self, id: i64) -> Result<Option<DownloadRecord>> {
         let c = self.conn.lock().unwrap();
         Ok(c.query_row(&format!("{SELECT} WHERE id=?1"), params![id], row_to_record).optional()?)
+    }
+
+    /// The records of these downloads (those that exist), read in one go.
+    pub fn get_many(&self, ids: &[i64]) -> Result<Vec<DownloadRecord>> {
+        let c = self.conn.lock().unwrap();
+        let mut st = c.prepare_cached(&format!("{SELECT} WHERE id=?1"))?;
+        let mut out = Vec::with_capacity(ids.len());
+        for id in ids {
+            out.extend(st.query_row(params![id], row_to_record).optional()?);
+        }
+        Ok(out)
     }
 
     pub fn all(&self) -> Result<Vec<DownloadRecord>> {

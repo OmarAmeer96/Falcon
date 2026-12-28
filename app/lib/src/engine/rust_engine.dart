@@ -84,6 +84,18 @@ class RustEngine implements EngineApi {
   Future<void> resume(int id) => rust.resumeDownload(id: id);
 
   @override
+  Future<void> pauseMany(List<int> ids) => rust.pauseDownloads(ids: _i64(ids));
+
+  @override
+  Future<void> resumeMany(List<int> ids) => rust.resumeDownloads(ids: _i64(ids));
+
+  @override
+  Future<void> pauseAll() => rust.pauseAll();
+
+  @override
+  Future<bool> hasUrl(String url) => rust.hasUrl(url: url);
+
+  @override
   Future<void> enqueue(int id) => rust.enqueueDownload(id: id);
 
   @override
@@ -186,7 +198,14 @@ class RustEngine implements EngineApi {
   }
 
   @override
-  Stream<BrowserRequest> browserRequests() => rust.startBrowserBridge().map((r) => BrowserRequest(r.kind, r.json));
+  Stream<BrowserRequest> browserRequests() => rust.startBrowserBridge().map((r) => BrowserRequest(r.kind, r.json, token: r.token.toInt()));
+
+  @override
+  Future<bool> answerBrowser(int token, {required bool accepted, bool stored = false, String? message}) =>
+      rust.answerBrowser(token: token, accepted: accepted, stored: stored, message: message);
+
+  @override
+  Future<String?> browserProblem() => rust.browserBridgeProblem();
 
   @override
   Future<void> setBrowserConfig(String json) => rust.setBrowserConfig(json: json);

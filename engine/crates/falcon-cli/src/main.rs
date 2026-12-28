@@ -118,10 +118,11 @@ async fn fake_app(args: &[String]) {
     let config: serde_json::Value = arg(args, "--config")
         .and_then(|c| serde_json::from_str(&c).ok())
         .unwrap_or_else(|| serde_json::json!({"enabled": true, "types": ["zip", "exe", "mp4"], "minSize": 0, "skipSites": [], "alwaysSites": [], "videoButton": true}));
-    let endpoint = falcon_ipc::endpoint();
+    let endpoint = falcon_ipc::new_endpoint().expect("connection name");
     println!("listening on {endpoint}");
     let log = std::sync::Arc::new(std::sync::Mutex::new(std::fs::OpenOptions::new().create(true).append(true).open(log).expect("log file")));
-    falcon_ipc::serve(endpoint, move |req| {
+    let name = endpoint.clone();
+    falcon_ipc::serve_when_ready(endpoint, move || falcon_ipc::publish_endpoint(&name), move |req| {
         let log = log.clone();
         let config = config.clone();
         async move {

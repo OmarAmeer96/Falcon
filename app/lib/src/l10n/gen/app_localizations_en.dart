@@ -1263,4 +1263,29 @@ class SEn extends S {
     );
     return '$_temp0';
   }
+
+  @override
+  String browserFull(int n) {
+    return '$n downloads are already waiting in Falcon. New ones stay in your browser.';
+  }
+
+  @override
+  String get browserAgain =>
+      'You closed this download in Falcon a moment ago, so it stays in your browser.';
+
+  @override
+  String browserProblem(String reason) {
+    return 'Your browser can\'t reach Falcon: $reason';
+  }
+
+  @override
+  String notifyMore(int n) {
+    String _temp0 = intl.Intl.pluralLogic(
+      n,
+      locale: localeName,
+      other: '$n more downloads finished or stopped',
+      one: '1 more download finished or stopped',
+    );
+    return '$_temp0';
+  }
 }

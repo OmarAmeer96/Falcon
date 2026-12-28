@@ -699,5 +699,30 @@
         "type": "int"
       }
     }
+  },
+  "browserFull": "{n} downloads are already waiting in Falcon. New ones stay in your browser.",
+  "@browserFull": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "browserAgain": "You closed this download in Falcon a moment ago, so it stays in your browser.",
+  "browserProblem": "Your browser can't reach Falcon: {reason}",
+  "@browserProblem": {
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "notifyMore": "{n, plural, =1{1 more download finished or stopped} other{{n} more downloads finished or stopped}}",
+  "@notifyMore": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
   }
 }

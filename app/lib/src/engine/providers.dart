@@ -127,7 +127,19 @@ class DownloadsNotifier extends Notifier<Map<int, DownloadItem>> {
     _sub = null;
   }
 
-  Future<void> reload() async {
+  Future<void>? _reading, _next;
+
+  /// Reads the whole list again. Calls that come while it's being read share one more read.
+  Future<void> reload() {
+    final now = _reading;
+    if (now == null) return _reading = _read().whenComplete(() => _reading = null);
+    return _next ??= now.catchError((_) {}).then((_) {
+      _next = null;
+      return reload();
+    });
+  }
+
+  Future<void> _read() async {
     final all = await ref.read(engineProvider).list();
     state = {for (final d in all) d.id: d};
   }

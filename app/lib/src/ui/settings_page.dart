@@ -511,6 +511,7 @@ class _BrowserState extends ConsumerState<_Browser> {
   late final _always = TextEditingController(text: s0.takeoverAlwaysSites.join(', '));
   String? _ffmpeg;
   int _lastSeen = 0;
+  String? _problem;
 
   @override
   void initState() {
@@ -522,10 +523,12 @@ class _BrowserState extends ConsumerState<_Browser> {
     final e = ref.read(engineProvider);
     final ff = await e.ffmpegLocation();
     final seen = await e.browserLastSeen();
+    final problem = await e.browserProblem();
     if (mounted) {
       setState(() {
         _ffmpeg = ff;
         _lastSeen = seen;
+        _problem = problem;
       });
     }
   }
@@ -587,6 +590,7 @@ class _BrowserState extends ConsumerState<_Browser> {
                   TextButton(onPressed: _refresh, child: Text(l.check, style: ui(12.5, c.accent))),
                 ],
               ),
+              if (_problem != null) Text(l.browserProblem(_problem!), key: const Key('set-browser-problem'), style: ui(12.5, c.danger)),
               const SizedBox(height: 6),
               Text(l.installExtensionChrome, style: ui(12.5, c.muted)),
               const SizedBox(height: 4),

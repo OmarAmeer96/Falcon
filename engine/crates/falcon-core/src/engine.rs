@@ -416,6 +416,10 @@ impl Engine {
         self.inner.store.get(id)
     }
 
+    pub fn records_of(&self, ids: &[i64]) -> Result<Vec<DownloadRecord>> {
+        self.inner.store.get_many(ids)
+    }
+
     pub fn set_category(&self, id: i64, category: &str) -> Result<()> {
         self.inner.store.set_category(id, categories::by_key(category).key)
     }

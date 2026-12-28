@@ -8,6 +8,7 @@ class FakeEngine implements EngineApi {
   final items = <int, DownloadItem>{};
   final calls = <String>[];
   final added = <AddArgs>[];
+  Object? addError;
   final settings = <String, String>{};
   var queuesList = <QueueInfo>[const QueueInfo(id: 1, name: 'Main queue', maxActive: 3, running: true)];
   int _next = 1;
@@ -67,6 +68,7 @@ class FakeEngine implements EngineApi {
 
   @override
   Future<int> add(AddArgs a) async {
+    if (addError != null) throw addError!;
     added.add(a);
     calls.add('add ${a.url} ${a.connections} start=${a.start}');
     final id = _next++;
@@ -93,6 +95,26 @@ class FakeEngine implements EngineApi {
     calls.add('resume $id');
     emit(id, 'downloading', items[id]!.downloaded);
   }
+
+  @override
+  Future<void> pauseMany(List<int> ids) async {
+    for (final id in ids) {
+      await pause(id);
+    }
+  }
+
+  @override
+  Future<void> resumeMany(List<int> ids) async {
+    for (final id in ids) {
+      await resume(id);
+    }
+  }
+
+  @override
+  Future<void> pauseAll() async => calls.add('pauseAll');
+
+  @override
+  Future<bool> hasUrl(String url) async => items.values.any((d) => d.url == url);
 
   @override
   Future<void> enqueue(int id) async => calls.add('enqueue $id');
@@ -231,6 +253,23 @@ class FakeEngine implements EngineApi {
 
   @override
   Stream<BrowserRequest> browserRequests() => browserCtl.stream;
+
+  /// What the bridge answered: (token, accepted, stored).
+  final answers = <(int, bool, bool)>[];
+
+  /// False: every answer comes too late, as when the browser has already kept the download.
+  bool answersInTime = true;
+
+  @override
+  Future<bool> answerBrowser(int token, {required bool accepted, bool stored = false, String? message}) async {
+    answers.add((token, accepted, stored));
+    return answersInTime;
+  }
+
+  String? problem;
+
+  @override
+  Future<String?> browserProblem() async => problem;
 
   @override
   Future<void> setBrowserConfig(String json) async => browserConfig = json;

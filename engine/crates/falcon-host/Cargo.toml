@@ -10,13 +10,17 @@ description = "Native messaging host: passes downloads from the browser extensio
 name = "falcon-host"
 path = "src/main.rs"
 
+[features]
+test-overrides = ["falcon-ipc/test-overrides"]
+
 [dependencies]
 falcon-ipc = { path = "../falcon-ipc" }
 tokio = { workspace = true }
 serde_json = { workspace = true }
 
 [dev-dependencies]
+tempfile = { workspace = true }
 tokio = { workspace = true }
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.59", features = ["Win32_Security_Credentials", "Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "0.59", features = ["Win32_Security_Credentials", "Win32_Foundation", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging"] }

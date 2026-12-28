@@ -2283,6 +2283,30 @@ abstract class S {
   /// In en, this message translates to:
   /// **'{n, plural, =1{1 more download from your browser} other{{n} more downloads from your browser}}'**
   String browserWaiting(int n);
+
+  /// No description provided for @browserFull.
+  ///
+  /// In en, this message translates to:
+  /// **'{n} downloads are already waiting in Falcon. New ones stay in your browser.'**
+  String browserFull(int n);
+
+  /// No description provided for @browserAgain.
+  ///
+  /// In en, this message translates to:
+  /// **'You closed this download in Falcon a moment ago, so it stays in your browser.'**
+  String get browserAgain;
+
+  /// No description provided for @browserProblem.
+  ///
+  /// In en, this message translates to:
+  /// **'Your browser can\'t reach Falcon: {reason}'**
+  String browserProblem(String reason);
+
+  /// No description provided for @notifyMore.
+  ///
+  /// In en, this message translates to:
+  /// **'{n, plural, =1{1 more download finished or stopped} other{{n} more downloads finished or stopped}}'**
+  String notifyMore(int n);
 }
 
 class _SDelegate extends LocalizationsDelegate<S> {

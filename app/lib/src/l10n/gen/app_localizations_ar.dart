@@ -1272,4 +1272,33 @@ class SAr extends S {
     );
     return '$_temp0';
   }
+
+  @override
+  String browserFull(int n) {
+    return 'يوجد $n تنزيل في الانتظار في Falcon. ستبقى التنزيلات الجديدة في متصفحك.';
+  }
+
+  @override
+  String get browserAgain =>
+      'أغلقت هذا التنزيل في Falcon قبل لحظات، لذلك سيبقى في متصفحك.';
+
+  @override
+  String browserProblem(String reason) {
+    return 'لا يستطيع متصفحك الوصول إلى Falcon: $reason';
+  }
+
+  @override
+  String notifyMore(int n) {
+    String _temp0 = intl.Intl.pluralLogic(
+      n,
+      locale: localeName,
+      other: '$n تنزيل آخر اكتمل أو توقف',
+      many: '$n تنزيلًا آخر اكتمل أو توقف',
+      few: '$n تنزيلات أخرى اكتملت أو توقفت',
+      two: 'تنزيلان آخران اكتملا أو توقفا',
+      one: 'تنزيل آخر اكتمل أو توقف',
+      zero: 'لا تنزيلات أخرى',
+    );
+    return '$_temp0';
+  }
 }

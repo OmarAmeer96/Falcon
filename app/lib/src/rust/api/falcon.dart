@@ -63,6 +63,20 @@ Future<(int, String?)> addMany({required List<AddArgs> items}) =>
 Future<void> pauseDownload({required PlatformInt64 id}) =>
     RustLib.instance.api.crateApiFalconPauseDownload(id: id);
 
+/// Whether this address is in the list already.
+Future<bool> hasUrl({required String url}) =>
+    RustLib.instance.api.crateApiFalconHasUrl(url: url);
+
+Future<void> pauseDownloads({required Int64List ids}) =>
+    RustLib.instance.api.crateApiFalconPauseDownloads(ids: ids);
+
+/// Pauses everything that runs or waits.
+Future<void> pauseAll() => RustLib.instance.api.crateApiFalconPauseAll();
+
+/// Starts these downloads; those over the limits wait for their turn.
+Future<void> resumeDownloads({required Int64List ids}) =>
+    RustLib.instance.api.crateApiFalconResumeDownloads(ids: ids);
+
 Future<void> resumeDownload({required PlatformInt64 id}) =>
     RustLib.instance.api.crateApiFalconResumeDownload(id: id);
 
@@ -227,6 +241,25 @@ Future<void> stopClipboardWatch() =>
 Future<PlatformInt64> browserLastSeen() =>
     RustLib.instance.api.crateApiFalconBrowserLastSeen();
 
+/// The app's answer to a [`BrowserRequest`]. `stored`: the download is saved in Falcon's list, so the
+/// browser can forget its copy. Returns false when the answer came too late; the browser keeps the
+/// download then, and the app must drop it.
+Future<bool> answerBrowser({
+  required PlatformInt64 token,
+  required bool accepted,
+  required bool stored,
+  String? message,
+}) => RustLib.instance.api.crateApiFalconAnswerBrowser(
+  token: token,
+  accepted: accepted,
+  stored: stored,
+  message: message,
+);
+
+/// Why the browser can't reach Falcon right now, if something is wrong.
+Future<String?> browserBridgeProblem() =>
+    RustLib.instance.api.crateApiFalconBrowserBridgeProblem();
+
 /// The rules the extension uses (file types, minimum size, sites), as JSON. The app sets it at start
 /// and whenever the settings change; the extension asks for it through the host.
 Future<void> setBrowserConfig({required String json}) =>
@@ -332,21 +365,29 @@ class AddArgs {
 }
 
 /// A request from the browser extension (via falcon-host). `json` is the request as sent.
+/// It waits for [`answer_browser`]: the browser gives up its copy only when Falcon really took it.
 class BrowserRequest {
+  final PlatformInt64 token;
+
   /// "download", "links" or "media"
   final String kind;
   final String json;
 
-  const BrowserRequest({required this.kind, required this.json});
+  const BrowserRequest({
+    required this.token,
+    required this.kind,
+    required this.json,
+  });
 
   @override
-  int get hashCode => kind.hashCode ^ json.hashCode;
+  int get hashCode => token.hashCode ^ kind.hashCode ^ json.hashCode;
 
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
       other is BrowserRequest &&
           runtimeType == other.runtimeType &&
+          token == other.token &&
           kind == other.kind &&
           json == other.json;
 }

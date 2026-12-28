@@ -10,6 +10,14 @@ abstract class EngineApi {
   Future<(int, String?)> addMany(List<AddArgs> items);
   Future<void> pause(int id);
   Future<void> resume(int id);
+
+  /// The same for many at once. The engine keeps to its limits; the rest wait their turn.
+  Future<void> pauseMany(List<int> ids);
+  Future<void> resumeMany(List<int> ids);
+  Future<void> pauseAll();
+
+  /// Whether this address is in the list already.
+  Future<bool> hasUrl(String url);
   Future<void> enqueue(int id);
   Future<void> remove(int id, {bool deleteFile = false});
   Future<void> refreshUrl(int id, String url);
@@ -51,6 +59,14 @@ abstract class EngineApi {
 
   /// Requests from the browser extension (through the native messaging host).
   Stream<BrowserRequest> browserRequests();
+
+  /// Answers a [BrowserRequest]. The browser gives up its copy of a download only when it was
+  /// [accepted], and forgets it only when it's also [stored] in Falcon's list. False when the answer
+  /// came too late: the browser kept the download, so Falcon must drop it.
+  Future<bool> answerBrowser(int token, {required bool accepted, bool stored = false, String? message});
+
+  /// Why the browser can't reach Falcon right now, or null when all is well.
+  Future<String?> browserProblem();
 
   /// The rules the extension follows (JSON), answered without waking the UI.
   Future<void> setBrowserConfig(String json);
@@ -125,7 +141,10 @@ class MediaInfo {
 }
 
 class BrowserRequest {
-  const BrowserRequest(this.kind, this.json);
+  const BrowserRequest(this.kind, this.json, {this.token = 0});
+
+  /// Goes back with [EngineApi.answerBrowser].
+  final int token;
 
   /// 'download', 'links' or 'media'
   final String kind;
