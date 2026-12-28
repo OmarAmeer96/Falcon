@@ -74,6 +74,7 @@ Tests without a path are in `engine/crates/*/tests` or next to the code they tes
 | 37 | Medium | `net.rs` | Looking up a proxy script blocked a download thread; the cache had no limit | Separate thread, limit | `net.rs` | Read |
 | 38 | Unproven | `engine.rs` | A pause could get lost in the moment a download starts | One lock per download for starting and stopping | `a_pause_is_never_lost` (also passed before) | Unproven |
 | 38a | Low | `background.js` | With a hung Falcon, the video button appeared up to 20 s late, because it waited for Falcon's settings | The last known settings, at once | `the video button does not wait for a Falcon that hangs` | Test |
+| 38b | Medium | `falcon-host` | 3,000 requests at once started up to 393 helpers: only 8 worked, the others waited 2 s to be refused | 8 work and 8 wait; the rest end at once with an answer | `a_crowd_of_helpers_doesnt_pile_up` | Test |
 
 ## Starting and closing
 
@@ -162,7 +163,7 @@ GitHub Actions, Windows, 2 cores, no graphics card. Memory is private memory.
 | Windows runner | `app/windows/runner`, `CMakeLists.txt` | All |
 | Extension | `extension/src`, manifests, `build.mjs` | All |
 | Installer, workflows, `bench/` | `installer/falcon.iss`, `.github/workflows` | All |
-| Tests | `engine/crates/*/tests`, `falcon-testserver`, `app/test`, `app/integration_test`, `extension/test` | The app's, the extension's and the new ones: all. Older engine tests: run, only partly read |
+| Tests | `engine/crates/*/tests`, `falcon-testserver`, `app/test`, `app/integration_test`, `extension/test` | All |
 | Not written here | `app/rust_builder` (cargokit), Flutter's `app/windows/flutter` | Not read |
 
 ## Libraries and secrets
