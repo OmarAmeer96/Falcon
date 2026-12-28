@@ -898,7 +898,11 @@ impl Engine {
         let final_path = PathBuf::from(&rec.file_path);
         let part = filename::part_path(&final_path);
         let mut segs = inner.store.segments(job.id)?;
-        let boot = platform::boot_id().filter(|_| platform::is_fixed_drive(&part));
+        let boot = {
+            let part = part.clone();
+            // a sleeping drive may take seconds to answer
+            tokio::task::spawn_blocking(move || platform::boot_id().filter(|_| platform::is_fixed_drive(&part))).await.ok().flatten()
+        };
         if let Some(noted) = boot.as_deref().and_then(|b| inner.store.noted_progress(job.id, b).ok().flatten()) {
             // Falcon was ended the hard way, but the computer kept running, so the system has the data. It
             // must be on the drive before the list says so.

@@ -370,7 +370,7 @@ jobs:
           $lines = @("# Windows CI run $env:GITHUB_RUN_ID", "", "Commit: $env:GITHUB_SHA  Ref: $env:GITHUB_REF", "")
           foreach ($k in $o.Keys) { $lines += "- ${k}: $($o[$k])" }
           if (Test-Path ci-out/perf.json) { $lines += ""; $lines += '```'; $lines += Get-Content ci-out/perf.json; $lines += '```' }
-          if (Test-Path ci-out/frames.json) { $lines += ""; $lines += "## frames.json (5,000 downloads)"; $lines += '```'; $lines += Get-Content ci-out/frames.json | Select-Object -First 60; $lines += '```' }
+          if (Test-Path ci-out/frames.json) { $lines += ""; $lines += "## frames.json (5,000 downloads)"; $lines += '```'; $lines += Get-Content ci-out/frames.json | Where-Object { $_ -match '[a-z]' -and $_ -notmatch 'cache' }; $lines += '```' }
           foreach ($f in "rust-tests.txt","kill-test.txt","widget-tests.txt","integration-test.txt") {
             if (Test-Path "ci-out/$f") { $lines += ""; $lines += "## $f"; $lines += '```'; $lines += (Get-Content "ci-out/$f" | Select-String -Pattern 'test result|passed|failed|killed|resume fetched|checksum|All tests' | ForEach-Object { $_.Line }); $lines += '```' }
           }
