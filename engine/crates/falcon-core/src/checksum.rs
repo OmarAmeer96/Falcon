@@ -6,6 +6,11 @@ use std::io::Read;
 use std::path::Path;
 
 pub fn hash_file(path: &Path, algo: HashAlgo) -> Result<String> {
+    hash_file_until(path, algo, || false)
+}
+
+/// The same, but gives up with `Cancelled` as soon as `stop` says so (large files take minutes).
+pub fn hash_file_until(path: &Path, algo: HashAlgo, stop: impl Fn() -> bool) -> Result<String> {
     use sha2::Digest;
     let mut f = std::fs::File::open(crate::platform::long_path(path)).map_err(Error::from_io)?;
     let mut buf = vec![0u8; 1 << 20];
@@ -13,6 +18,9 @@ pub fn hash_file(path: &Path, algo: HashAlgo) -> Result<String> {
         ($h:expr) => {{
             let mut h = $h;
             loop {
+                if stop() {
+                    return Err(Error::Cancelled);
+                }
                 let n = f.read(&mut buf).map_err(Error::from_io)?;
                 if n == 0 {
                     break;

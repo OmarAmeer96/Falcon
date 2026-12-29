@@ -6,6 +6,9 @@ use crate::error::{Error, Result};
 /// The most addresses one pattern may produce.
 pub const MAX_BATCH: usize = 10_000;
 
+/// The most digits a number is padded to.
+const MAX_WIDTH: usize = 20;
+
 #[derive(Debug, Clone, PartialEq)]
 enum Part {
     Lit(String),
@@ -21,7 +24,7 @@ fn range_values(spec: &str) -> Option<Vec<String>> {
     };
     if !a.is_empty() && !b.is_empty() && a.chars().all(|c| c.is_ascii_digit()) && b.chars().all(|c| c.is_ascii_digit()) {
         let (x, y): (u64, u64) = (a.parse().ok()?, b.parse().ok()?);
-        let width = if a.len() > 1 && a.starts_with('0') { a.len() } else { 0 };
+        let width = if a.len() > 1 && a.starts_with('0') { a.len().min(MAX_WIDTH) } else { 0 };
         let mut v = Vec::new();
         let (lo, hi, rev) = if x <= y { (x, y, false) } else { (y, x, true) };
         let mut i = lo;
@@ -30,7 +33,8 @@ fn range_values(spec: &str) -> Option<Vec<String>> {
             if v.len() > MAX_BATCH {
                 return None;
             }
-            i += step;
+            let Some(next) = i.checked_add(step) else { break };
+            i = next;
         }
         if rev {
             v.reverse();
@@ -106,9 +110,11 @@ pub fn expand_wildcard(pattern: &str, from: &str, to: &str, width: usize) -> Res
     if !pattern.contains('*') {
         return Err(Error::Invalid("Put a * where the number or letter changes.".into()));
     }
+    let width = width.min(MAX_WIDTH);
     let values = if from.chars().all(|c| c.is_ascii_digit()) && to.chars().all(|c| c.is_ascii_digit()) && !from.is_empty() && !to.is_empty() {
-        let (x, y): (u64, u64) = (from.parse().unwrap_or(0), to.parse().unwrap_or(0));
-        if x.abs_diff(y) as usize >= MAX_BATCH {
+        let too_long = |_| Error::Invalid("That number is too long.".into());
+        let (x, y): (u64, u64) = (from.parse().map_err(too_long)?, to.parse().map_err(too_long)?);
+        if x.abs_diff(y) >= MAX_BATCH as u64 {
             return Err(Error::Invalid(format!("The most is {MAX_BATCH} addresses.")));
         }
         let (lo, hi) = (x.min(y), x.max(y));

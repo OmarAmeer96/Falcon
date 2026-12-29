@@ -111,10 +111,16 @@ fn unquote(s: &str) -> String {
     }
 }
 
-const RESERVED: [&str; 22] = [
-    "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9", "LPT1", "LPT2",
-    "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
-];
+/// Names Windows keeps for devices, whatever extension follows ("con.txt", "CON .txt").
+fn is_device(name: &str) -> bool {
+    let stem = name.split('.').next().unwrap_or("").trim_end().to_uppercase();
+    if ["CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"].contains(&stem.as_str()) {
+        return true;
+    }
+    let number = stem.strip_prefix("COM").or_else(|| stem.strip_prefix("LPT")).unwrap_or("");
+    let mut c = number.chars();
+    matches!((c.next(), c.next()), (Some('0'..='9' | '\u{B9}' | '\u{B2}' | '\u{B3}'), None))
+}
 
 /// Makes a name safe on Windows (and everywhere else) while keeping Unicode letters.
 pub fn sanitize(name: &str) -> String {
@@ -124,21 +130,23 @@ pub fn sanitize(name: &str) -> String {
         .chars()
         .map(|c| match c {
             '<' | '>' | ':' | '"' | '|' | '?' | '*' => '_',
-            c if (c as u32) < 32 || c == '\u{7f}' => '_',
-            // bidi controls can disguise extensions (e.g. "exe.txt" shown reversed)
-            '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{200E}' | '\u{200F}' => '_',
+            c if c.is_control() => '_',
+            // direction marks can disguise extensions (e.g. "exe.txt" shown reversed)
+            '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{200E}' | '\u{200F}' | '\u{061C}' => '_',
+            // what was wrongly encoded, and marks that no one can see
+            '\u{FEFF}' | '\u{FFFE}' | '\u{FFFF}' => '_',
             c => c,
         })
         .collect();
-    s = s.trim().trim_end_matches(['.', ' ']).to_string();
-    if s.is_empty() || s == "." || s == ".." {
+    let tidy = |s: &str| s.trim().trim_end_matches(|c: char| c == '.' || c.is_whitespace()).to_string();
+    s = tidy(&s);
+    if s.is_empty() {
         s = "download".into();
     }
-    let stem = s.split('.').next().unwrap_or("").to_ascii_uppercase();
-    if RESERVED.contains(&stem.as_str()) {
-        s = format!("_{s}");
+    if is_device(&s) {
+        s.insert(0, '_');
     }
-    truncate_keep_ext(&s, 200)
+    tidy(&truncate_keep_ext(&s, 200)) // cutting can leave a space or dot at the end again
 }
 
 /// Shortens a name to at most `max_bytes` UTF-8 bytes, keeping the extension.
@@ -171,17 +179,32 @@ pub fn unique_path_avoiding(dir: &Path, name: &str, taken: impl Fn(&Path) -> boo
     if !exists(&p) {
         return p;
     }
-    let (stem, ext) = match name.rfind('.') {
-        Some(i) if i > 0 => (&name[..i], &name[i..]),
-        _ => (name, ""),
-    };
     for n in 1..10_000 {
-        let c = dir.join(format!("{stem} ({n}){ext}"));
+        let c = dir.join(numbered(name, n));
         if !exists(&c) {
             return c;
         }
     }
-    dir.join(format!("{stem}-{}{ext}", fastrand::u32(..)))
+    dir.join(numbered(name, fastrand::u32(10_000..)))
+}
+
+/// "name (2).ext"
+pub fn numbered(name: &str, n: u32) -> String {
+    match name.rfind('.') {
+        Some(i) if i > 0 => format!("{} ({n}){}", &name[..i], &name[i..]),
+        _ => format!("{name} ({n})"),
+    }
+}
+
+/// Whether `name` is `of`, or `of` with a number because that name was taken.
+pub fn is_numbered(name: &str, of: &str) -> bool {
+    let digits = |s: &str| s.rsplit_once(" (").and_then(|(_, r)| r.split_once(')')).and_then(|(n, _)| n.parse().ok());
+    name == of || digits(name).is_some_and(|n| numbered(of, n) == name)
+}
+
+/// Whether a file, or a download's partial file, is already there.
+pub fn in_use(p: &Path) -> bool {
+    exists(p)
 }
 
 fn exists(p: &Path) -> bool {
@@ -221,6 +244,9 @@ mod tests {
     fn sanitize_windows() {
         assert_eq!(sanitize("a<b>:c?.txt"), "a_b__c_.txt");
         assert_eq!(sanitize("CON.txt"), "_CON.txt");
+        assert_eq!(sanitize("com¹ .log"), "_com¹ .log");
+        assert_eq!(sanitize("COM10.txt"), "COM10.txt");
+        assert_eq!(sanitize("console.txt"), "console.txt");
         assert_eq!(sanitize("name. . "), "name");
         assert_eq!(sanitize("../../etc/passwd"), "passwd");
         assert_eq!(sanitize("evil\u{202E}txt.exe"), "evil_txt.exe");
@@ -232,5 +258,12 @@ mod tests {
         let t = sanitize(&long);
         assert!(t.len() <= 200);
         assert!(t.ends_with(".mp4"));
+    }
+
+    #[test]
+    fn numbered_names() {
+        for (name, of, same) in [("a.zip", "a.zip", true), ("a (2).zip", "a.zip", true), ("a (b) (3)", "a (b)", true), ("a (x).zip", "a.zip", false), ("b (2).zip", "a.zip", false), ("(", "a", false), (" (1", "", false)] {
+            assert_eq!(is_numbered(name, of), same, "{name} {of}");
+        }
     }
 }

@@ -6,8 +6,8 @@ use crate::filename;
 use crate::categories;
 use crate::limiter::{Quota, QuotaStatus, RateLimiter};
 use crate::platform;
-use crate::source::{header_map, HttpSource, RemoteInfo, Source, Validator};
-use crate::store::{now_secs, DownloadRecord, HashAlgo, QueueRecord, SegRecord, State, Store};
+use crate::source::{ByteStream, HttpSource, RemoteInfo, Source, Validator};
+use crate::store::{done_bytes, now_secs, DownloadRecord, HashAlgo, QueueRecord, SegRecord, State, Store};
 use futures_util::StreamExt;
 use serde::Serialize;
 use std::collections::HashMap;
@@ -24,7 +24,9 @@ mod grabber_run;
 pub use grabber_run::GrabberEvent;
 mod media_run;
 mod scheduler;
+mod slots;
 mod zip_preview;
+use slots::{Names, Slots, HARD_MAX_RUNNING, NEW_JOB};
 
 /// Engine settings. Defaults follow the plan in docs/ARCHITECTURE.md.
 #[derive(Clone, Debug)]
@@ -55,8 +57,14 @@ pub struct EngineConfig {
     pub hourly_quota: u64,
     /// Most downloads running at once across all queues (0 = only the queues' own limits).
     pub max_active_total: u32,
+    /// Most connections open at once, across all downloads.
+    pub max_connections_total: u32,
     /// Run the scheduler clock (tests drive it by hand with `scheduler_tick`).
     pub scheduler: bool,
+    /// After repeated crashes: nothing starts by itself, not even what was waiting.
+    pub start_paused: bool,
+    /// Nothing runs until `begin()`: the app first passes on the user's limits and proxy.
+    pub hold: bool,
     /// Proxies (default: Windows' settings).
     pub proxy: crate::net::ProxyMode,
 }
@@ -69,7 +77,7 @@ impl Default for EngineConfig {
             adaptive: true,
             min_split: 1 << 20,
             write_buffer: 256 * 1024,
-            checkpoint_interval: Duration::from_secs(1),
+            checkpoint_interval: Duration::from_secs(3),
             progress_interval: Duration::from_millis(200),
             read_timeout: Duration::from_secs(30),
             connect_timeout: Duration::from_secs(15),
@@ -80,7 +88,10 @@ impl Default for EngineConfig {
             speed_limit: 0,
             hourly_quota: 0,
             max_active_total: 0,
+            max_connections_total: 96,
             scheduler: true,
+            start_paused: false,
+            hold: false,
             proxy: crate::net::ProxyMode::System,
         }
     }
@@ -161,8 +172,17 @@ impl Seg {
 }
 
 const UNKNOWN_END: u64 = u64::MAX;
-/// Also checkpoint after this much new data, so a crash on a fast link loses little.
-const CHECKPOINT_BYTES: u64 = 16 << 20;
+/// Also save progress after this much new data, so a crash on a fast link loses little (but never so
+/// often that the drive is busy with it: see `flush_rest`).
+const CHECKPOINT_BYTES: u64 = 32 << 20;
+/// Between those, a note of the progress that costs no flush (see `Store::note_progress`): this often, and
+/// after this much new data.
+const NOTE_INTERVAL: Duration = Duration::from_secs(1);
+const NOTE_BYTES: u64 = 16 << 20;
+/// On drives without sparse files, a new part starts at most this far beyond the data written so far.
+const MAX_GAP: u64 = 256 << 20;
+/// Disk flushes at once, across all downloads (each one makes the drive write everything it holds).
+const MAX_FLUSHES: usize = 2;
 
 struct Job {
     id: i64,
@@ -178,7 +198,13 @@ struct Job {
     file_path: Mutex<String>,
     finished: watch::Sender<Option<State>>,
     dirty: AtomicBool,
+    /// Held while deciding to start, stop or remove this download, so those never overlap.
+    life: Mutex<()>,
+    removed: AtomicBool,
+    /// Asked for by hand while no slot was free: its place in that line (0 = an ordinary queue item).
+    wanted: AtomicU64,
     queue_id: AtomicI64,
+    queue_pos: AtomicI64,
     limiter: Arc<RateLimiter>,
     quota_wait: AtomicBool,
 }
@@ -200,7 +226,11 @@ impl Job {
             file_path: Mutex::new(rec.file_path.clone()),
             finished: tx,
             dirty: AtomicBool::new(true),
+            life: Mutex::new(()),
+            removed: AtomicBool::new(false),
+            wanted: AtomicU64::new(0),
             queue_id: AtomicI64::new(rec.queue_id),
+            queue_pos: AtomicI64::new(rec.queue_pos),
             limiter: Arc::new(RateLimiter::new(rec.speed_limit)),
             quota_wait: AtomicBool::new(false),
         }
@@ -245,7 +275,8 @@ impl Job {
 struct Inner {
     cfg: EngineConfig,
     store: Store,
-    client: reqwest::Client,
+    web: crate::web::Web,
+    waiting_room: Arc<tokio::sync::Semaphore>,
     limiter: Arc<RateLimiter>,
     jobs: Mutex<HashMap<i64, Arc<Job>>>,
     progress_tx: broadcast::Sender<ProgressBatch>,
@@ -254,7 +285,13 @@ struct Inner {
     quota: Arc<Quota>,
     max_active_total: AtomicU32,
     adaptive: AtomicBool,
-    pump_lock: tokio::sync::Mutex<()>,
+    slots: Mutex<Slots>,
+    names: Mutex<Names>,
+    pump_wake: Arc<tokio::sync::Notify>,
+    wanted_seq: AtomicU64,
+    /// Connections beyond each download's first one (which is always allowed).
+    extra_conns: Arc<tokio::sync::Semaphore>,
+    flushes: Arc<tokio::sync::Semaphore>,
     /// FFmpeg for joining video and audio (None = look next to Falcon and on PATH).
     ffmpeg_path: Mutex<Option<PathBuf>>,
     proxies: crate::net::ProxyResolver,
@@ -264,11 +301,33 @@ struct Inner {
     grabbing: Mutex<HashMap<i64, CancellationToken>>,
     /// Schedules that started their queue and haven't seen it finish yet.
     armed: Mutex<std::collections::HashSet<i64>>,
+    /// Schedules whose finished files are being checked for changes right now.
+    syncing: Mutex<std::collections::HashSet<i64>>,
 }
 
 #[derive(Clone)]
 pub struct Engine {
     inner: Arc<Inner>,
+}
+
+/// Is the finished file of this download where it belongs?
+fn is_in_place(store: &Store, rec: &DownloadRecord) -> bool {
+    store.in_place(rec.id).unwrap_or(false)
+        && rec.total.is_some()
+        && !platform::long_path(&filename::part_path(Path::new(&rec.file_path))).exists()
+        && std::fs::metadata(platform::long_path(Path::new(&rec.file_path))).is_ok_and(|m| m.is_file() && Some(m.len()) == rec.total)
+}
+
+/// Deletes what a removed download left: its partial file, and its finished file if it has one.
+fn delete_files(path: &Path, finished: bool) -> Result<()> {
+    let gone = |r: std::io::Result<()>| match r {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(Error::Io(format!("Removed from the list, but the file couldn't be deleted: {e}"))),
+        _ => Ok(()),
+    };
+    let part = gone(std::fs::remove_file(platform::long_path(&filename::part_path(path))));
+    let work = gone(std::fs::remove_dir_all(platform::long_path(&media_run::work_dir(path))));
+    let file = if finished { gone(std::fs::remove_file(platform::long_path(path))) } else { Ok(()) };
+    part.and(work).and(file)
 }
 
 impl Engine {
@@ -280,7 +339,7 @@ impl Engine {
             None => Store::open_in_memory()?,
         };
         let proxies = crate::net::ProxyResolver::new(cfg.proxy.clone());
-        let client = crate::source::build_client_with(&cfg.user_agent, cfg.connect_timeout, Some(proxies.clone()));
+        let web = crate::web::Web::new(&cfg.user_agent, cfg.connect_timeout, Some(proxies.clone()));
         let (progress_tx, _) = broadcast::channel(64);
         let (events_tx, _) = broadcast::channel(256);
         let inner = Arc::new(Inner {
@@ -288,7 +347,12 @@ impl Engine {
             quota: Arc::new(Quota::new(cfg.hourly_quota)),
             max_active_total: AtomicU32::new(cfg.max_active_total),
             adaptive: AtomicBool::new(cfg.adaptive),
-            pump_lock: tokio::sync::Mutex::new(()),
+            slots: Mutex::new(Slots::default()),
+            names: Mutex::new(Names::default()),
+            pump_wake: Arc::default(),
+            wanted_seq: AtomicU64::new(1),
+            flushes: Arc::new(tokio::sync::Semaphore::new(MAX_FLUSHES)),
+            extra_conns: Arc::new(tokio::sync::Semaphore::new((cfg.max_connections_total as usize).saturating_sub(HARD_MAX_RUNNING))),
             ffmpeg_path: Mutex::new(None),
             proxies,
             scan: Mutex::new(Default::default()),
@@ -296,29 +360,66 @@ impl Engine {
             grabber_tx: broadcast::channel(64).0,
             grabbing: Mutex::new(HashMap::new()),
             armed: Mutex::new(Default::default()),
+            syncing: Mutex::new(Default::default()),
             cfg,
             store,
-            client,
+            web,
+            waiting_room: media_run::waiting_room(),
             jobs: Mutex::new(HashMap::new()),
             progress_tx,
             events_tx,
             shutdown: CancellationToken::new(),
         });
         for mut rec in inner.store.all()? {
-            if matches!(rec.state, State::Downloading | State::Verifying) {
+            if matches!(rec.state, State::Downloading | State::Verifying) || (rec.state == State::Queued && inner.cfg.start_paused) {
                 rec.state = State::Paused;
                 inner.store.set_state(rec.id, State::Paused, None)?;
             }
+            // finished, but Falcon stopped before writing that down
+            if !rec.state.is_finished() && rec.checksum.is_none() && is_in_place(&inner.store, &rec) {
+                rec.state = State::Completed;
+                inner.store.set_state(rec.id, State::Completed, None)?;
+            }
             let segs = inner.store.segments(rec.id)?;
+            if !rec.state.is_finished() {
+                inner.names.lock().unwrap().claim(Path::new(&rec.file_path), rec.id);
+            }
             inner.jobs.lock().unwrap().insert(rec.id, Arc::new(Job::new(&rec, segs)));
         }
         let e = Engine { inner };
+        e.reload_queues()?;
+        e.inner.slots.lock().unwrap().held = e.inner.cfg.hold;
+        e.spawn_pump();
         e.spawn_reporter();
-        if e.inner.cfg.scheduler {
+        e.spawn_backup();
+        if e.inner.cfg.scheduler && !e.inner.cfg.start_paused {
             e.spawn_scheduler();
         }
         e.pump();
         Ok(e)
+    }
+
+    /// The settings are in place: what waits may start (after `EngineConfig::hold`).
+    pub fn begin(&self) {
+        self.inner.slots.lock().unwrap().held = false;
+        self.pump();
+    }
+
+    /// A copy of the list once a day, a little after the start.
+    fn spawn_backup(&self) {
+        if self.inner.cfg.db_path.is_none() {
+            return;
+        }
+        let weak = Arc::downgrade(&self.inner);
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_secs(120)).await;
+            loop {
+                let Some(store) = weak.upgrade().filter(|i| !i.shutdown.is_cancelled()).map(|i| i.store.clone()) else { return };
+                // without a copy Falcon works as before; the next try is in an hour
+                let _ = tokio::task::spawn_blocking(move || store.back_up()).await;
+                tokio::time::sleep(Duration::from_secs(3600)).await;
+            }
+        });
     }
 
     pub fn store(&self) -> &Store {
@@ -380,6 +481,10 @@ impl Engine {
         self.inner.store.get(id)
     }
 
+    pub fn records_of(&self, ids: &[i64]) -> Result<Vec<DownloadRecord>> {
+        self.inner.store.get_many(ids)
+    }
+
     pub fn set_category(&self, id: i64, category: &str) -> Result<()> {
         self.inner.store.set_category(id, categories::by_key(category).key)
     }
@@ -391,33 +496,50 @@ impl Engine {
     }
 
     pub fn add_queue(&self, name: &str, max_active: u32) -> Result<i64> {
-        self.inner.store.add_queue(name, max_active)
+        let id = self.inner.store.add_queue(name, max_active)?;
+        self.reload_queues()?;
+        Ok(id)
     }
 
     /// Renames a queue, changes its limit, or starts/stops it.
     pub fn update_queue(&self, q: &QueueRecord) -> Result<()> {
         self.inner.store.update_queue(q)?;
+        self.reload_queues()?;
         self.pump();
         Ok(())
     }
 
     /// Deletes a queue; its downloads move to the main queue.
     pub fn delete_queue(&self, id: i64) -> Result<()> {
+        if id == 1 {
+            return Ok(()); // the main queue stays
+        }
         self.inner.store.delete_queue(id)?;
-        for j in self.inner.jobs.lock().unwrap().values() {
-            if j.queue_id.load(Ordering::Relaxed) == id {
-                j.queue_id.store(1, Ordering::Relaxed);
+        self.reload_queues()?;
+        self.reload_order()?;
+        self.pump();
+        Ok(())
+    }
+
+    /// Reads every download's queue and place in it again (after a change to many of them).
+    fn reload_order(&self) -> Result<()> {
+        for (id, queue, pos) in self.inner.store.queue_order()? {
+            if let Some(j) = self.job(id) {
+                j.queue_id.store(queue, Ordering::Relaxed);
+                j.queue_pos.store(pos, Ordering::Relaxed);
+                self.inner.slots.lock().unwrap().moved(id, queue);
             }
         }
-        self.pump();
         Ok(())
     }
 
     /// Moves a download to another queue (at its end).
     pub fn set_queue(&self, id: i64, queue_id: i64) -> Result<()> {
-        self.inner.store.set_queue(id, queue_id)?;
+        let pos = self.inner.store.set_queue(id, queue_id)?;
         if let Some(j) = self.job(id) {
             j.queue_id.store(queue_id, Ordering::Relaxed);
+            j.queue_pos.store(pos, Ordering::Relaxed);
+            self.inner.slots.lock().unwrap().moved(id, queue_id);
         }
         self.pump();
         Ok(())
@@ -426,52 +548,9 @@ impl Engine {
     /// Sets the order of a queue (drag and drop): `ids` first, in that order.
     pub fn reorder_queue(&self, queue_id: i64, ids: &[i64]) -> Result<()> {
         self.inner.store.reorder_queue(queue_id, ids)?;
+        self.reload_order()?;
         self.pump();
         Ok(())
-    }
-
-    /// Puts a stopped download back in its queue to wait for a free slot.
-    pub fn enqueue(&self, id: i64) -> Result<()> {
-        let job = self.job(id).ok_or_else(|| Error::Invalid("no such download".into()))?;
-        if job.running.load(Ordering::SeqCst) || job.state.lock().unwrap().is_finished() {
-            return Ok(());
-        }
-        job.finished.send_replace(None);
-        job.set_state(State::Queued, None);
-        self.inner.store.set_state(id, State::Queued, None)?;
-        self.pump();
-        Ok(())
-    }
-
-    /// Starts waiting downloads while their queues (and the overall limit) have free slots.
-    pub fn pump(&self) {
-        let eng = self.clone();
-        tokio::spawn(async move {
-            let _g = eng.inner.pump_lock.lock().await;
-            if eng.inner.shutdown.is_cancelled() {
-                return;
-            }
-            let Ok(queues) = eng.inner.store.queues() else { return };
-            let Ok(records) = eng.inner.store.all() else { return };
-            let jobs: Vec<Arc<Job>> = eng.inner.jobs.lock().unwrap().values().cloned().collect();
-            let running_in = |qid: i64| jobs.iter().filter(|j| j.running.load(Ordering::SeqCst) && j.queue_id.load(Ordering::Relaxed) == qid).count() as u32;
-            let mut total_running = jobs.iter().filter(|j| j.running.load(Ordering::SeqCst)).count() as u32;
-            let total_max = eng.inner.max_active_total.load(Ordering::Relaxed);
-            let mut waiting: Vec<&DownloadRecord> = records.iter().filter(|r| r.state == State::Queued).collect();
-            waiting.sort_by_key(|r| (r.queue_pos, r.id));
-            for q in queues.iter().filter(|q| q.running) {
-                let mut running = running_in(q.id);
-                for r in waiting.iter().filter(|r| r.queue_id == q.id) {
-                    if (q.max_active > 0 && running >= q.max_active) || (total_max > 0 && total_running >= total_max) {
-                        break;
-                    }
-                    if eng.start(r.id).is_ok() {
-                        running += 1;
-                        total_running += 1;
-                    }
-                }
-            }
-        });
     }
 
     pub fn list(&self) -> Vec<Progress> {
@@ -491,8 +570,8 @@ impl Engine {
     fn source_for(&self, url: &str, headers: &[(String, String)]) -> Result<Source> {
         let u = url::Url::parse(url).map_err(|e| Error::Invalid(format!("bad address: {e}")))?;
         match u.scheme() {
-            "http" | "https" => Ok(Source::Http(HttpSource { client: self.inner.client.clone(), url: url.to_string(), headers: header_map(headers), auth: Default::default() })),
-            "ftp" => Ok(Source::Ftp(crate::ftp::FtpSource { url: url.to_string(), connect_timeout: self.inner.cfg.connect_timeout })),
+            "http" | "https" => Ok(Source::Http(HttpSource { web: self.inner.web.clone(), url: url.to_string(), secrets: crate::web::Secrets::new(url, headers) })),
+            "ftp" => Ok(Source::Ftp(crate::ftp::FtpSource { url: url.to_string(), login: crate::web::basic_login(headers), connect_timeout: self.inner.cfg.connect_timeout, answer_timeout: self.inner.cfg.read_timeout })),
             s => Err(Error::Invalid(format!("unsupported protocol: {s}"))),
         }
     }
@@ -500,26 +579,33 @@ impl Engine {
     /// Probes the address without adding anything (for the "New download" dialog).
     pub async fn probe(&self, url: &str, headers: &[(String, String)]) -> Result<RemoteInfo> {
         self.inner.proxies.warm(url).await;
-        match self.source_for(url, headers)?.probe().await {
-            Err(Error::NeedsWindowsAuth(_)) => self.winhttp_source(url, headers).probe().await,
+        let never = CancellationToken::new();
+        match self.guarded(&never, self.source_for(url, headers)?.probe()).await {
+            Err(Error::NeedsWindowsAuth(_)) => self.guarded(&never, self.winhttp_source(url, headers).probe()).await,
             r => r,
         }
     }
 
     /// The WinHTTP source for a site with Windows sign-in, through the same proxy as reqwest would use.
     fn winhttp_source(&self, url: &str, headers: &[(String, String)]) -> Source {
-        let proxy = url::Url::parse(url)
-            .ok()
-            .and_then(|u| self.inner.proxies.proxy_for(&u))
-            .and_then(|p| url::Url::parse(&p).ok())
-            .filter(|p| p.scheme().starts_with("http"))
-            .map(|p| format!("{}:{}", p.host_str().unwrap_or(""), p.port_or_known_default().unwrap_or(8080)));
-        Source::WinHttp(crate::winhttp::WinHttpSource { url: url.to_string(), headers: headers.to_vec(), proxy, user_agent: self.inner.cfg.user_agent.clone() })
+        Source::WinHttp(crate::winhttp::WinHttpSource {
+            url: url.to_string(),
+            secrets: crate::web::Secrets::new(url, headers),
+            proxies: self.inner.proxies.clone(),
+            user_agent: self.inner.cfg.user_agent.clone(),
+            connect_timeout: self.inner.cfg.connect_timeout,
+            read_timeout: self.inner.cfg.read_timeout,
+        })
     }
 
     /// Virus scan when a download finishes.
     pub fn set_scan(&self, cfg: crate::scan::ScanConfig) {
         *self.inner.scan.lock().unwrap() = cfg;
+    }
+
+    /// The HTTP client, with the proxy settings, for things that aren't downloads (updates).
+    pub fn web(&self) -> crate::web::Web {
+        self.inner.web.clone()
     }
 
     /// Changes how Falcon connects (no proxy, Windows' settings, or your own proxies).
@@ -542,7 +628,8 @@ impl Engine {
         crate::media::find_ffmpeg(self.inner.ffmpeg_path.lock().unwrap().as_deref())
     }
 
-    pub async fn add(&self, req: AddRequest) -> Result<i64> {
+    pub async fn add(&self, mut req: AddRequest) -> Result<i64> {
+        req.url = crate::web::take_login(&req.url, &mut req.headers)?;
         self.inner.proxies.warm(&req.url).await;
         let src = self.source_for(&req.url, &req.headers)?;
         let mut windows_auth = false;
@@ -557,17 +644,17 @@ impl Engine {
             let u = url::Url::parse(&req.url).map_err(|e| Error::Invalid(format!("bad address: {e}")))?;
             RemoteInfo { final_url: String::new(), total: None, resumable: false, etag: None, last_modified: None, filename: filename::pick_filename(None, &u), content_type: None }
         } else {
-            match src.probe().await {
+            let never = CancellationToken::new();
+            match self.guarded(&never, src.probe()).await {
                 Err(Error::NeedsWindowsAuth(_)) => {
                     windows_auth = true;
-                    self.winhttp_source(&req.url, &req.headers).probe().await?
+                    self.guarded(&never, self.winhttp_source(&req.url, &req.headers).probe()).await?
                 }
                 r => r?,
             }
         };
-        std::fs::create_dir_all(platform::long_path(&req.dir)).map_err(Error::from_io)?;
         let name = req.filename.as_deref().map(filename::sanitize).unwrap_or(info.filename.clone());
-        let path = self.free_name(&req.dir, &name, None);
+        let path = self.reserve_name(&req.dir, &name, NEW_JOB, true).await?;
         let conns = req.connections.unwrap_or(self.inner.cfg.default_connections).clamp(1, 32);
         let category = match &req.category {
             Some(c) => categories::by_key(c).key.to_string(),
@@ -596,7 +683,17 @@ impl Engine {
             speed_limit: req.speed_limit,
             media: req.media.as_ref().and_then(|m| serde_json::to_string(m).ok()),
         };
-        rec.id = self.inner.store.insert(&rec)?;
+        rec.id = match self.inner.store.insert(&rec) {
+            Ok((id, pos)) => {
+                rec.queue_pos = pos;
+                self.inner.names.lock().unwrap().claim(&path, id);
+                id
+            }
+            Err(e) => {
+                self.inner.names.lock().unwrap().release(&path, NEW_JOB);
+                return Err(e);
+            }
+        };
         if windows_auth {
             self.inner.store.set_windows_auth(rec.id)?;
         }
@@ -610,95 +707,54 @@ impl Engine {
         Ok(rec.id)
     }
 
-    /// A file name in `dir` that no file and no other download uses.
-    fn free_name(&self, dir: &Path, name: &str, except: Option<i64>) -> PathBuf {
-        let taken: std::collections::HashSet<PathBuf> = self
-            .inner
-            .jobs
-            .lock()
-            .unwrap()
-            .values()
-            .filter(|j| Some(j.id) != except && !j.state.lock().unwrap().is_finished())
-            .map(|j| PathBuf::from(j.file_path.lock().unwrap().as_str()))
-            .collect();
-        filename::unique_path_avoiding(dir, name, |p| taken.contains(p))
+    /// A file name in `dir` that no file and no other download uses, reserved for download `id`.
+    async fn reserve_name(&self, dir: &Path, name: &str, id: i64, create_dir: bool) -> Result<PathBuf> {
+        let (inner, dir, name) = (self.inner.clone(), dir.to_path_buf(), name.to_string());
+        // on a blocking thread: the folder may be on a slow or missing drive
+        tokio::task::spawn_blocking(move || {
+            if create_dir {
+                std::fs::create_dir_all(platform::long_path(&dir)).map_err(Error::from_io)?;
+            }
+            Ok(inner.names.lock().unwrap().reserve(&dir, &name, id))
+        })
+        .await
+        .map_err(|e| Error::Io(e.to_string()))?
     }
 
-    /// Starts or resumes a download.
-    pub fn start(&self, id: i64) -> Result<()> {
-        let job = self.job(id).ok_or_else(|| Error::Invalid("no such download".into()))?;
-        if job.running.swap(true, Ordering::SeqCst) {
-            return Ok(());
+    /// Gives a download another file path, and frees the old name.
+    fn set_path(&self, job: &Job, new: &Path) -> Result<()> {
+        self.inner.store.set_file_path(job.id, &new.to_string_lossy())?;
+        let old = std::mem::replace(&mut *job.file_path.lock().unwrap(), new.to_string_lossy().into_owned());
+        if Path::new(&old) != new {
+            self.inner.names.lock().unwrap().release(Path::new(&old), job.id);
         }
-        if job.state.lock().unwrap().is_finished() {
-            job.running.store(false, Ordering::SeqCst);
-            return Ok(());
+        Ok(())
+    }
+
+    /// Waits for `f`, but not longer than a server may stay silent, and not after a pause.
+    async fn guarded<T>(&self, cancel: &CancellationToken, f: impl std::future::Future<Output = Result<T>>) -> Result<T> {
+        let limit = self.inner.cfg.read_timeout + self.inner.cfg.connect_timeout;
+        tokio::select! {
+            _ = cancel.cancelled() => Err(Error::Cancelled),
+            r = tokio::time::timeout(limit, f) => r.unwrap_or(Err(Error::Timeout)),
         }
-        let token = self.inner.shutdown.child_token();
-        *job.cancel.lock().unwrap() = token.clone();
-        job.finished.send_replace(None);
-        job.set_state(State::Downloading, None);
-        let _ = self.inner.store.set_state(id, State::Downloading, None);
-        let inner = self.inner.clone();
-        let eng = self.clone();
-        tokio::spawn(async move {
-            let mut res = eng.run(job.clone(), token.clone()).await;
-            if matches!(res, Ok(State::Completed)) {
-                let scan = inner.scan.lock().unwrap().clone();
-                if scan.enabled {
-                    job.set_state(State::Verifying, None);
-                    let path = PathBuf::from(job.file_path.lock().unwrap().clone());
-                    if let crate::scan::ScanResult::Threat(msg) = crate::scan::scan(&scan, &path).await {
-                        res = Err(Error::Invalid(msg));
-                    }
-                }
-            }
-            let eng = eng; // keep for the pump below
-            let (state, err) = match res {
-                Ok(s) => (s, None),
-                Err(Error::Cancelled) => (State::Paused, None),
-                Err(Error::LinkExpired(c)) => (State::NeedsNewAddress, Some(format!("The link stopped working (HTTP {c}). Give Falcon a fresh link to continue."))),
-                Err(Error::RemoteChanged) => (State::RemoteChanged, Some("The file changed on the server since this download started.".into())),
-                Err(Error::DiskFull) => (State::DiskFull, Some("The disk is full. Free some space and resume.".into())),
-                Err(Error::Checksum { expected, actual }) => (State::ChecksumMismatch, Some(format!("Checksum mismatch: expected {expected}, got {actual}"))),
-                Err(Error::NeedsFfmpeg(m)) => (State::Failed, Some(m)),
-                Err(e) => (State::Failed, Some(e.to_string())),
+    }
+
+    async fn run_and_scan(&self, job: Arc<Job>, cancel: CancellationToken) -> Result<State> {
+        let done = self.run(job.clone(), cancel).await?;
+        let scan = self.inner.scan.lock().unwrap().clone();
+        if done == State::Completed && scan.enabled {
+            job.set_state(State::Verifying, None);
+            let path = PathBuf::from(job.file_path.lock().unwrap().clone());
+            let found = tokio::select! {
+                _ = self.inner.shutdown.cancelled() => return Ok(done), // quitting: the file is complete
+                r = crate::scan::scan(&scan, &path) => r,
             };
-            job.speed.store(0, Ordering::Relaxed);
-            job.connections.store(0, Ordering::Relaxed);
-            job.set_state(state, err.clone());
-            let _ = inner.store.set_state(job.id, state, err.as_deref());
-            job.quota_wait.store(false, Ordering::Relaxed);
-            job.running.store(false, Ordering::SeqCst);
-            job.finished.send_replace(Some(state));
-            let _ = inner.events_tx.send(JobEvent { id: job.id, state, file_path: job.file_path.lock().unwrap().clone(), error: err });
-            eng.pump();
-        });
-        Ok(())
-    }
-
-    /// Pauses a download. Everything received so far is flushed and kept.
-    pub async fn pause(&self, id: i64) -> Result<()> {
-        if let Some(job) = self.job(id) {
-            // a download waiting in a queue just leaves the queue
-            if !job.running.load(Ordering::SeqCst) && *job.state.lock().unwrap() == State::Queued {
-                job.set_state(State::Paused, None);
-                self.inner.store.set_state(id, State::Paused, None)?;
-                job.finished.send_replace(Some(State::Paused));
-                return Ok(());
-            }
-            let token = job.cancel.lock().unwrap().clone();
-            token.cancel();
-            if job.running.load(Ordering::SeqCst) {
-                let mut rx = job.finished.subscribe();
-                while rx.borrow().is_none() {
-                    if rx.changed().await.is_err() {
-                        break;
-                    }
-                }
+            if let crate::scan::ScanResult::Threat(msg) = found {
+                return Err(Error::Invalid(msg));
             }
         }
-        Ok(())
+        Ok(done)
     }
 
     /// Waits until the download stops and returns how it ended.
@@ -722,13 +778,25 @@ impl Engine {
 
     /// Removes a download, optionally deleting its file.
     pub async fn remove(&self, id: i64, delete_file: bool) -> Result<()> {
-        self.pause(id).await?;
-        if let Some(job) = self.inner.jobs.lock().unwrap().remove(&id) {
-            if delete_file {
-                let p = PathBuf::from(job.file_path.lock().unwrap().clone());
-                let _ = std::fs::remove_file(platform::long_path(&filename::part_path(&p)));
-                let _ = std::fs::remove_file(platform::long_path(&p));
+        if let Some(job) = self.job(id) {
+            {
+                let _life = job.life.lock().unwrap();
+                job.removed.store(true, Ordering::SeqCst); // nothing can start it any more
             }
+            self.pause(id).await?;
+            self.inner.jobs.lock().unwrap().remove(&id);
+            let p = PathBuf::from(job.file_path.lock().unwrap().clone());
+            // only a file that Falcon put there: something else may have that name by now
+            let ours = self.inner.store.in_place(id)?;
+            self.inner.store.delete(id)?;
+            let deleted = if delete_file {
+                let p = p.clone();
+                tokio::task::spawn_blocking(move || delete_files(&p, ours)).await.map_err(|e| Error::Io(e.to_string()))?
+            } else {
+                Ok(())
+            };
+            self.inner.names.lock().unwrap().release(&p, id);
+            return deleted;
         }
         self.inner.store.delete(id)
     }
@@ -738,23 +806,17 @@ impl Engine {
     pub async fn refresh_url(&self, id: i64, new_url: &str) -> Result<()> {
         let rec = self.inner.store.get(id)?.ok_or_else(|| Error::Invalid("no such download".into()))?;
         self.pause(id).await?;
-        let info = self.source_for(new_url, &rec.headers)?.probe().await?;
+        // cookies and the like were given for the old address: they stay there
+        let mut headers = crate::web::headers_after_move(&rec.headers, &rec.url, new_url);
+        let new_url = &crate::web::take_login(new_url, &mut headers)?;
+        let info = self.probe(new_url, &headers).await?;
         let v = Validator { etag: rec.etag.clone(), last_modified: rec.last_modified.clone(), total: rec.total };
         if v.conflicts_with(info.etag.as_deref(), info.last_modified.as_deref(), info.total) {
             return Err(Error::Invalid("That address serves a different file (size or version doesn't match).".into()));
         }
-        self.inner.store.set_url(id, new_url)?;
+        self.inner.store.set_url(id, new_url, &headers)?;
         self.inner.store.update_remote(id, &info.final_url, rec.total.or(info.total), info.resumable, rec.etag.as_deref().or(info.etag.as_deref()), rec.last_modified.as_deref().or(info.last_modified.as_deref()))?;
         self.start(id)
-    }
-
-    /// Stops all downloads (flushing progress) — call before the app exits.
-    pub async fn shutdown(&self) {
-        let ids: Vec<i64> = self.inner.jobs.lock().unwrap().keys().copied().collect();
-        for id in ids {
-            let _ = self.pause(id).await;
-        }
-        self.inner.shutdown.cancel();
     }
 
     fn spawn_reporter(&self) {
@@ -793,6 +855,14 @@ impl Engine {
         let inner = &self.inner;
         let cfg = &inner.cfg;
         let mut rec = inner.store.get(job.id)?.ok_or_else(|| Error::Invalid("missing record".into()))?;
+        if is_in_place(&inner.store, &rec) {
+            // the file is complete already: Falcon stopped (or was paused) while finishing it
+            job.downloaded.store(rec.total.unwrap_or(0), Ordering::Relaxed);
+            if rec.media.is_some() {
+                let _ = std::fs::remove_dir_all(platform::long_path(&media_run::work_dir(Path::new(&rec.file_path))));
+            }
+            return self.verify(&job, &cancel, &rec, PathBuf::from(&rec.file_path)).await;
+        }
         inner.proxies.warm(&rec.url).await;
         if let Some(m) = rec.media.as_deref() {
             let spec: crate::media::MediaSpec = serde_json::from_str(m).map_err(|e| Error::Invalid(format!("bad video record: {e}")))?;
@@ -801,21 +871,22 @@ impl Engine {
         let mut src = if inner.store.windows_auth(job.id).unwrap_or(false) { self.winhttp_source(&rec.url, &rec.headers) } else { self.source_for(&rec.url, &rec.headers)? };
         if rec.final_url.is_empty() {
             // added without a probe: find out now whether the site needs Windows sign-in
-            if let Err(Error::NeedsWindowsAuth(_)) = src.probe().await {
+            if let Err(Error::NeedsWindowsAuth(_)) = self.guarded(&cancel, src.probe()).await {
                 inner.store.set_windows_auth(job.id)?;
                 src = self.winhttp_source(&rec.url, &rec.headers);
             }
         }
         if rec.final_url.is_empty() {
-            // Added without a probe (batch / import): learn the file now, and take the server's name.
-            let info = src.probe().await?;
+            // Added without a probe (batch / import): learn the file now, and take the server's name,
+            // unless the download was given a name of its own.
+            let info = self.guarded(&cancel, src.probe()).await?;
             let old = PathBuf::from(&rec.file_path);
             let dir = old.parent().map(Path::to_path_buf).unwrap_or_else(|| PathBuf::from("."));
-            let from_url = old.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-            if info.filename != from_url {
-                let p = self.free_name(&dir, &info.filename, Some(job.id));
-                inner.store.set_file_path(job.id, &p.to_string_lossy())?;
-                *job.file_path.lock().unwrap() = p.to_string_lossy().into_owned();
+            let name = old.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+            let from_url = url::Url::parse(&rec.url).is_ok_and(|u| filename::is_numbered(&name, &filename::pick_filename(None, &u)));
+            if from_url && !filename::is_numbered(&name, &info.filename) {
+                let p = self.reserve_name(&dir, &info.filename, job.id, false).await?;
+                self.set_path(&job, &p)?;
             }
             if rec.category == "general" {
                 inner.store.set_category(job.id, categories::classify(&info.filename, info.content_type.as_deref(), &[]))?;
@@ -827,11 +898,27 @@ impl Engine {
         let final_path = PathBuf::from(&rec.file_path);
         let part = filename::part_path(&final_path);
         let mut segs = inner.store.segments(job.id)?;
+        let boot = {
+            let part = part.clone();
+            // a sleeping drive may take seconds to answer
+            tokio::task::spawn_blocking(move || platform::boot_id().filter(|_| platform::is_fixed_drive(&part))).await.ok().flatten()
+        };
+        if let Some(noted) = boot.as_deref().and_then(|b| inner.store.noted_progress(job.id, b).ok().flatten()) {
+            // Falcon was ended the hard way, but the computer kept running, so the system has the data. It
+            // must be on the drive before the list says so.
+            if done_bytes(&noted) > done_bytes(&segs) {
+                let path = platform::long_path(&part);
+                let flushed = tokio::task::spawn_blocking(move || OpenOptions::new().write(true).open(path)?.sync_data()).await;
+                if matches!(flushed, Ok(Ok(()))) {
+                    segs = noted;
+                }
+            }
+        }
         let has_progress = segs.iter().any(|s| s.pos > s.start);
 
         // Re-check the remote file before resuming.
         if has_progress {
-            let info = src.probe().await?;
+            let info = self.guarded(&cancel, src.probe()).await?;
             let v = Validator { etag: rec.etag.clone(), last_modified: rec.last_modified.clone(), total: rec.total };
             if v.conflicts_with(info.etag.as_deref(), info.last_modified.as_deref(), info.total) {
                 return Err(Error::RemoteChanged);
@@ -839,8 +926,10 @@ impl Engine {
             if !info.resumable || !rec.resumable {
                 segs.clear(); // can't resume: start over
             }
-            if !platform::long_path(&part).exists() {
-                segs.clear(); // the partial file is gone
+            // The partial file always has the full size. Missing, cut short or grown: it isn't what the
+            // saved progress describes, and filling the gap would put zeros in the finished file.
+            if std::fs::metadata(platform::long_path(&part)).ok().map(|m| m.len()) != rec.total {
+                segs.clear();
             }
             rec.resumable = info.resumable;
         }
@@ -862,6 +951,11 @@ impl Engine {
 
         // Open (or create) the partial file and preallocate it.
         let fresh = segs.iter().all(|s| s.pos == s.start);
+        if fresh && has_progress {
+            // The list first: if Falcon ended between the two, the next start would take the emptied file
+            // for finished parts.
+            inner.store.save_segments(job.id, &segs)?;
+        }
         let file = {
             let mut oo = OpenOptions::new();
             oo.read(true).write(true).create(true);
@@ -883,7 +977,9 @@ impl Engine {
         }
         job.downloaded.store(segs.iter().map(|s| s.pos - s.start).sum(), Ordering::Relaxed);
         *job.total.lock().unwrap() = rec.total;
-        inner.store.save_segments(job.id, &job.snapshot())?;
+        let mut saved = job.snapshot();
+        inner.store.save_segments(job.id, &saved)?;
+        let sparse = platform::is_sparse(&file);
 
         let validator = Arc::new(Validator { etag: rec.etag.clone(), last_modified: rec.last_modified.clone(), total: rec.total });
         let max_conns = if resumable { rec.max_connections.max(1) } else { 1 };
@@ -901,6 +997,7 @@ impl Engine {
             want_range: resumable,
             write_buffer: cfg.write_buffer,
             read_timeout: cfg.read_timeout,
+            connect_timeout: cfg.connect_timeout,
             max_retries: cfg.max_retries,
             retry_base: cfg.retry_base,
             retry_max: cfg.retry_max,
@@ -912,6 +1009,13 @@ impl Engine {
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         let mut last_checkpoint = Instant::now();
         let mut last_checkpoint_bytes = job.downloaded.load(Ordering::Relaxed);
+        // a busy drive gets more time: flushing takes at most a tenth of it
+        let mut flush_rest = Duration::ZERO;
+        // progress being saved in the background, so that a slow drive doesn't hold up the connections
+        let mut saving: Option<Saving> = None;
+        let mut noting: Option<tokio::task::JoinHandle<()>> = None;
+        let mut noted = saved.clone();
+        let mut last_note = (last_checkpoint, last_checkpoint_bytes);
         let mut samples: Vec<(Instant, u64)> = vec![(Instant::now(), job.downloaded.load(Ordering::Relaxed))];
         // adaptive state
         let mut saturated = !adaptive;
@@ -919,14 +1023,27 @@ impl Engine {
         let mut prev_level_speed: f64 = 0.0;
         let mut fatal: Option<Error> = None;
         let mut soft_failures = 0u32;
+        let mut failed_at = job.downloaded.load(Ordering::Relaxed);
 
         loop {
             // Fill free connection slots.
             while fatal.is_none() && !cancel.is_cancelled() && active < target {
-                match self.assign(&job, cfg.min_split, resumable) {
+                // The first connection is always allowed; more only while Falcon's total allows.
+                let permit = if active == 0 {
+                    None
+                } else {
+                    match inner.extra_conns.clone().try_acquire_owned() {
+                        Ok(p) => Some(p),
+                        Err(_) => break,
+                    }
+                };
+                match assign(&job, cfg.min_split, resumable, sparse) {
                     Some(idx) => {
                         let c = ctx.clone();
-                        workers.spawn(async move { (idx, worker(c, idx).await) });
+                        workers.spawn(async move {
+                            let _permit = permit;
+                            (idx, worker(c, idx).await)
+                        });
                         active += 1;
                     }
                     None => break,
@@ -949,16 +1066,21 @@ impl Engine {
                     match r {
                         Ok(()) => {}
                         Err(Error::Cancelled) => {}
-                        Err(e @ (Error::LinkExpired(_) | Error::RemoteChanged | Error::DiskFull | Error::RangeNotHonoured | Error::Io(_))) => {
+                        Err(e @ (Error::LinkExpired(_) | Error::RemoteChanged | Error::DiskFull | Error::RangeNotHonoured | Error::Interrupted | Error::Io(_))) => {
                             if fatal.is_none() { fatal = Some(e); }
                             cancel.cancel();
                         }
                         Err(e) => {
                             // A connection gave up after its retries. If others are still working,
                             // carry on with fewer connections; its part goes back in the pool.
+                            let d = job.downloaded.load(Ordering::Relaxed);
+                            if d >= failed_at + 1024 * 1024 {
+                                soft_failures = 0; // it does get somewhere
+                            }
+                            failed_at = d;
                             soft_failures += 1;
                             if active == 0 && self.has_work(&job) {
-                                if soft_failures > cfg.max_retries {
+                                if soft_failures >= MAX_ROUNDS {
                                     fatal = Some(e);
                                     cancel.cancel();
                                 }
@@ -1005,18 +1127,60 @@ impl Engine {
                         }
                     }
 
-                    // Save progress every interval, or sooner when a lot of data arrived (fast links).
-                    if now.duration_since(last_checkpoint) >= cfg.checkpoint_interval || d.saturating_sub(last_checkpoint_bytes) >= CHECKPOINT_BYTES {
+                    let since = now.duration_since(last_checkpoint);
+                    let d = job.downloaded.load(Ordering::Relaxed);
+                    if saving.is_none() && since >= flush_rest && (since >= cfg.checkpoint_interval || d >= last_checkpoint_bytes + CHECKPOINT_BYTES) {
                         last_checkpoint = now;
                         last_checkpoint_bytes = d;
-                        checkpoint(&inner.store, &job, &file).await?;
+                        saving = self.save_progress(&job, &file, &saved);
+                    }
+                    let due = now.duration_since(last_note.0) >= NOTE_INTERVAL || d >= last_note.1 + NOTE_BYTES;
+                    if let Some(boot) = boot.as_ref().filter(|_| due && resumable && noting.as_ref().is_none_or(|n| n.is_finished())) {
+                        last_note = (now, d);
+                        let snap = job.snapshot();
+                        if snap != noted && snap != saved {
+                            noted = snap.clone();
+                            let (store, id, boot) = (inner.store.clone(), job.id, boot.clone());
+                            // only a shortcut for the next start: without it that one downloads a little more
+                            noting = Some(tokio::task::spawn_blocking(move || drop(store.note_progress(id, &boot, &snap))));
+                        }
+                    }
+                }
+                r = async { saving.as_mut().expect("checked").await }, if saving.is_some() => {
+                    saving = None;
+                    match r.unwrap_or_else(|e| Err(Error::Io(e.to_string()))) {
+                        Ok((snap, took)) => {
+                            saved = snap;
+                            flush_rest = (took * 10).min(Duration::from_secs(60));
+                        }
+                        Err(e) => {
+                            if fatal.is_none() { fatal = Some(e); }
+                            cancel.cancel();
+                        }
                     }
                 }
             }
         }
 
-        // Make everything durable before deciding how we ended.
-        checkpoint(&inner.store, &job, &file).await?;
+        // Make everything durable before deciding how we ended. The note isn't needed from here on, and must not
+        // be there when the drive fails now.
+        if let Some(n) = noting {
+            let _ = n.await;
+        }
+        if boot.is_some() {
+            let _ = inner.store.forget_progress(job.id);
+        }
+        if let Some(t) = saving {
+            if let Ok(Ok((snap, _))) = t.await {
+                saved = snap;
+            }
+        }
+        if let Some(t) = self.save_progress(&job, &file, &saved) {
+            let r = t.await.unwrap_or_else(|e| Err(Error::Io(e.to_string())));
+            if fatal.is_none() {
+                r?;
+            }
+        }
         if let Some(e) = fatal {
             return Err(e);
         }
@@ -1036,27 +1200,51 @@ impl Engine {
         }
         drop(ctx);
         drop(file);
-        if inner.store.replace_file(job.id).unwrap_or(false) && platform::long_path(&final_path).exists() {
-            // periodic sync: the new copy replaces the old file now that it is complete
-            std::fs::remove_file(platform::long_path(&final_path)).map_err(Error::from_io)?;
-            inner.store.clear_replace_file(job.id)?;
-        }
-        let final_path = if platform::long_path(&final_path).exists() {
-            let p = filename::unique_path(final_path.parent().unwrap_or(Path::new(".")), &final_path.file_name().unwrap_or_default().to_string_lossy());
-            inner.store.set_file_path(job.id, &p.to_string_lossy())?;
-            *job.file_path.lock().unwrap() = p.to_string_lossy().into_owned();
+        let replace = inner.store.replace_file(job.id).unwrap_or(false);
+        let final_path = if !replace && platform::long_path(&final_path).exists() {
+            let p = self.reserve_name(final_path.parent().unwrap_or(Path::new(".")), &final_path.file_name().unwrap_or_default().to_string_lossy(), job.id, false).await?;
+            self.set_path(&job, &p)?;
             p
         } else {
             final_path
         };
-        std::fs::rename(platform::long_path(&part), platform::long_path(&final_path)).map_err(Error::from_io)?;
+        self.put_in_place(&job, &part, &final_path, written).await?;
         platform::mark_downloaded(&final_path, &rec.final_url, rec.headers.iter().find(|(k, _)| k.eq_ignore_ascii_case("referer")).map(|(_, v)| v.as_str()));
+        self.verify(&job, &cancel, &rec, final_path).await
+    }
 
+    /// Gives a complete file its real name (over an older one, when that is to be replaced).
+    async fn put_in_place(&self, job: &Job, from: &Path, to: &Path, size: u64) -> Result<()> {
+        self.inner.store.set_in_place(job.id, &to.to_string_lossy(), size)?;
+        let (from, to) = (platform::long_path(from), platform::long_path(to));
+        let moved = tokio::task::spawn_blocking(move || {
+            // a virus scanner may hold a new file for a moment
+            let mut tries = 0;
+            loop {
+                match std::fs::rename(&from, &to) {
+                    Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied && tries < 10 => {
+                        tries += 1;
+                        std::thread::sleep(Duration::from_millis(200));
+                    }
+                    r => return r,
+                }
+            }
+        })
+        .await
+        .map_err(|e| Error::Io(e.to_string()))?;
+        moved.map_err(|e| {
+            let replace = self.inner.store.replace_file(job.id).unwrap_or(false);
+            let _ = self.inner.store.start_over(job.id, replace);
+            Error::from_io(e)
+        })
+    }
+
+    async fn verify(&self, job: &Arc<Job>, cancel: &CancellationToken, rec: &DownloadRecord, path: PathBuf) -> Result<State> {
         if let Some((algo, expected)) = rec.checksum.clone() {
             job.set_state(State::Verifying, None);
-            inner.store.set_state(job.id, State::Verifying, None)?;
-            let p = final_path.clone();
-            let actual = tokio::task::spawn_blocking(move || checksum::hash_file(&p, algo)).await.map_err(|e| Error::Io(e.to_string()))??;
+            self.inner.store.set_state(job.id, State::Verifying, None)?;
+            let stop = cancel.clone();
+            let actual = tokio::task::spawn_blocking(move || checksum::hash_file_until(&path, algo, || stop.is_cancelled())).await.map_err(|e| Error::Io(e.to_string()))??;
             if !checksum::matches(&expected, &actual) {
                 return Err(Error::Checksum { expected, actual });
             }
@@ -1068,28 +1256,55 @@ impl Engine {
         job.segs.lock().unwrap().iter().any(|s| s.remaining() > 0)
     }
 
-    /// Picks work for a free connection: an idle unfinished segment first, otherwise
-    /// split the largest remaining segment in half (dynamic segmentation).
-    fn assign(&self, job: &Job, min_split: u64, resumable: bool) -> Option<usize> {
-        let mut segs = job.segs.lock().unwrap();
-        if let Some((i, _)) = segs.iter().enumerate().filter(|(_, s)| !s.active && s.remaining() > 0).max_by_key(|(_, s)| s.remaining()) {
-            segs[i].active = true;
-            return Some(i);
-        }
-        if !resumable {
+    /// Flushes the file, then saves how far it is. Order matters for crash safety: the stored progress
+    /// is never ahead of the data. `None` when nothing changed since `saved`.
+    fn save_progress(&self, job: &Job, file: &Arc<File>, saved: &[SegRecord]) -> Option<Saving> {
+        let snap = job.snapshot();
+        if snap == saved {
             return None;
         }
-        let (i, s) = segs.iter().enumerate().filter(|(_, s)| s.active && s.end != UNKNOWN_END).max_by_key(|(_, s)| s.remaining())?;
-        if s.remaining() < min_split * 2 {
-            return None;
-        }
-        let mid = s.pos + s.remaining() / 2;
-        let mid = mid - (mid % (64 * 1024)).min(mid - s.pos - 1); // align to 64 KiB when possible
-        let old_end = s.end;
-        segs[i].end = mid;
-        segs.push(Seg { start: mid, end: old_end, pos: mid, active: true, sample_pos: mid, speed: 0 });
-        Some(segs.len() - 1)
+        let (file, store, gate, old, id) = (file.clone(), self.inner.store.clone(), self.inner.flushes.clone(), saved.to_vec(), job.id);
+        Some(tokio::spawn(async move {
+            let _turn = gate.acquire_owned().await;
+            tokio::task::spawn_blocking(move || {
+                let t = Instant::now();
+                file.sync_data().map_err(Error::from_io)?;
+                store.update_segments(id, &old, &snap)?;
+                Ok((snap, t.elapsed()))
+            })
+            .await
+            .map_err(|e| Error::Io(e.to_string()))?
+        }))
     }
+}
+
+type Saving = tokio::task::JoinHandle<Result<(Vec<SegRecord>, Duration)>>;
+
+/// Picks work for a free connection: an idle unfinished segment first, otherwise
+/// split the largest remaining segment in half (dynamic segmentation).
+fn assign(job: &Job, min_split: u64, resumable: bool, sparse: bool) -> Option<usize> {
+    let mut segs = job.segs.lock().unwrap();
+    if let Some((i, _)) = segs.iter().enumerate().filter(|(_, s)| !s.active && s.remaining() > 0).max_by_key(|(_, s)| s.remaining()) {
+        segs[i].active = true;
+        return Some(i);
+    }
+    if !resumable {
+        return None;
+    }
+    let (i, s) = segs.iter().enumerate().filter(|(_, s)| s.active && s.end != UNKNOWN_END).max_by_key(|(_, s)| s.remaining())?;
+    if s.remaining() < min_split.max(1) * 2 {
+        return None;
+    }
+    let mut mid = s.pos + s.remaining() / 2;
+    if !sparse {
+        let written = segs.iter().map(|s| s.pos).max().unwrap_or(0);
+        mid = mid.min(written.max(s.pos) + MAX_GAP);
+    }
+    let mid = mid - (mid % (64 * 1024)).min(mid - s.pos - 1); // align to 64 KiB when possible
+    let old_end = s.end;
+    segs[i].end = mid;
+    segs.push(Seg { start: mid, end: old_end, pos: mid, active: true, sample_pos: mid, speed: 0 });
+    Some(segs.len() - 1)
 }
 
 fn window_speed(samples: &[(Instant, u64)], window: Duration) -> f64 {
@@ -1103,17 +1318,6 @@ fn window_speed(samples: &[(Instant, u64)], window: Duration) -> f64 {
     }
 }
 
-/// Flush data to disk, then save progress. Order matters for crash safety.
-async fn checkpoint(store: &Store, job: &Job, file: &Arc<File>) -> Result<()> {
-    let snap = job.snapshot();
-    let f = file.clone();
-    tokio::task::spawn_blocking(move || f.sync_data()).await.map_err(|e| Error::Io(e.to_string()))?.map_err(Error::from_io)?;
-    let store = store.clone();
-    let id = job.id;
-    tokio::task::spawn_blocking(move || store.save_segments(id, &snap)).await.map_err(|e| Error::Io(e.to_string()))??;
-    Ok(())
-}
-
 struct WorkerCtx {
     src: Source,
     file: Arc<File>,
@@ -1125,26 +1329,46 @@ struct WorkerCtx {
     want_range: bool,
     write_buffer: usize,
     read_timeout: Duration,
+    connect_timeout: Duration,
     max_retries: u32,
     retry_base: Duration,
     retry_max: Duration,
 }
 
+/// Progress that proves a connection works: only then does the retry counter start over. (Resetting it
+/// on any byte let a bad server cause endless retries.)
+const MEANINGFUL_BYTES: u64 = 64 * 1024;
+/// Connections that may give up in a row (each after its own retries) before the download stops.
+const MAX_ROUNDS: u32 = 3;
+/// How often a download that can't resume starts over from the beginning.
+const MAX_RESTARTS: u32 = 3;
+
 /// Writes `buf` at the segment's position, clamped to the segment's current end
 /// (another connection may have taken the upper half meanwhile). Returns true when the segment is done.
-fn commit(ctx: &WorkerCtx, idx: usize, buf: &mut Vec<u8>) -> Result<bool> {
-    if buf.is_empty() {
-        let s = ctx.job.segs.lock().unwrap()[idx];
-        return Ok(s.pos >= s.end);
-    }
+/// `buf` is always empty afterwards, whatever happened: its bytes belong at the position they were
+/// received for, so they must never survive into the next connection. The write runs on a blocking
+/// thread, so a busy disk can't hold up everything else.
+async fn commit(ctx: &WorkerCtx, idx: usize, buf: &mut Vec<u8>) -> Result<bool> {
     let (pos, end) = {
         let s = ctx.job.segs.lock().unwrap()[idx];
         (s.pos, s.end)
     };
     let n = (buf.len() as u64).min(end.saturating_sub(pos)) as usize;
-    if n > 0 {
-        platform::write_all_at(&ctx.file, &buf[..n], pos).map_err(Error::from_io)?;
+    if n == 0 {
+        buf.clear();
+        return Ok(pos >= end);
     }
+    let data = std::mem::take(buf);
+    let file = ctx.file.clone();
+    let (mut data, written) = tokio::task::spawn_blocking(move || {
+        let r = platform::write_all_at(&file, &data[..n], pos);
+        (data, r)
+    })
+    .await
+    .map_err(|e| Error::Io(format!("writing failed: {e}")))?;
+    data.clear();
+    *buf = data;
+    written.map_err(Error::from_io)?;
     let mut segs = ctx.job.segs.lock().unwrap();
     let s = &mut segs[idx];
     let new_pos = (pos + n as u64).min(s.end).max(s.pos);
@@ -1153,99 +1377,107 @@ fn commit(ctx: &WorkerCtx, idx: usize, buf: &mut Vec<u8>) -> Result<bool> {
     let done = s.pos >= s.end;
     drop(segs);
     ctx.job.downloaded.fetch_add(added, Ordering::Relaxed);
-    buf.clear();
     Ok(done)
+}
+
+/// Reads one connection's data into the file until the segment is done, the connection ends or the
+/// download is cancelled. `received` counts the bytes that arrived.
+async fn receive(ctx: &WorkerCtx, idx: usize, stream: &mut ByteStream, open_ended: bool, buf: &mut Vec<u8>, received: &mut u64) -> Result<()> {
+    loop {
+        let next = tokio::select! {
+            _ = ctx.cancel.cancelled() => return Err(Error::Cancelled),
+            n = tokio::time::timeout(ctx.read_timeout, stream.next()) => n,
+        };
+        let chunk = match next {
+            Err(_) => return Err(Error::Timeout),
+            Ok(Some(Err(e))) => return Err(e),
+            Ok(Some(Ok(chunk))) => chunk,
+            Ok(None) => {
+                let done = commit(ctx, idx, buf).await?;
+                if open_ended {
+                    // unknown length: the stream ending is the end of the file
+                    let mut segs = ctx.job.segs.lock().unwrap();
+                    segs[idx].end = segs[idx].pos;
+                    return Ok(());
+                }
+                return if done { Ok(()) } else { Err(Error::Network("connection closed early".into())) };
+            }
+        };
+        *received += chunk.len() as u64;
+        if ctx.quota.exhausted() {
+            ctx.job.quota_wait.store(true, Ordering::Relaxed);
+        }
+        // these bytes are here already: keep them even when cancelled while pacing
+        buf.extend_from_slice(&chunk);
+        let paced = async {
+            ctx.quota.acquire(chunk.len()).await;
+            ctx.job.limiter.acquire(chunk.len()).await;
+            ctx.limiter.acquire(chunk.len()).await;
+        };
+        tokio::select! {
+            _ = ctx.cancel.cancelled() => return Err(Error::Cancelled),
+            _ = paced => {}
+        }
+        ctx.job.quota_wait.store(false, Ordering::Relaxed);
+        if buf.len() >= ctx.write_buffer && commit(ctx, idx, buf).await? {
+            return Ok(());
+        }
+    }
 }
 
 async fn worker(ctx: Arc<WorkerCtx>, idx: usize) -> Result<()> {
     let mut attempt = 0u32;
+    let mut restarts = 0u32;
     let mut buf: Vec<u8> = Vec::with_capacity(ctx.write_buffer + 128 * 1024);
     loop {
         if ctx.cancel.is_cancelled() {
             return Err(Error::Cancelled);
         }
-        let (pos, end) = {
+        let (mut pos, end) = {
             let s = ctx.job.segs.lock().unwrap()[idx];
             (s.pos, s.end)
         };
         if pos >= end {
             return Ok(());
         }
+        if pos > 0 && !ctx.want_range {
+            // This server can't continue a file: start over from the first byte.
+            restarts += 1;
+            if restarts > MAX_RESTARTS {
+                return Err(Error::Interrupted);
+            }
+            let mut segs = ctx.job.segs.lock().unwrap();
+            segs[idx].pos = segs[idx].start;
+            segs[idx].sample_pos = segs[idx].start;
+            pos = segs[idx].pos;
+            ctx.job.downloaded.store(0, Ordering::Relaxed);
+        }
         let end_opt = if end == UNKNOWN_END { None } else { Some(end) };
         let opened = tokio::select! {
             _ = ctx.cancel.cancelled() => return Err(Error::Cancelled),
-            r = ctx.src.open(pos, end_opt, &ctx.validator, ctx.want_range && (pos > 0 || end_opt.is_some())) => r,
+            r = tokio::time::timeout(ctx.read_timeout + ctx.connect_timeout, ctx.src.open(pos, end_opt, &ctx.validator, ctx.want_range && (pos > 0 || end_opt.is_some()))) => r.unwrap_or(Err(Error::Timeout)),
         };
-        let result: Result<bool> = match opened {
-            Ok((mut stream, whole)) => {
-                if whole && pos > 0 {
-                    Err(Error::RangeNotHonoured)
-                } else {
-                    let mut got_data = false;
-                    let r: Result<bool> = loop {
-                        let next = tokio::select! {
-                            _ = ctx.cancel.cancelled() => {
-                                commit(&ctx, idx, &mut buf)?;
-                                return Err(Error::Cancelled);
-                            }
-                            n = tokio::time::timeout(ctx.read_timeout, stream.next()) => n,
-                        };
-                        match next {
-                            Err(_) => break Err(Error::Timeout),
-                            Ok(None) => {
-                                let done = commit(&ctx, idx, &mut buf)?;
-                                if end == UNKNOWN_END {
-                                    // unknown length: the stream ending is the end of the file
-                                    let mut segs = ctx.job.segs.lock().unwrap();
-                                    let p = segs[idx].pos;
-                                    segs[idx].end = p;
-                                    break Ok(true);
-                                }
-                                if done {
-                                    break Ok(true);
-                                }
-                                break Err(Error::Network("connection closed early".into()));
-                            }
-                            Ok(Some(Err(e))) => {
-                                commit(&ctx, idx, &mut buf)?;
-                                break Err(e);
-                            }
-                            Ok(Some(Ok(chunk))) => {
-                                if !got_data {
-                                    got_data = true;
-                                    attempt = 0;
-                                }
-                                if ctx.quota.exhausted() {
-                                    ctx.job.quota_wait.store(true, Ordering::Relaxed);
-                                }
-                                let paced = async {
-                                    ctx.quota.acquire(chunk.len()).await;
-                                    ctx.job.limiter.acquire(chunk.len()).await;
-                                    ctx.limiter.acquire(chunk.len()).await;
-                                };
-                                tokio::select! {
-                                    _ = ctx.cancel.cancelled() => {
-                                        commit(&ctx, idx, &mut buf)?;
-                                        return Err(Error::Cancelled);
-                                    }
-                                    _ = paced => {}
-                                }
-                                ctx.job.quota_wait.store(false, Ordering::Relaxed);
-                                buf.extend_from_slice(&chunk);
-                                if buf.len() >= ctx.write_buffer && commit(&ctx, idx, &mut buf)? {
-                                    break Ok(true);
-                                }
-                            }
-                        }
-                    };
-                    r
+        let since = Instant::now();
+        let mut received = 0u64;
+        let result = match opened {
+            Ok((_, whole)) if whole && pos > 0 => Err(Error::RangeNotHonoured),
+            Ok((mut stream, _)) => {
+                let r = receive(&ctx, idx, &mut stream, end == UNKNOWN_END, &mut buf, &mut received).await;
+                drop(stream);
+                // However the connection ended, what arrived is written now, at the place it belongs.
+                match (commit(&ctx, idx, &mut buf).await, r) {
+                    (Err(e), _) => Err(e),
+                    (Ok(true), Err(e)) if !matches!(e, Error::Cancelled) && end != UNKNOWN_END => Ok(()), // the last bytes were in the buffer
+                    (Ok(_), r) => r,
                 }
             }
             Err(e) => Err(e),
         };
+        if received >= MEANINGFUL_BYTES || (received > 0 && since.elapsed() >= ctx.read_timeout.max(Duration::from_secs(30))) {
+            attempt = 0;
+        }
         match result {
-            Ok(true) => return Ok(()),
-            Ok(false) => continue,
+            Ok(()) => return Ok(()),
             Err(e) if e.is_retryable() && attempt < ctx.max_retries => {
                 attempt += 1;
                 let base = ctx.retry_base.as_millis() as u64;
@@ -1257,6 +1489,65 @@ async fn worker(ctx: Arc<WorkerCtx>, idx: usize) -> Result<()> {
                 }
             }
             Err(e) => return Err(e),
+        }
+    }
+}
+
+impl Drop for Inner {
+    fn drop(&mut self) {
+        self.shutdown.cancel();
+        self.pump_wake.notify_one(); // lets the task that fills the slots end
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn job(total: u64) -> Job {
+        let rec = DownloadRecord {
+            id: 1,
+            url: String::new(),
+            final_url: String::new(),
+            file_path: String::new(),
+            total: Some(total),
+            resumable: true,
+            etag: None,
+            last_modified: None,
+            state: State::Downloading,
+            max_connections: 8,
+            checksum: None,
+            error: None,
+            headers: vec![],
+            downloaded: 0,
+            created_at: 0,
+            completed_at: None,
+            category: String::new(),
+            queue_id: 1,
+            queue_pos: 1,
+            speed_limit: 0,
+            media: None,
+        };
+        Job::new(&rec, vec![SegRecord { start: 0, end: total, pos: 0 }])
+    }
+
+    #[test]
+    fn parts_stay_close_together_on_drives_without_sparse_files() {
+        for (sparse, far) in [(true, true), (false, false)] {
+            let j = job(100 << 30);
+            for _ in 0..8 {
+                assign(&j, 1 << 20, true, sparse).unwrap();
+            }
+            let segs = j.snapshot();
+            assert_eq!(segs.len(), 8);
+            let furthest = segs.iter().map(|s| s.start).max().unwrap();
+            assert_eq!(furthest > 8 * MAX_GAP, far, "furthest part starts at {furthest}");
+            // together they still cover the file exactly once
+            let mut sorted = segs.clone();
+            sorted.sort_by_key(|s| s.start);
+            assert_eq!(sorted[0].start, 0);
+            assert_eq!(sorted.last().unwrap().end, 100 << 30);
+            assert!(sorted.windows(2).all(|w| w[0].end == w[1].start));
         }
     }
 }

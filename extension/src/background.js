@@ -3,7 +3,7 @@
 'use strict';
 
 if (typeof shouldTakeOver === 'undefined' && typeof importScripts === 'function') {
-  importScripts('rules.js'); // Chrome service worker; Firefox loads rules.js from the manifest
+  importScripts('rules.js', 'link.js'); // Chrome service worker; Firefox loads them from the manifest
 }
 
 const api = globalThis.browser ?? globalThis.chrome;
@@ -18,20 +18,80 @@ globalThis.falconDebug = falconDebug;
 
 // ------------------------------------------------------------------ talking to Falcon
 
-async function native(msg) {
+const link = makeLink(() => api.runtime.connectNative(FALCON_HOST), {
+  lastError: (port) => {
+    const e = port.error || api.runtime.lastError;
+    return e ? String(e.message || e) : '';
+  },
+});
+const native = (msg) => link.send(msg);
+
+// ------------------------------------------------------------------ what outlives the worker
+
+// The browser stops this script when it has nothing to do and starts it again later. What it has to
+// remember until the browser closes is kept in the browser's memory (never on the disk).
+const seen = new Set(); // downloads already looked at (each is decided once)
+const found = new Map(); // tabId -> [{ url, kind, mime, size, at }]: videos found on pages
+let altUntil = 0; // an Alt+click on a link lets the browser keep that download
+let workerStart = Date.now(); // when the extension first started since the browser did
+// at most 20 every 10 seconds, and the same address only once a minute (a page that starts its
+// download again after Falcon took it gets to keep it in the browser): more stay in the browser
+let gate = makeGate(20, 10000, 60000);
+
+const ready = (async () => {
   try {
-    return await api.runtime.sendNativeMessage(FALCON_HOST, msg);
+    const { state } = await api.storage.session.get('state');
+    if (!state) return;
+    for (const id of state.seen) seen.add(id);
+    for (const [tab, list] of state.found) if (!found.has(tab)) found.set(tab, list);
+    altUntil = Math.max(altUntil, state.altUntil);
+    workerStart = Math.min(workerStart, state.workerStart);
+    gate = makeGate(20, 10000, 60000, state.gate);
   } catch (e) {
-    return { ok: false, error: String((e && e.message) || e) };
+    note('no saved state', String(e));
   }
+})();
+
+let saving = null;
+function save() {
+  saving ??= setTimeout(async () => {
+    saving = null;
+    await ready;
+    const state = { seen: [...seen], found: [...found], altUntil, workerStart, gate: gate.state() };
+    await api.storage.session.set({ state }).catch((e) => note('state not saved', String(e)));
+  }, 100);
 }
+
+/** True the first time a download comes by. */
+function firstTime(id) {
+  if (seen.has(id)) return false;
+  seen.add(id);
+  if (seen.size > 500) seen.delete(seen.values().next().value);
+  save();
+  return true;
+}
+
+// ------------------------------------------------------------------ Falcon's rules
 
 let config = null;
 let configAt = 0;
+let asking = null; // many downloads at once ask together
 
 /** Falcon's rules: fresh while Falcon runs, otherwise the last ones it gave. */
 async function currentConfig() {
   if (config && Date.now() - configAt < 30000) return config;
+  asking ??= askConfig().finally(() => (asking = null));
+  return asking;
+}
+
+/** The rules known now, at once; new ones are asked for meanwhile. For what a page waits to show. */
+async function knownConfig() {
+  const fresh = currentConfig();
+  config ??= (await api.storage.local.get('config')).config || null;
+  return config ?? fresh;
+}
+
+async function askConfig() {
   const r = await native({ type: 'get_config' });
   if (r && r.ok && r.data && typeof r.data === 'object' && 'enabled' in r.data) {
     config = r.data;
@@ -61,21 +121,20 @@ function baseName(p) {
 
 // ------------------------------------------------------------------ download takeover
 
-let altUntil = 0; // an Alt+click on a link lets the browser keep that download
-
-// Guards against floods. When the browser starts it reports every download in its history as
-// "created"; those must never go to Falcon (that sent thousands of old downloads at once).
-const workerStart = Date.now();
-// at most 20 every 10 seconds, and the same address only once a minute (a page that starts its
-// download again after Falcon took it gets to keep it in the browser): more stay in the browser
-const gate = makeGate(20, 10000, 60000);
+// Guards against floods. When the browser starts it can report every download in its history as
+// "created"; those must never go to Falcon.
 
 /** A download the user just started (not one from the browser's history or from before a restart). */
 const isFresh = (item) => isFreshDownload(item, Date.now(), workerStart);
-const allowSend = (url) => gate(url, Date.now());
+const allowSend = (url) => {
+  const r = gate(url, Date.now());
+  save();
+  return r;
+};
 globalThis.falconGuards = { isFresh, allowSend };
 
 async function takeOver(item) {
+  await ready;
   if (item.byExtensionId && item.byExtensionId === api.runtime.id) return false;
   if (!isFresh(item)) {
     note('skip old', item.id, item.url, item.startTime);
@@ -93,9 +152,9 @@ async function takeOver(item) {
   const decision = shouldTakeOver(d, cfg, { altHeld: Date.now() < altUntil });
   note('decide', item.id, d.url, d.filename, decision.reason, !!cfg);
   if (!decision.take) return false;
-  const gate = allowSend(url);
-  if (gate !== 'ok') {
-    note('held back', item.id, gate);
+  const allowed = allowSend(url);
+  if (allowed !== 'ok') {
+    note('held back', item.id, allowed);
     return false;
   }
   const cookies = await cookieHeader(url, item.incognito);
@@ -116,33 +175,32 @@ async function takeOver(item) {
   if (!r || !r.ok) return false; // Falcon not there: the browser keeps the download
   try {
     // Falcon has it: stop the browser's copy. A file the browser already finished stays where it is
-    // (Falcon never deletes files from the browser's downloads).
+    // (Falcon never deletes files from the browser's downloads). The entry only goes from the
+    // browser's list when the download is saved in Falcon's: while Falcon still asks the user, it
+    // stays, so that it can be started again there.
     const [cur] = await api.downloads.search({ id: item.id });
     if (cur && cur.state === 'in_progress') {
       await api.downloads.cancel(item.id).catch(() => {});
-      await api.downloads.erase({ id: item.id });
+      if (r.data && r.data.stored) await api.downloads.erase({ id: item.id });
     }
-  } catch (_) {}
+  } catch (e) {
+    note('not stopped in the browser', item.id, String(e));
+  }
   return true;
 }
-
-const seen = new Set(); // downloads already looked at (each is decided once)
 
 if (api.downloads.onDeterminingFilename) {
   // Chrome and Edge: the file name and type are known here, before anything is saved.
   api.downloads.onDeterminingFilename.addListener((item, suggest) => {
     note('determining', item.id, item.url);
-    if (seen.has(item.id)) {
-      suggest();
-      return;
-    }
-    seen.add(item.id);
-    takeOver(item).then(
-      (taken) => {
-        if (!taken) suggest();
-      },
-      () => suggest(),
-    );
+    ready
+      .then(() => firstTime(item.id) && takeOver(item))
+      .then(
+        (taken) => {
+          if (!taken) suggest();
+        },
+        () => suggest(),
+      );
     return true;
   });
   // When something else names the file (another extension, or an automation tool), Chrome skips
@@ -152,36 +210,33 @@ if (api.downloads.onDeterminingFilename) {
     // Some downloads skip the file-naming step (a saved "always ask" choice, other extensions,
     // automation). Decide those here: hold the browser's copy while Falcon is asked.
     setTimeout(async () => {
-      if (seen.has(item.id)) return;
-      seen.add(item.id);
+      await ready;
+      if (!firstTime(item.id)) return;
       const [cur] = await api.downloads.search({ id: item.id });
       if (!cur || cur.state !== 'in_progress' || !isFresh(cur)) return; // history, finished or broken: not ours
-      const wasRunning = cur.state === 'in_progress';
-      if (wasRunning) await api.downloads.pause(item.id).catch(() => {});
-      const taken = await takeOver(cur);
-      if (!taken && wasRunning) await api.downloads.resume(item.id).catch(() => {});
+      const paused = await api.downloads.pause(item.id).then(() => true, () => false);
+      const taken = await takeOver(cur).catch(() => false);
+      if (!taken && paused) await api.downloads.resume(item.id).catch(() => {});
     }, 250);
   });
 } else {
   // Firefox
-  api.downloads.onCreated.addListener((item) => {
-    if (seen.has(item.id)) return;
-    seen.add(item.id);
-    takeOver(item);
+  api.downloads.onCreated.addListener(async (item) => {
+    await ready;
+    if (firstTime(item.id)) await takeOver(item);
   });
 }
 
 // ------------------------------------------------------------------ videos found on pages
 
-const found = new Map(); // tabId -> [{ url, kind, mime, size, at }]
-
 function addFound(tabId, entry) {
-  if (tabId < 0) return;
+  if (tabId < 0 || entry.url.length > 8192) return;
   const list = found.get(tabId) || [];
   if (list.some((x) => x.url === entry.url)) return;
   list.push(entry);
   if (list.length > 30) list.shift();
   found.set(tabId, list);
+  save();
   api.action.setBadgeText({ tabId, text: String(list.length) }).catch(() => {});
   api.action.setBadgeBackgroundColor({ tabId, color: '#2F6BFF' }).catch(() => {});
 }
@@ -213,10 +268,13 @@ api.webRequest.onHeadersReceived.addListener(
 api.tabs.onUpdated.addListener((tabId, change) => {
   if (change.status === 'loading' && change.url) {
     found.delete(tabId);
+    save();
     api.action.setBadgeText({ tabId, text: '' }).catch(() => {});
   }
 });
-api.tabs.onRemoved.addListener((tabId) => found.delete(tabId));
+api.tabs.onRemoved.addListener((tabId) => {
+  if (found.delete(tabId)) save();
+});
 
 /** The stream to offer for a tab: the first playlist seen (usually the master playlist). */
 function bestFound(tabId) {
@@ -283,56 +341,82 @@ async function downloadAllLinks(tab, onlySelection) {
   }
   if (!links.length) return { ok: false, error: 'No links on this page' };
   const ua = navigator.userAgent;
+  // each link gets the cookies its own address would get; links in the same folder share them
   const cookieCache = new Map();
+  const items = [];
+  let room = 12e6; // Falcon takes 16 MB in one message
   for (const l of links) {
-    const host = hostOf(l.url);
-    if (!cookieCache.has(host) && cookieCache.size < 30) cookieCache.set(host, await cookieHeader(l.url, tab.incognito));
-    l.cookies = cookieCache.get(host) || undefined;
+    const folder = folderOf(l.url);
+    if (folder && !cookieCache.has(folder) && cookieCache.size < 300) cookieCache.set(folder, await cookieHeader(folder, tab.incognito));
+    l.cookies = cookieCache.get(folder) || undefined;
     l.referrer = tab.url;
     l.user_agent = ua;
+    room -= 2 * JSON.stringify(l).length;
+    if (room < 0) break;
+    items.push(l);
   }
-  return native({ type: 'links', page: tab.url, items: links });
+  return native({ type: 'links', page: tab.url, items });
 }
 
-api.contextMenus.onClicked.addListener(async (info, tab) => {
+/** A menu has no place for a message: the button shows a mark, with the reason when pointed at. */
+function tell(tab, r) {
+  if (!tab || (r && r.ok)) return;
+  const why = (r && r.error) || "Falcon isn't reachable";
+  api.action.setBadgeText({ tabId: tab.id, text: '!' }).catch(() => {});
+  api.action.setTitle({ tabId: tab.id, title: `Falcon: ${why}` }).catch(() => {});
+  setTimeout(() => {
+    const n = (found.get(tab.id) || []).length;
+    api.action.setBadgeText({ tabId: tab.id, text: n ? String(n) : '' }).catch(() => {});
+    api.action.setTitle({ tabId: tab.id, title: 'Falcon' }).catch(() => {});
+  }, 8000);
+}
+
+async function menuClick(info, tab) {
   if (info.menuItemId === 'falcon-link' && info.linkUrl) {
     const cookies = await cookieHeader(info.linkUrl, tab && tab.incognito);
-    await native({
+    return native({
       type: 'download',
       item: { url: info.linkUrl, referrer: info.pageUrl || undefined, cookies: cookies || undefined, user_agent: navigator.userAgent, title: info.linkText || undefined },
     });
-  } else if (info.menuItemId === 'falcon-all' && tab) {
-    await downloadAllLinks(tab, !!info.selectionText);
-  } else if (info.menuItemId === 'falcon-media' && tab) {
-    const src = info.srcUrl || '';
-    if (/^(https?):/i.test(src)) await sendMedia({ url: src, kind: mediaKind(src, '') }, tab);
-    else {
-      const best = bestFound(tab.id);
-      if (best) await sendMedia(best, tab);
-    }
   }
+  if (info.menuItemId === 'falcon-all' && tab) return downloadAllLinks(tab, !!info.selectionText);
+  if (info.menuItemId === 'falcon-media' && tab) return sendVideo(info.srcUrl, tab);
+  return { ok: true };
+}
+
+api.contextMenus.onClicked.addListener(async (info, tab) => {
+  await ready;
+  tell(tab, await menuClick(info, tab).catch((e) => ({ ok: false, error: String(e) })));
 });
+
+/** A video with an address of its own, or the stream found on its page. */
+function sendVideo(src, tab) {
+  if (/^https?:/i.test(src || '')) return sendMedia({ url: src, kind: mediaKind(src, '') }, tab);
+  const best = bestFound(tab.id);
+  return best ? sendMedia(best, tab) : { ok: false, error: 'No video found yet. Start playing it, then try again.' };
+}
 
 // ------------------------------------------------------------------ messages from the page button and the popup
 
 api.runtime.onMessage.addListener((msg, sender, reply) => {
   if (sender.id !== api.runtime.id || !msg || typeof msg !== 'object') return false;
   (async () => {
+    await ready;
     const tab = sender.tab;
+    // pages can't send these; only the popup shows another tab's videos
+    if (tab && String(msg.cmd).startsWith('popup-') && !String(sender.url).startsWith(api.runtime.getURL(''))) return { ok: false };
     switch (msg.cmd) {
       case 'alt':
         altUntil = Date.now() + 4000;
+        save();
         return { ok: true };
       case 'state': {
-        const cfg = await currentConfig();
+        const cfg = await knownConfig();
         return { videoButton: !cfg || cfg.videoButton !== false, found: tab ? (found.get(tab.id) || []).length : 0 };
       }
       case 'video': {
         if (!tab) return { ok: false };
-        const src = typeof msg.src === 'string' ? msg.src : '';
-        if (/^https?:/i.test(src)) return sendMedia({ url: src, kind: mediaKind(src, '') }, tab);
-        const best = bestFound(tab.id);
-        return best ? sendMedia(best, tab) : { ok: false, error: 'No video found yet. Start playing it, then try again.' };
+        return sendVideo(typeof msg.src === 'string' ? msg.src : '', tab);
       }
       // popup (no sender.tab): it passes the tab it shows
       case 'popup-state': {

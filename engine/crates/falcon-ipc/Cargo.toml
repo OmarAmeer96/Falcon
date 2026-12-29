@@ -6,6 +6,10 @@ license.workspace = true
 publish.workspace = true
 description = "Local connection between Falcon's browser host and the running app"
 
+[features]
+# Lets environment variables redirect Falcon's parts. Only for test builds, never for a release.
+test-overrides = []
+
 [dependencies]
 tokio = { workspace = true }
 serde = { workspace = true }
@@ -13,3 +17,13 @@ serde_json = { workspace = true }
 
 [dev-dependencies]
 tokio = { workspace = true }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = [
+  "Win32_Foundation",
+  "Win32_Security",
+  "Win32_Security_Authorization",
+  "Win32_Security_Cryptography",
+  "Win32_System_Pipes",
+  "Win32_System_Threading",
+] }

@@ -1158,7 +1158,7 @@ class SAr extends S {
 
   @override
   String get loginsSub =>
-      'تُحفظ في مدير بيانات الاعتماد في Windows وتُستخدم عندما يطلب موقع من Falcon تسجيل الدخول. المواقع التي تستخدم تسجيل دخول Windows تعمل بحسابك في Windows.';
+      'تُحفظ في مدير بيانات الاعتماد في Windows وتُستخدم عندما يطلب موقع من Falcon تسجيل الدخول. تُرسل البيانات فقط إلى الموقع الذي تكتبه؛ اكتب ‎*.example.com لتشمل نطاقاته الفرعية. مواقع شبكتك المحلية التي تستخدم تسجيل دخول Windows تعمل بحسابك في Windows.';
 
   @override
   String get loginAdd => 'إضافة بيانات دخول';
@@ -1272,4 +1272,63 @@ class SAr extends S {
     );
     return '$_temp0';
   }
+
+  @override
+  String browserFull(int n) {
+    return 'يوجد $n تنزيل في الانتظار في Falcon. ستبقى التنزيلات الجديدة في متصفحك.';
+  }
+
+  @override
+  String get browserAgain =>
+      'أغلقت هذا التنزيل في Falcon قبل لحظات، لذلك سيبقى في متصفحك.';
+
+  @override
+  String browserProblem(String reason) {
+    return 'لا يستطيع متصفحك الوصول إلى Falcon: $reason';
+  }
+
+  @override
+  String notifyMore(int n) {
+    String _temp0 = intl.Intl.pluralLogic(
+      n,
+      locale: localeName,
+      other: '$n تنزيل آخر اكتمل أو توقف',
+      many: '$n تنزيلًا آخر اكتمل أو توقف',
+      few: '$n تنزيلات أخرى اكتملت أو توقفت',
+      two: 'تنزيلان آخران اكتملا أو توقفا',
+      one: 'تنزيل آخر اكتمل أو توقف',
+      zero: 'لا تنزيلات أخرى',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get updPage => 'فتح صفحة التنزيل';
+
+  @override
+  String get updByHand => 'لا يستطيع Falcon التحقق من مصدره، لذا ثبّته بنفسك.';
+
+  @override
+  String get startSafe =>
+      'توقف Falcon فجأة في آخر مرتين بدأ فيهما. كل شيء متوقف مؤقتًا الآن، والمتصفح يحتفظ بتنزيلاته. استأنف تنزيلاتك من هنا، وأعد تفعيل المتصفح من الإعدادات > المتصفح.';
+
+  @override
+  String get startRestored =>
+      'كانت قائمة التنزيلات تالفة، ففتح Falcon أحدث نسخة منها (عمرها بضعة أيام على الأكثر).';
+
+  @override
+  String startSettingsProblem(String error) {
+    return 'تعذر على Falcon تطبيق إعدادات الشبكة والأمان، لذلك لن يبدأ أي تنزيل: $error راجع الإعدادات ثم شغّل Falcon من جديد.';
+  }
+
+  @override
+  String get startEmpty =>
+      'كانت قائمة التنزيلات تالفة ولا توجد نسخة منها، لذا تبدأ فارغة. ملفاتك التي نزّلتها ما زالت موجودة.';
+
+  @override
+  String get startFailed => 'تعذّر بدء Falcon';
+
+  @override
+  String get startFailedSub =>
+      'أغلق هذه النافذة ثم أعد تشغيل الجهاز وحاول مرة أخرى. ملفاتك التي نزّلتها لم تتأثر.';
 }

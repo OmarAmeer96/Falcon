@@ -1,6 +1,6 @@
 # Architecture (approved by Omar on 2026-12-25)
 
-App name: **Falcon** (chosen by Omar on 2026-12-25). The repository was called IDM-Plus until 2026-12-26 and is now Falcon.
+App name: **Falcon** (chosen by Omar on 2026-12-25).
 Windows 10/11 first. The engine is portable Rust; only a thin `platform` layer is Windows-specific.
 Running cost is zero: no server, no telemetry, no accounts.
 
@@ -9,7 +9,7 @@ Running cost is zero: no server, no telemetry, no accounts.
 ```
  Browser (Chrome / Edge / Firefox)
    MV3 extension ──native messaging (stdin/stdout JSON)──► falcon-host.exe (Rust, tiny)
-                                                              │ local named pipe \\.\pipe\falcon-<user>
+                                                              │ private named pipe, random name
  Flutter Windows app (Riverpod) ◄──── flutter_rust_bridge ───► falcon-engine (Rust, in-process)
    UI, tray, notifications,                                   │
    taskbar progress, settings                                  ├─ SQLite (WAL) state: downloads, segments, queues, rules
@@ -21,12 +21,13 @@ Running cost is zero: no server, no telemetry, no accounts.
 
 | Path | What |
 |---|---|
-| `engine/crates/core` | Portable engine: scheduler, segmenter, HTTP/HTTPS/FTP, retries, limiter, queues, checksums, HLS/DASH, grabber |
-| `engine/crates/store` | SQLite schema and migrations (`rusqlite`, bundled SQLite, WAL mode) |
-| `engine/crates/platform` | Windows-only bits behind `cfg(windows)`: system proxy/PAC (WinHTTP), shutdown/sleep, Defender scan, Mark-of-the-Web, Credential Manager |
-| `engine/crates/ffi` | The `flutter_rust_bridge` API surface the app calls |
-| `engine/crates/host` | Native messaging host exe that relays browser requests to the app over a named pipe |
-| `engine/crates/testserver` | Local fault-injecting HTTP and FTP server used by all tests |
+| `engine/crates/falcon-core` | The engine: slots and queues, segments, HTTP/HTTPS/FTP, retries, limits, checksums, HLS/DASH, grabber, scheduler, updates, the SQLite list (`store.rs`), and the few Windows-only parts (proxy, NTLM, DPAPI, Credential Manager, marks) |
+| `engine/crates/falcon-ipc` | The private pipe between the browser's helper and Falcon |
+| `engine/crates/falcon-host` | Native messaging host exe that relays browser requests to the app over that pipe |
+| `engine/crates/falcon-cli` | Command line for tests and benchmarks |
+| `engine/crates/falcon-testserver` | Local fault-injecting HTTP and FTP server used by all tests |
+| `engine/crates/falcon-stress` | Flood, hang and soak tests; runs only on GitHub Actions |
+| `app/rust` | The `flutter_rust_bridge` API the app calls |
 | `app/` | Flutter Windows app (Riverpod, en + ar with full RTL) |
 | `extension/` | One MV3 source, built for Chromium (service worker) and Firefox (background script) |
 | `installer/` | Inno Setup script (free) producing the `.exe` installer and uninstaller |
@@ -37,7 +38,7 @@ Running cost is zero: no server, no telemetry, no accounts.
 1. **Probe**: HEAD (or ranged GET `bytes=0-0`) to learn size, `Accept-Ranges`, `ETag`, `Last-Modified`, filename (`Content-Disposition` with RFC 5987 `filename*`, so Arabic names decode correctly).
 2. **Plan**: create the `.part` file, check free disk space first, store the download and its first segment in SQLite.
 3. **Dynamic segmentation**: start with one connection. Each time a connection is free and adding one still speeds things up (up to the 1–32 limit), split the **largest remaining segment** at its midpoint (never below 1 MiB). The running worker's end offset is shrunk atomically, the new worker takes the upper half. Same as IDM's "smart" splitting.
-4. **Durability**: data is flushed to disk *before* the segment's progress is committed in SQLite (every ~2 MiB or 1 s). After a crash or power cut, at most the last un-committed chunk is fetched again; nothing is ever marked done that isn't on disk.
+4. **Durability**: data is flushed to disk *before* the segment's progress is committed in SQLite (every 3 s or 32 MB, and when a download stops). After a crash or power cut, at most the last un-committed chunk is fetched again; nothing is ever marked done that isn't on disk. In between, the progress is noted each second without a flush. That note counts only if the computer hasn't restarted since (`platform::boot_id`), because then the system still has the data: a killed Falcon loses about a second.
 5. **Resume validation**: on resume, compare stored `ETag` / `Last-Modified` / length (and send `If-Range`). If the file changed on the server, stop and ask (or restart, per setting) instead of producing a corrupt file.
 6. **No range support**: fall back to one connection; resume then means restart, and the UI says so.
 7. **Retries**: exponential backoff with jitter, read timeouts to detect silent drops, per-error rules (403/410 = link expired, 416 = range problem, 5xx = retry).
@@ -76,11 +77,11 @@ Real numbers are reported at every milestone in PROGRESS.md and the pre-release 
 - HTTP/HTTPS: `reqwest`/`hyper` with `rustls` and the Windows certificate store (so company CAs work).
 - FTP: `suppaftp` (with `REST` for resume and segmenting).
 - Proxies: HTTP, HTTPS and SOCKS5, plus Windows system proxy settings and PAC (resolved through WinHTTP).
-- Auth: Basic in-engine; NTLM and Negotiate/Kerberos through Windows SSPI; saved logins in Windows Credential Manager (`keyring`).
+- Auth: Basic in-engine; NTLM and Negotiate/Kerberos through Windows SSPI; saved logins in Windows Credential Manager. Each login and cookie goes only to the site it belongs to (`web.rs`).
 
 ## Browser integration (M3)
 
-- Extension sees new downloads (`downloads.onCreated` / `onDeterminingFilename`), cancels the browser's copy and hands URL, cookies (`cookies` API, includes HttpOnly), referrer and user agent to the host.
+- Extension sees new downloads (`downloads.onCreated` / `onDeterminingFilename`), hands URL, cookies (`cookies` API, includes HttpOnly), referrer and user agent to the host. The browser's copy is cancelled only when Falcon says it has taken the download.
 - Context menus: "Download with Falcon", "Download all links with Falcon".
 - Rules by file type, size and site; a modifier key to skip takeover once.
 - Media: watches requests for direct media and `.m3u8` / `.mpd` manifests, shows a small in-page button with quality choice. Only **unencrypted** streams; tracks are merged with FFmpeg. No DRM bypass.
@@ -89,14 +90,13 @@ Real numbers are reported at every milestone in PROGRESS.md and the pre-release 
 ## Build, test, ship
 
 - **Rust tests** run on the Linux cloud machine against `testserver`, which simulates drops, slow links, no range support, expired links and changed files. The 5 GB crash test kills the engine process mid-download, resumes, and compares SHA-256 (the server generates content from a seed, so no 5 GB fixture is stored).
-- **Windows CI** (GitHub Actions `windows-latest`) builds Rust + Flutter, runs widget and integration tests, the 1,000-row smoothness test, a smaller kill-and-resume test, and builds the installer. It runs only on commits that ask for it (`[win-ci]` in the message) or on release tags, to stay inside the free allowance.
+- **Windows CI** (GitHub Actions `windows-latest`) builds Rust + Flutter, runs widget and integration tests, the 5,000-row smoothness test, a smaller kill-and-resume test, and builds the installer. It runs only on commits that ask for it (`[win-ci]` in the message) or on release tags, to stay inside the free allowance.
 - **Results**: this session can read Actions logs but can't download Actions artifacts, so the runner pushes screenshots and test reports to a `ci-results` branch, and publishes the installer as a GitHub **pre-release** itself.
 - **Installer**: Inno Setup, per-user install in `%LOCALAPPDATA%\Programs` (no admin prompt), VC++ runtime DLLs bundled next to the exe, clean uninstall of registry keys, startup entry and native host manifests (user data removal optional).
 - **Not code-signed**: signing certificates cost money, so Windows SmartScreen will show "unknown publisher" on first run.
 
-## Auto-update while the repo is private (proposal)
+## Updates
 
-A private repo can't serve updates without a credential, and baking a token into the app would let anyone who has the exe read the whole repo. Proposed free method:
-
-- **Now**: in Settings, you paste a **fine-grained GitHub token, read-only, for the Falcon repository only**. It's stored in Windows Credential Manager, never in the build. The app checks the latest pre-release via the GitHub API, downloads the installer, checks its SHA-256 and an Ed25519 signature (key kept as an Actions secret), then runs it silently.
-- **Later, if you want updates for other people**: a separate public "releases only" repo with no source code, so no token is needed. That is publishing, so only on your OK.
+- Falcon checks the latest release through GitHub's API. While the repository is private, that needs a **fine-grained GitHub token, read-only, for the Falcon repository only**, pasted in Settings and kept in Windows Credential Manager. It goes to GitHub's API and nowhere else.
+- It installs one only with an Ed25519 signature by a key that only the maker has (`docs/RELEASING.md`). The public key is built into Falcon (`release/update-key.pub`); the private key is never in the repository or on GitHub. Older versions are refused.
+- **Later, if you want updates for other people**: a separate public "releases only" repository with no source code, so no token is needed.

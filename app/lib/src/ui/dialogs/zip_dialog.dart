@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../engine/advanced_api.dart';
@@ -9,6 +9,7 @@ import '../format.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'dialog_frame.dart';
+import '../actions.dart';
 
 /// Lists the files inside a ZIP on the server (reading only its directory) and downloads just
 /// the chosen ones into `dir`.
@@ -72,6 +73,7 @@ class _ZipPreviewDialogState extends ConsumerState<ZipPreviewDialog> {
     final c = context.fc;
     final l = context.l;
     final entries = _entries;
+    final free = {for (final e in entries ?? const <ZipEntryInfo>[]) if (!e.encrypted) e.name};
     final size = entries == null ? 0 : entries.where((e) => _picked.contains(e.name)).fold<int>(0, (a, e) => a + e.size);
     return DialogFrame(
       title: l.zipTitle(widget.name),
@@ -91,8 +93,8 @@ class _ZipPreviewDialogState extends ConsumerState<ZipPreviewDialog> {
                   children: [
                     Checkbox(
                       key: const Key('zip-all'),
-                      value: _picked.length == entries.length && entries.isNotEmpty,
-                      onChanged: (v) => setState(() => v == true ? _picked.addAll(entries.map((e) => e.name)) : _picked.clear()),
+                      value: _picked.isNotEmpty && _picked.length == free.length,
+                      onChanged: (v) => setState(() => v == true ? _picked.addAll(free) : _picked.clear()),
                     ),
                     Text(l.zipSelectAll, style: ui(13, c.text)),
                     const Spacer(),
@@ -123,7 +125,7 @@ class _ZipPreviewDialogState extends ConsumerState<ZipPreviewDialog> {
               ],
             ),
       actions: [
-        if (_done != null && Platform.isWindows) FButton(label: l.openFolder, onPressed: () => Process.run('explorer.exe', [_target])),
+        if (_done != null) FButton(label: l.openFolder, onPressed: () => FalconActions(ref, context).openInShell(_target)),
         const Spacer(),
         FButton(label: l.cancel, onPressed: () => Navigator.pop(context)),
         const SizedBox(width: 8),

@@ -99,9 +99,22 @@ pub fn parse_list(text: &str) -> Vec<ListItem> {
     out
 }
 
+/// A list to share or import again: without a login in the address, and without line breaks in
+/// the fields (each would start a field or an item of its own).
+fn clean(i: &ListItem) -> ListItem {
+    let one_line = |s: &str| s.split(['\r', '\n']).collect::<Vec<_>>().join(" ").trim().to_string();
+    let field = |s: &Option<String>| s.as_deref().map(one_line).filter(|s| !s.is_empty());
+    let url = match crate::web::split_login(&i.url) {
+        Ok((u, Some(_))) => u.to_string(),
+        // a browser ignores these inside an address
+        _ => i.url.replace(['\r', '\n', '\t'], ""),
+    };
+    ListItem { url, filename: field(&i.filename), referer: field(&i.referer), user_agent: field(&i.user_agent), cookie: field(&i.cookie), category: i.category.clone(), sha256: i.sha256.clone() }
+}
+
 pub fn export_text(items: &[ListItem]) -> String {
     let mut s = String::new();
-    for i in items {
+    for i in items.iter().map(clean) {
         s.push_str(&i.url);
         s.push_str("\r\n");
     }
@@ -109,12 +122,12 @@ pub fn export_text(items: &[ListItem]) -> String {
 }
 
 pub fn export_json(items: &[ListItem]) -> String {
-    serde_json::to_string_pretty(&JsonExport { falcon_export: 1, downloads: items.to_vec() }).unwrap_or_default()
+    serde_json::to_string_pretty(&JsonExport { falcon_export: 1, downloads: items.iter().map(clean).collect() }).unwrap_or_default()
 }
 
 pub fn export_ef2(items: &[ListItem]) -> String {
     let mut s = String::new();
-    for i in items {
+    for i in items.iter().map(clean) {
         s.push_str("<\r\n");
         s.push_str(&i.url);
         s.push_str("\r\n");
@@ -151,6 +164,16 @@ mod tests {
         let text = export_ef2(&items);
         assert_eq!(parse_list(&text), items);
         assert_eq!(items[0].headers().len(), 2);
+    }
+
+    #[test]
+    fn exports_hold_no_password_and_no_extra_lines() {
+        let items = vec![ListItem { url: "ftp://me:pw@a.test/f.iso".into(), referer: Some("https://a.test/\r\n>\r\n<\r\nhttps://evil.test/x.exe".into()), ..Default::default() }];
+        for text in [export_text(&items), export_ef2(&items), export_json(&items)] {
+            assert!(!text.contains("pw"), "{text}");
+            let back = parse_list(&text);
+            assert_eq!(back.iter().map(|i| i.url.as_str()).collect::<Vec<_>>(), ["ftp://a.test/f.iso"], "{text}");
+        }
     }
 
     #[test]

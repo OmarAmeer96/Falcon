@@ -1,7 +1,8 @@
 import 'dart:async';
+import 'dart:collection';
 import 'dart:io';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:launch_at_startup/launch_at_startup.dart';
@@ -17,10 +18,15 @@ import '../engine/providers.dart';
 import '../l10n/gen/app_localizations.dart';
 import '../rust/api/window.dart' as win;
 import '../settings/app_settings.dart';
+import '../ui/dialogs/links_dialog.dart' show PageLink;
 import '../ui/dialogs/new_download_dialog.dart';
 import '../ui/dialogs/scheduler_dialog.dart';
 import '../ui/popup.dart';
+import '../ui/shell.dart' show startNotice, startNoticeText;
 import '../ui/settings_page.dart' show installUpdateHook, showSettings;
+import 'args.dart';
+import 'burst.dart';
+import 'inbox.dart';
 
 /// Used to open dialogs from the tray, notifications and the clipboard watcher.
 final navigatorKey = GlobalKey<NavigatorState>();
@@ -28,9 +34,12 @@ final navigatorKey = GlobalKey<NavigatorState>();
 /// Windows integration: tray, closing to the tray, taskbar progress, notifications,
 /// start with Windows and the clipboard watcher. Nothing here runs in widget tests.
 class Desktop with TrayListener, WindowListener {
-  Desktop(this.container, this.engine);
+  Desktop(this.container, this.engine, {required this.started});
   final ProviderContainer container;
   final EngineApi engine;
+
+  /// When this process started.
+  final DateTime started;
 
   bool _inTray = false;
   bool _minimized = false;
@@ -44,45 +53,45 @@ class Desktop with TrayListener, WindowListener {
   StreamSubscription<String>? _clipSub;
   final _active = <int, DownloadItem>{};
   int _lastPct = -1;
+
+  /// Addresses offered from the clipboard, the latest last.
   final _offered = <String>{};
+  static const _maxOffered = 200;
+
+  /// Everything from outside goes through here: one window at a time, limits, an answer for the browser.
+  late final BrowserBridge _bridge = BrowserBridge(container, engine, context: () => navigatorKey.currentContext, show: showWindow, present: present, notice: _tell);
+
+  /// Downloads another program may add through the command line without a question.
+  final _unasked = Burst(500, const Duration(minutes: 1));
 
   static bool get supported => Platform.isWindows;
 
   S get l => lookupS(Locale(container.read(settingsProvider).locale));
 
-  /// Command line: `falcon.exe <url>... [--dir D] [--name N] [--silent] [--minimized]`.
-  /// One address opens "New download" (or starts at once with --silent); several go to the main queue.
-  Future<void> handleArgs(List<String> args) async {
-    final urls = <String>[];
-    String? dir, name;
-    var silent = false;
-    if (args.any((a) => a.trim() == '--quit')) {
+  /// Does what the command line asks: one address opens "New download" (or starts at once with --silent);
+  /// several go to the main queue.
+  Future<void> handleArgs(Args args) async {
+    if (args.quit) {
       // `falcon.exe --quit`: the same as Quit in the tray menu
       await quit();
       return;
     }
-    for (var i = 0; i < args.length; i++) {
-      final a = args[i].trim();
-      if (a == '--silent' || a == '/s') {
-        silent = true;
-      } else if (a == '--dir' && i + 1 < args.length) {
-        dir = args[++i];
-      } else if (a == '--name' && i + 1 < args.length) {
-        name = args[++i];
-      } else if (RegExp(r'^(https?|ftp)://', caseSensitive: false).hasMatch(a)) {
-        urls.add(a);
-      }
-    }
+    final Args(:urls, :dir, :name, :silent) = args;
     if (urls.isEmpty) return;
-    final s = container.read(settingsProvider);
     if (urls.length == 1 && !silent) {
-      unawaited(_openNewDownload(urls.single));
+      unawaited(_bridge.offer(PageLink(url: urls.single, title: name)));
       return;
     }
+    final s = container.read(settingsProvider);
+    final adds = <AddArgs>[];
     for (final u in urls) {
-      final file = Uri.tryParse(u)?.pathSegments.where((p) => p.isNotEmpty).lastOrNull ?? '';
-      final cat = await engine.classify(Uri.decodeComponent(file));
-      await engine.add(
+      if (!_unasked.allow()) {
+        // far more than anyone types: show them in one list instead
+        unawaited(_bridge.offer(PageLink(url: u)));
+        continue;
+      }
+      final cat = await engine.classify(PageLink(url: u).fileName);
+      adds.add(
         AddArgs(
           url: u,
           dir: dir ?? s.folderFor(cat, categoryFolderNames[cat] ?? ''),
@@ -94,27 +103,15 @@ class Desktop with TrayListener, WindowListener {
         ),
       );
     }
-    await container.read(downloadsProvider.notifier).reload();
+    final (_, err) = await engine.addMany(adds);
+    if (err != null) _tell(err);
+    if (!_inTray) await container.read(downloadsProvider.notifier).reload();
   }
 
-  /// A second `falcon.exe` start leaves its arguments here (see windows/runner/main.cpp).
   void _watchInbox() {
     final base = Platform.environment['LOCALAPPDATA'];
     if (base == null) return;
-    final inbox = Directory('$base\\Falcon\\inbox');
-    inbox.createSync(recursive: true);
-    Future<void> drain() async {
-      for (final f in inbox.listSync().whereType<File>()) {
-        try {
-          final lines = await f.readAsLines();
-          await f.delete();
-          await handleArgs(lines);
-        } catch (_) {}
-      }
-    }
-
-    drain();
-    inbox.watch(events: FileSystemEvent.create | FileSystemEvent.modify).listen((_) => Future.delayed(const Duration(milliseconds: 150), drain));
+    Inbox(Directory('$base\\Falcon\\inbox'), started: started, handle: handleArgs, onError: _tell).start();
   }
 
   Future<void> init({required bool startHidden, List<String> args = const []}) async {
@@ -130,7 +127,8 @@ class Desktop with TrayListener, WindowListener {
     await localNotifier.setup(appName: 'Falcon');
     _eventsSub = engine.stopEvents().listen(_onStop);
 
-    launchAtStartup.setup(appName: 'Falcon', appPath: Platform.resolvedExecutable, args: const ['--minimized']);
+    // quoted: a user name with a space must not make Windows look for another program
+    launchAtStartup.setup(appName: 'Falcon', appPath: '"${Platform.resolvedExecutable}"', args: const ['--minimized']);
 
     container.listen<AppSettings>(settingsProvider, (old, next) => _applySettings(old, next), fireImmediately: true);
     if (startHidden) {
@@ -139,10 +137,14 @@ class Desktop with TrayListener, WindowListener {
     } else {
       _startTaskbar();
     }
+    // dialogs need the app's first frame; before it there is nowhere to show them
+    if (navigatorKey.currentContext == null) await WidgetsBinding.instance.endOfFrame.timeout(const Duration(seconds: 5), onTimeout: () {});
+    final unusual = startNoticeText(l, startNotice.value);
+    if (unusual != null) _tell(unusual);
     _watchInbox();
-    BrowserBridge(container, engine, context: () => navigatorKey.currentContext, show: showWindow, present: present).start();
+    _bridge.start();
     _startAdvanced();
-    await handleArgs(args);
+    await handleArgs(Args(args));
   }
 
   // ------------------------------------------------- scheduler, grabber, updates
@@ -167,11 +169,11 @@ class Desktop with TrayListener, WindowListener {
     container.read(queuesProvider.notifier).reload();
     switch (e.kind) {
       case 'started':
-        LocalNotification(title: l.notifySchedStarted(name), body: '').show();
+        _notify(LocalNotification(title: l.notifySchedStarted(name), body: ''));
       case 'stopped':
-        LocalNotification(title: l.notifySchedStopped(name), body: '').show();
+        _notify(LocalNotification(title: l.notifySchedStopped(name), body: ''));
       case 'synced' when e.changed > 0:
-        LocalNotification(title: l.notifySynced(e.changed), body: name).show();
+        _notify(LocalNotification(title: l.notifySynced(e.changed), body: name));
       case 'finished' when e.afterDone != 'nothing':
         await showWindow();
         final ctx = navigatorKey.currentContext;
@@ -184,7 +186,7 @@ class Desktop with TrayListener, WindowListener {
           try {
             await _adv?.systemAction(e.afterDone);
           } catch (err) {
-            LocalNotification(title: l.whenDoneTitle, body: '$err').show();
+            _notify(LocalNotification(title: l.whenDoneTitle, body: '$err'));
           }
         }
       default:
@@ -195,7 +197,7 @@ class Desktop with TrayListener, WindowListener {
     if (e.state == 'running') return;
     final l = this.l;
     final body = e.state == 'failed' ? l.grabberFailed(e.message ?? '') : l.grabberDone(e.added, e.pages);
-    LocalNotification(title: l.grabberTitle, body: body).show();
+    _notify(LocalNotification(title: l.grabberTitle, body: body));
   }
 
   DateTime? _lastUpdateCheck;
@@ -214,7 +216,7 @@ class Desktop with TrayListener, WindowListener {
         final ctx = navigatorKey.currentContext;
         if (ctx != null && ctx.mounted) await showSettings(ctx, section: 'updates');
       };
-      n.show();
+      _notify(n);
     } catch (_) {
       // no token yet, offline, or GitHub busy: try again later
     }
@@ -223,8 +225,17 @@ class Desktop with TrayListener, WindowListener {
   Future<void> _applySettings(AppSettings? old, AppSettings s) async {
     if (old == null || old.startWithWindows != s.startWithWindows) {
       try {
-        s.startWithWindows ? await launchAtStartup.enable() : await launchAtStartup.disable();
-      } catch (_) {}
+        if (!s.startWithWindows) {
+          await launchAtStartup.disable();
+          await engine.setSetting('autostart', '');
+        } else if (old != null || await engine.getSetting('autostart') != Platform.resolvedExecutable) {
+          // at start only when Falcon moved, so that turning it off in Task Manager stays respected
+          await launchAtStartup.enable();
+          await engine.setSetting('autostart', Platform.resolvedExecutable);
+        }
+      } catch (e) {
+        if (old != null) _tell('$e');
+      }
     }
     if (old == null || old.theme != s.theme) {
       // the tray menu is a Windows menu: tell Windows which theme Falcon uses
@@ -273,20 +284,17 @@ class Desktop with TrayListener, WindowListener {
   void onTrayIconRightMouseDown() => trayManager.popUpContextMenu();
 
   @override
-  void onTrayMenuItemClick(MenuItem item) async {
-    switch (item.key) {
+  void onTrayMenuItemClick(MenuItem menuItem) async {
+    switch (menuItem.key) {
       case 'show':
         await showWindow();
       case 'new':
-        await _openNewDownload(null);
+        // one is enough: a second click brings the open one forward
+        _popup ? win.bringToFront() : await _openNewDownload(null);
       case 'pause_all':
-        for (final d in (await engine.list()).where((d) => d.isActive || d.state == 'queued')) {
-          await engine.pause(d.id);
-        }
+        await engine.pauseAll();
       case 'resume_all':
-        for (final d in (await engine.list()).where((d) => d.canResume && d.state != 'needs_new_address')) {
-          await engine.resume(d.id);
-        }
+        await engine.resumeMany([for (final d in await engine.list()) if (d.canResume && d.state != 'needs_new_address') d.id]);
       case 'limit':
         await container.read(settingsProvider.notifier).update((s) => s.copyWith(speedLimitOn: !s.speedLimitOn));
       case 'quit':
@@ -330,11 +338,12 @@ class Desktop with TrayListener, WindowListener {
     if (mainOpen) {
       await showWindow();
       final ctx = navigatorKey.currentContext;
-      if (ctx != null && ctx.mounted) await open(ctx);
+      if (ctx == null || !ctx.mounted) throw StateError('Falcon has no window yet');
+      await open(ctx);
       return;
     }
     final ctx = navigatorKey.currentContext;
-    if (ctx == null || !ctx.mounted) return;
+    if (ctx == null || !ctx.mounted) throw StateError('Falcon has no window yet');
     final wasMinimized = _minimized;
     final wasMaximized = await windowManager.isMaximized();
     final bounds = await windowManager.getBounds();
@@ -358,12 +367,12 @@ class Desktop with TrayListener, WindowListener {
       win.popupPlace(width: popupMaxSize.width, height: popupMaxSize.height, centerOnCursor: false, offscreen: true);
       await windowManager.show(inactive: true);
       final c2 = navigatorKey.currentContext;
-      if (c2 == null || !c2.mounted) return;
+      if (c2 == null || !c2.mounted) throw StateError('Falcon has no window yet');
       final done = open(c2);
       final size = await _firstPopupSize();
       win.popupPlace(width: size.width, height: size.height, centerOnCursor: true, offscreen: false);
       placed = true;
-      await windowManager.setAlwaysOnTop(true);
+      // in front once, not "always on top": if Falcon ever hangs, its window can't cover the screen
       win.bringToFront();
       await windowManager.focus();
       // moving to a monitor with another scale makes Windows resize the window: size it again
@@ -371,7 +380,6 @@ class Desktop with TrayListener, WindowListener {
       await done;
     } finally {
       popupSize.removeListener(follow);
-      await windowManager.setAlwaysOnTop(false);
       await windowManager.hide();
       popupMode.value = false;
       await windowManager.setResizable(true);
@@ -525,6 +533,31 @@ class Desktop with TrayListener, WindowListener {
 
   // --------------------------------------------------------- notifications
 
+  final _notices = Burst(5, const Duration(seconds: 10));
+  final _shown = Queue<LocalNotification>();
+  int _more = 0;
+  Timer? _moreTimer;
+
+  /// Shows a notification: at most a few in a row, then one that counts the rest.
+  void _notify(LocalNotification n) {
+    if (!_notices.allow()) {
+      _more++;
+      _moreTimer ??= Timer(const Duration(seconds: 11), () {
+        _moreTimer = null;
+        final more = LocalNotification(title: 'Falcon', body: l.notifyMore(_more))..onClick = showWindow;
+        _more = 0;
+        _notify(more);
+      });
+      return;
+    }
+    // the plugin keeps every notification until it's destroyed
+    _shown.add(n);
+    if (_shown.length > 20) unawaited(localNotifier.destroy(_shown.removeFirst()).catchError((_) {}));
+    unawaited(n.show().catchError((_) {}));
+  }
+
+  void _tell(String message) => _notify(LocalNotification(title: 'Falcon', body: message)..onClick = showWindow);
+
   void _onStop(StopInfo e) {
     final s = container.read(settingsProvider);
     final l = this.l;
@@ -538,39 +571,36 @@ class Desktop with TrayListener, WindowListener {
           LocalNotificationAction(text: l.openFolder),
         ],
       );
-      n.onClickAction = (i) => i == 0 ? Process.run('explorer.exe', [e.filePath]) : Process.run('explorer.exe', ['/select,', e.filePath]);
-      n.onClick = () => Process.run('explorer.exe', ['/select,', e.filePath]);
-      n.show();
+      void go(Future<void> Function(String path) open) => unawaited(open(e.filePath).catchError((Object err) => _tell('$err')));
+      n.onClickAction = (i) => go(i == 0 ? engine.openPath : engine.showInFolder);
+      n.onClick = () => go(engine.showInFolder);
+      _notify(n);
     } else if (e.state != 'paused' && e.state != 'completed' && e.state != 'queued' && s.notifyOnError) {
       final n = LocalNotification(title: l.notifyFailed(e.fileName), body: e.error ?? '');
       n.onClick = showWindow;
-      n.show();
+      _notify(n);
     }
   }
 
   // -------------------------------------------------------------- clipboard
 
   Future<void> _onClipboardLink(String url) async {
-    if (_offered.contains(url)) return;
-    _offered.add(url);
-    final known = container.read(downloadsProvider).values.any((d) => d.url == url) || (await engine.list()).any((d) => d.url == url);
-    if (known) return;
-    final visible = !_inTray && !_minimized && await windowManager.isFocused();
-    if (visible) {
-      unawaited(_openNewDownload(url));
-    } else {
-      final name = Uri.tryParse(url)?.pathSegments.where((p) => p.isNotEmpty).lastOrNull ?? url;
-      final n = LocalNotification(
-        title: l.notifyLinkCopied,
-        body: Uri.decodeComponent(name),
-        actions: [LocalNotificationAction(text: l.downloadEllipsis)],
-      );
-      Future<void> open() => _openNewDownload(url);
-
-      n.onClick = open;
-      n.onClickAction = (_) => open();
-      n.show();
+    if (!_offered.add(url)) return;
+    if (_offered.length > _maxOffered) _offered.remove(_offered.first);
+    if (await engine.hasUrl(url)) return;
+    void open() => unawaited(_bridge.offer(PageLink(url: url)));
+    if (!_inTray && !_minimized && await windowManager.isFocused()) {
+      open();
+      return;
     }
+    final n = LocalNotification(
+      title: l.notifyLinkCopied,
+      body: PageLink(url: url).fileName,
+      actions: [LocalNotificationAction(text: l.downloadEllipsis)],
+    );
+    n.onClick = open;
+    n.onClickAction = (_) => open();
+    _notify(n);
   }
 
   Future<void> _openNewDownload(String? url) => present((ctx) => showFalconDialog<void>(context: ctx, builder: (_) => NewDownloadDialog(initialUrl: url)));

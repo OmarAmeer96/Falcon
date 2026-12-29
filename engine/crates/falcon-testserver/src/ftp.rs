@@ -1,4 +1,5 @@
-//! A tiny FTP server for tests: serves generated files at `/file/<size>/<seed>[/drop<bytes>][/rate<bytes_per_s>]`.
+//! A tiny FTP server for tests: serves generated files at `/file/<size>/<seed>[/drop<bytes>][/rate<bytes_per_s>][/stall<bytes>][/nosize]`.
+//! `stall` keeps the first two transfers open and silent after that many bytes; `nosize` answers 502 to SIZE.
 //! Supports USER/PASS, TYPE, SIZE, MDTM, REST, PASV/EPSV, RETR, FEAT, QUIT.
 
 use crate::fill_content;
@@ -36,6 +37,8 @@ struct FileSpec {
     seed: u64,
     drop_after: Option<u64>,
     rate: Option<u64>,
+    stall_after: Option<u64>,
+    nosize: bool,
 }
 
 fn parse_path(p: &str) -> Option<FileSpec> {
@@ -45,12 +48,16 @@ fn parse_path(p: &str) -> Option<FileSpec> {
     }
     let size = it.next()?.parse().ok()?;
     let seed = it.next()?.parse().ok()?;
-    let mut spec = FileSpec { size, seed, drop_after: None, rate: None };
+    let mut spec = FileSpec { size, seed, drop_after: None, rate: None, stall_after: None, nosize: false };
     for extra in it {
         if let Some(v) = extra.strip_prefix("drop") {
             spec.drop_after = v.parse().ok();
         } else if let Some(v) = extra.strip_prefix("rate") {
             spec.rate = v.parse().ok();
+        } else if let Some(v) = extra.strip_prefix("stall") {
+            spec.stall_after = v.parse().ok();
+        } else if extra == "nosize" {
+            spec.nosize = true;
         }
     }
     Some(spec)
@@ -103,6 +110,7 @@ async fn session(sock: TcpStream, stats: Arc<FtpStats>) -> std::io::Result<()> {
             "PWD" => w.write_all(b"257 \"/\"\r\n").await?,
             "FEAT" => w.write_all(b"211-Features:\r\n SIZE\r\n MDTM\r\n REST STREAM\r\n EPSV\r\n UTF8\r\n211 End\r\n").await?,
             "SIZE" => match parse_path(&arg) {
+                Some(s) if s.nosize => w.write_all(b"502 Not implemented\r\n").await?,
                 Some(s) => w.write_all(format!("213 {}\r\n", s.size).as_bytes()).await?,
                 None => w.write_all(b"550 No such file\r\n").await?,
             },
@@ -133,7 +141,7 @@ async fn session(sock: TcpStream, stats: Arc<FtpStats>) -> std::io::Result<()> {
                     w.write_all(b"425 Use PASV first\r\n").await?;
                     continue;
                 };
-                stats.retr.fetch_add(1, Ordering::SeqCst);
+                let nth = stats.retr.fetch_add(1, Ordering::SeqCst) + 1;
                 w.write_all(b"150 Opening BINARY data connection\r\n").await?;
                 let (mut data, _) = l.accept().await?;
                 let n = stats.data_in_flight.fetch_add(1, Ordering::SeqCst) + 1;
@@ -149,6 +157,15 @@ async fn session(sock: TcpStream, stats: Arc<FtpStats>) -> std::io::Result<()> {
                     let mut n = ((spec.size - off) as usize).min(buf.len());
                     if let Some(d) = spec.drop_after {
                         if sent >= d {
+                            ok = false;
+                            break;
+                        }
+                        n = n.min((d - sent) as usize);
+                    }
+                    if let Some(d) = spec.stall_after.filter(|_| nth <= 2) {
+                        if sent >= d {
+                            // silent, until the client closes the control connection
+                            let _ = lines.next_line().await;
                             ok = false;
                             break;
                         }

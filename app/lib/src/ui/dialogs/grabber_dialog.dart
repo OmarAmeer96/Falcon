@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:file_selector/file_selector.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../engine/advanced_api.dart';
@@ -47,6 +47,15 @@ class _GrabberDialogState extends ConsumerState<GrabberDialog> {
   Future<void> _load() async {
     final p = await _adv.grabberProjects();
     if (mounted) setState(() => _projects = p);
+  }
+
+  /// What went wrong is shown, not lost.
+  Future<void> _do(Future<void> Function() what) async {
+    try {
+      await what();
+    } catch (e) {
+      if (mounted) toast(context, '$e'.replaceFirst('Exception: ', ''), error: true);
+    }
   }
 
   Future<void> _edit([GrabberProject? p]) async {
@@ -102,17 +111,17 @@ class _GrabberDialogState extends ConsumerState<GrabberDialog> {
                           ),
                         ),
                         if (status[p.id]?.state == 'running')
-                          FButton(compact: true, label: l.grabberStop, onPressed: () => _adv.stopGrabber(p.id))
+                          FButton(compact: true, label: l.grabberStop, onPressed: () => _do(() => _adv.stopGrabber(p.id)))
                         else
-                          FButton(key: Key('grabber-run-${p.id}'), compact: true, primary: true, label: l.grabberRun, onPressed: () => _adv.startGrabber(p.id)),
+                          FButton(key: Key('grabber-run-${p.id}'), compact: true, primary: true, label: l.grabberRun, onPressed: () => _do(() => _adv.startGrabber(p.id))),
                         const SizedBox(width: 6),
                         FButton(compact: true, label: l.grabberEdit, onPressed: () => _edit(p)),
                         IconButton(
                           tooltip: l.delete,
-                          onPressed: () async {
+                          onPressed: () => _do(() async {
                             await _adv.deleteGrabberProject(p.id);
                             await _load();
-                          },
+                          }),
                           icon: Icon(Icons.delete_outline_rounded, size: 18, color: c.muted),
                         ),
                       ],

@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// "Cobalt Sky" from the Figma page "falcon" (variables "Falcon", Light/Dark). Dark is the default.
 class FalconColors extends ThemeExtension<FalconColors> {

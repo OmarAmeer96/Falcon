@@ -302,14 +302,27 @@ class _UpdatesState extends ConsumerState<_Updates> {
     });
     try {
       final u = await _adv!.checkUpdate(appVersion);
+      if (!mounted) return;
       setState(() {
         _found = u;
-        _msg = u == null ? l.updUpToDate : l.updAvailable(u.version);
+        _msg = u == null
+            ? l.updUpToDate
+            : u.installable
+            ? l.updAvailable(u.version)
+            : '${l.updAvailable(u.version)}. ${l.updByHand}';
       });
     } catch (e) {
-      setState(() => _msg = '$e');
+      if (mounted) setState(() => _msg = '$e');
     } finally {
       if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _openPage() async {
+    try {
+      await ref.read(engineProvider).openPage(_found!.page);
+    } catch (e) {
+      if (mounted) setState(() => _msg = '$e');
     }
   }
 
@@ -345,7 +358,10 @@ class _UpdatesState extends ConsumerState<_Updates> {
             mainAxisSize: MainAxisSize.min,
             children: [
               if (_found != null) ...[
-                FButton(key: const Key('upd-install'), primary: true, label: l.updInstall, onPressed: _busy ? null : _install),
+                if (_found!.installable)
+                  FButton(key: const Key('upd-install'), primary: true, label: l.updInstall, onPressed: _busy ? null : _install)
+                else
+                  FButton(key: const Key('upd-page'), primary: true, label: l.updPage, onPressed: _openPage),
                 const SizedBox(width: 8),
               ],
               FButton(key: const Key('upd-check'), label: l.updCheck, onPressed: _busy || _adv == null ? null : _check),

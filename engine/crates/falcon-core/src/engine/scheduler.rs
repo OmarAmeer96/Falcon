@@ -56,6 +56,7 @@ impl Engine {
             q.running = false;
             self.inner.store.update_queue(&q)?;
         }
+        self.reload_queues()?;
         let running: Vec<i64> = self
             .inner
             .jobs
@@ -65,8 +66,8 @@ impl Engine {
             .filter(|j| j.queue_id.load(Ordering::Relaxed) == queue_id && j.running.load(Ordering::SeqCst))
             .map(|j| j.id)
             .collect();
+        self.pause_many(&running).await?;
         for id in running {
-            self.pause(id).await?;
             self.enqueue(id)?; // waits in the stopped queue for the next start
         }
         Ok(())
@@ -87,32 +88,36 @@ impl Engine {
     pub async fn scheduler_tick(&self, now: chrono::NaiveDateTime) {
         let Ok(list) = self.schedules() else { return };
         for mut s in list {
-            let mut changed = false;
+            // what is due is noted before doing it: the schedule may be edited meanwhile
             if let Some(at) = schedule::should_stop(&s, now) {
                 s.last_stop = at;
-                changed = true;
+                let _ = self.inner.store.touch_schedule(&s);
                 let _ = self.stop_queue(s.queue_id).await;
                 self.inner.armed.lock().unwrap().remove(&s.id);
                 self.emit(&s, "stopped", 0, 0);
             }
             if let Some(at) = schedule::should_start(&s, now) {
                 s.last_start = at;
-                changed = true;
+                let _ = self.inner.store.touch_schedule(&s);
                 let _ = self.start_queue(s.queue_id);
                 self.inner.armed.lock().unwrap().insert(s.id);
                 self.emit(&s, "started", 0, 0);
             }
             if schedule::should_sync(&s, now) {
                 s.last_sync = now.and_utc().timestamp();
-                changed = true;
-                let (checked, n) = self.sync_queue(s.queue_id).await;
-                if n > 0 {
-                    let _ = self.start_queue(s.queue_id);
+                let _ = self.inner.store.touch_schedule(&s);
+                // on the side: many files on a slow server take longer than the clock may wait
+                if self.inner.syncing.lock().unwrap().insert(s.id) {
+                    let (eng, s) = (self.clone(), s.clone());
+                    tokio::spawn(async move {
+                        let (checked, n) = eng.sync_queue(s.queue_id).await;
+                        eng.inner.syncing.lock().unwrap().remove(&s.id);
+                        if n > 0 {
+                            let _ = eng.start_queue(s.queue_id);
+                        }
+                        eng.emit(&s, "synced", checked, n);
+                    });
                 }
-                self.emit(&s, "synced", checked, n);
-            }
-            if changed {
-                let _ = self.save_schedule(&s);
             }
             // Finished? (give the queue a moment to start its first downloads)
             let armed = self.inner.armed.lock().unwrap().contains(&s.id);
@@ -130,8 +135,12 @@ impl Engine {
         let mut checked = 0;
         let mut changed = 0;
         for rec in records.into_iter().filter(|r| r.queue_id == queue_id && r.state == State::Completed && r.media.is_none()) {
+            if self.inner.shutdown.is_cancelled() {
+                break;
+            }
+            let Ok(Some(rec)) = self.record(rec.id) else { continue }; // with its cookies
             let Ok(src) = self.source_for(&rec.url, &rec.headers) else { continue };
-            let Ok(info) = src.probe().await else { continue };
+            let Ok(info) = self.guarded(&self.inner.shutdown, src.probe()).await else { continue };
             checked += 1;
             let v = Validator { etag: rec.etag.clone(), last_modified: rec.last_modified.clone(), total: rec.total };
             if v.conflicts_with(info.etag.as_deref(), info.last_modified.as_deref(), info.total) {

@@ -165,3 +165,92 @@ async fn real_hls_is_joined_into_mp4_by_ffmpeg() {
     assert!(info.contains("Video: h264") && info.contains("Audio: aac"), "{info}");
     assert!(info.contains("Duration: 00:00:0"), "{info}");
 }
+
+/// A track file cut short (or emptied) since the last run isn't filled up with zeros.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_damaged_track_starts_over() {
+    let srv = TestServer::start().await.unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let engine = Engine::open(cfg()).await.unwrap();
+    engine.set_ffmpeg_path(Some("-".into()));
+    let url = srv.url("/hls/360p/index.m3u8?segs=10&seg_size=100000&extra=rate%3D200000");
+    let spec = MediaSpec { kind: MediaKind::Hls, manifest_url: url.clone(), video: url.clone(), audio: None };
+    let id = engine.add(AddRequest { url, dir: dir.path().into(), filename: Some("cut.mp4".into()), start: true, connections: Some(2), media: Some(spec), ..Default::default() }).await.unwrap();
+    let track = dir.path().join("cut.mp4.falcon-media").join("video.ts");
+    let t0 = std::time::Instant::now();
+    while engine.progress(id).unwrap().downloaded < 500_000 {
+        assert!(t0.elapsed() < Duration::from_secs(20));
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    engine.pause(id).await.unwrap();
+    let have = std::fs::metadata(&track).unwrap().len();
+    assert!(have >= 100_000, "{have}");
+    std::fs::OpenOptions::new().write(true).open(&track).unwrap().set_len(1234).unwrap();
+    engine.start(id).unwrap();
+    assert_eq!(tokio::time::timeout(Duration::from_secs(60), engine.wait(id)).await.unwrap().unwrap(), State::Completed);
+    let p = engine.progress(id).unwrap();
+    assert!(std::fs::read(&p.file_path).unwrap() == expected_hls("360p", 10, 100_000), "the video is damaged");
+}
+
+/// Large segments that finish out of order wait in files, not in memory.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn large_segments_join_correctly() {
+    let srv = TestServer::start().await.unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let engine = Engine::open(cfg()).await.unwrap();
+    engine.set_ffmpeg_path(Some("-".into()));
+    // the first segment is slow, so the others (8 x 12 MB) pile up behind it
+    let list = std::fs::canonicalize(dir.path()).unwrap().join("www");
+    std::fs::create_dir(&list).unwrap();
+    let mut text = String::from("#EXTM3U\n#EXTINF:4,\n");
+    text += &format!("{}\n", srv.url("/file/0.ts?size=300000&seed=100&rate=300000"));
+    for i in 1..=8 {
+        text += &format!("#EXTINF:4,\n{}\n", srv.url(&format!("/file/{i}.ts?size=12000000&seed={}", 100 + i)));
+    }
+    std::fs::write(list.join("big.m3u8"), text + "#EXT-X-ENDLIST\n").unwrap();
+    srv.stats.set_static_root(&list);
+    let url = srv.url("/static/big.m3u8");
+    let spec = MediaSpec { kind: MediaKind::Hls, manifest_url: url.clone(), video: url.clone(), audio: None };
+    let id = engine.add(AddRequest { url, dir: dir.path().into(), filename: Some("big.mp4".into()), start: true, connections: Some(6), media: Some(spec), ..Default::default() }).await.unwrap();
+    let work = dir.path().join("big.mp4.falcon-media");
+    let mut waited_on_disk = false;
+    let t0 = std::time::Instant::now();
+    while engine.progress(id).unwrap().state != State::Completed {
+        assert!(t0.elapsed() < Duration::from_secs(60), "{:?}", engine.progress(id).unwrap());
+        waited_on_disk |= std::fs::read_dir(&work).is_ok_and(|d| d.flatten().any(|f| f.path().extension().is_some_and(|e| e == "waiting")));
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    let mut want = content(300_000, 100);
+    for i in 1..=8 {
+        want.extend(content(12_000_000, 100 + i));
+    }
+    assert!(std::fs::read(&engine.progress(id).unwrap().file_path).unwrap() == want, "the video is damaged");
+    assert!(waited_on_disk, "96 MB of segments stayed in memory");
+}
+
+/// The name was taken meanwhile, so the video gets another one, and then FFmpeg fails: the next try
+/// still finds what was downloaded.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_failed_join_keeps_the_segments_under_a_new_name() {
+    let srv = TestServer::start().await.unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let engine = Engine::open(cfg()).await.unwrap();
+    let broken = dir.path().join("ffmpeg.exe");
+    std::fs::write(&broken, "not a program").unwrap();
+    engine.set_ffmpeg_path(Some(broken));
+    let url = srv.url("/hls/720p/index.m3u8?segs=8&seg_size=50000");
+    let spec = MediaSpec { kind: MediaKind::Hls, manifest_url: url.clone(), video: url.clone(), audio: None };
+    let id = engine.add(AddRequest { url, dir: dir.path().to_path_buf(), filename: Some("clip.mp4".into()), media: Some(spec), ..Default::default() }).await.unwrap();
+    std::fs::write(dir.path().join("clip.mp4"), "somebody else's").unwrap();
+    engine.start(id).unwrap();
+    assert_eq!(tokio::time::timeout(Duration::from_secs(60), engine.wait(id)).await.unwrap().unwrap(), State::Failed);
+    let before = srv.stats.requests.load(std::sync::atomic::Ordering::SeqCst);
+    engine.set_ffmpeg_path(Some("-".into()));
+    engine.start(id).unwrap();
+    assert_eq!(tokio::time::timeout(Duration::from_secs(60), engine.wait(id)).await.unwrap().unwrap(), State::Completed);
+    assert_eq!(srv.stats.requests.load(std::sync::atomic::Ordering::SeqCst) - before, 1, "only the playlist is asked for again");
+    assert_eq!(std::fs::read(engine.progress(id).unwrap().file_path).unwrap(), expected_hls("720p", 8, 50000));
+    assert_eq!(std::fs::read_to_string(dir.path().join("clip.mp4")).unwrap(), "somebody else's");
+    let left: Vec<_> = std::fs::read_dir(dir.path()).unwrap().flatten().map(|f| f.file_name()).filter(|n| n.to_string_lossy().ends_with("falcon-media")).collect();
+    assert!(left.is_empty(), "{left:?}");
+}

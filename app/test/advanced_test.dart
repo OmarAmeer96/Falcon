@@ -1,6 +1,6 @@
 import 'package:falcon/src/engine/advanced_api.dart';
 import 'package:falcon/src/ui/dialogs/scheduler_dialog.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'fake_advanced.dart';
@@ -55,6 +55,20 @@ void main() {
     await tester.pump(const Duration(seconds: 4));
     await tester.pumpAndSettle();
     expect(result, isTrue);
+  });
+
+  testWidgets('the countdown closes itself, not a window opened over it', (tester) async {
+    await pumpApp(tester, advanced: FakeAdvanced());
+    final ctx = tester.element(find.byKey(const Key('tb-scheduler')));
+    bool? result;
+    showWhenDoneDialog(ctx, 'sleep', seconds: 2).then((v) => result = v);
+    await tester.pumpAndSettle();
+    showDialog<void>(context: ctx, builder: (_) => const Text('a download from the browser'));
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+    expect(result, isTrue);
+    expect(find.text('a download from the browser'), findsOneWidget);
   });
 
   testWidgets('network: manual proxy reaches the engine, logins are added', (tester) async {
@@ -117,6 +131,22 @@ void main() {
     expect(adv.calls, contains('installUpdate v9.9.0-m9'));
   });
 
+  testWidgets('updates: one that is not signed is not installed by Falcon', (tester) async {
+    final u = UpdateInfo.fromJsonString('{"version":"9.9.0","tag":"v9.9.0","installable":false,"page":"https://github.com/me/repo/releases/v9.9.0"}');
+    final adv = FakeAdvanced()..update = u;
+    final engine = await pumpApp(tester, advanced: adv);
+    await tester.tap(find.byKey(const Key('tb-settings')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Updates'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('upd-check')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('upd-install')), findsNothing);
+    await tester.tap(find.byKey(const Key('upd-page')));
+    await tester.pumpAndSettle();
+    expect(engine.calls, contains('openPage https://github.com/me/repo/releases/v9.9.0'));
+  });
+
   testWidgets('grabber: new project, run, progress shown', (tester) async {
     final adv = FakeAdvanced();
     await pumpApp(tester, advanced: adv);
@@ -154,6 +184,13 @@ void main() {
     // three files (the folder entry is hidden), the protected one can't be picked
     expect(find.byKey(const Key('zip-entry-2')), findsOneWidget);
     expect(find.byKey(const Key('zip-entry-3')), findsNothing);
+    // "select all" leaves the protected one out as well
+    await tester.tap(find.byKey(const Key('zip-all')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('2 files selected'), findsOneWidget);
+    expect(tester.widget<Checkbox>(find.byKey(const Key('zip-all'))).value, isTrue);
+    await tester.tap(find.byKey(const Key('zip-all')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('zip-entry-1')));
     await tester.pumpAndSettle();
     expect(find.textContaining('1 files selected'), findsOneWidget);

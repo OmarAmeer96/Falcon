@@ -7,7 +7,7 @@ import 'package:falcon/src/engine/engine_api.dart';
 import 'package:falcon/src/settings/app_settings.dart';
 import 'package:falcon/src/ui/popup.dart';
 import 'package:falcon/src/ui/shell.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -21,7 +21,9 @@ Future<(FakeEngine, BrowserBridge)> setUp(WidgetTester tester, {AppSettings sett
   return (fake, bridge);
 }
 
-BrowserRequest req(String kind, Map<String, Object?> body) => BrowserRequest(kind, jsonEncode(body));
+BrowserRequest req(String kind, Map<String, Object?> body, {int token = 0}) => BrowserRequest(kind, jsonEncode(body), token: token);
+
+Map<String, Object?> file(String url) => {'item': {'url': url}};
 
 void main() {
   setUpAll(loadFonts);
@@ -138,12 +140,13 @@ void main() {
   });
 
   testWidgets('Browser settings send the rules to the extension', (tester) async {
-    final fake = await pumpApp(tester);
+    final fake = await pumpApp(tester, engine: FakeEngine()..problem = 'access denied');
     await tester.tap(find.byKey(const Key('tb-settings')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Browser'));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('set-browser-seen')), findsOneWidget);
+    expect(find.textContaining('access denied'), findsOneWidget);
     await tester.enterText(find.byKey(const Key('set-skip')), 'https://Intranet.local/x, bank.example');
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pumpAndSettle();
@@ -219,5 +222,143 @@ void main() {
     expect(find.text('500 more downloads from your browser'), findsOneWidget);
     expect(find.byKey(const Key('nd-name')), findsNothing);
     expect(fake.added, isEmpty);
+  });
+
+  // ---- the browser gives up its copy only when Falcon says it took the download
+
+  testWidgets('a download waiting for the user is accepted, but not reported as stored', (tester) async {
+    final (fake, bridge) = await setUp(tester);
+    bridge.handle(req('download', file('https://a.test/x.zip'), token: 7));
+    await tester.pumpAndSettle();
+    expect(fake.answers, [(7, true, false)]);
+  });
+
+  testWidgets('a download added without asking is reported as stored after it is in the list', (tester) async {
+    final (fake, bridge) = await setUp(tester, settings: const AppSettings(downloadDir: '/dl', browserAsk: false));
+    await bridge.handle(req('download', file('https://a.test/x.zip'), token: 3));
+    expect(fake.added, hasLength(1));
+    expect(fake.answers, [(3, true, true)]);
+  });
+
+  testWidgets('over the limit a download is refused, so it stays in the browser, and the user is told once', (tester) async {
+    final fake = await pumpApp(tester);
+    final container = ProviderScope.containerOf(tester.element(find.byType(FalconApp)));
+    final told = <String>[];
+    final bridge = BrowserBridge(container, fake, context: () => navigatorKey.currentContext, show: () async {}, notice: told.add);
+    for (var i = 0; i < 600; i++) {
+      bridge.handle(req('download', file('https://a.test/$i.zip'), token: i));
+    }
+    await tester.pumpAndSettle();
+    expect(fake.answers.where((a) => a.$2), hasLength(1 + BrowserBridge.maxWaiting));
+    expect(fake.answers.where((a) => !a.$2), hasLength(600 - 1 - BrowserBridge.maxWaiting));
+    expect(told, hasLength(1));
+    expect(told.single, contains('${BrowserBridge.maxWaiting}'));
+  });
+
+  testWidgets('when the answer comes too late, Falcon drops the download: the browser kept it', (tester) async {
+    final (fake, bridge) = await setUp(tester);
+    fake.answersInTime = false;
+    bridge.handle(req('download', file('https://a.test/x.zip')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('nd-name')), findsNothing);
+  });
+
+  testWidgets('added without asking, answered too late: taken out of the list again', (tester) async {
+    final (fake, bridge) = await setUp(tester, settings: const AppSettings(downloadDir: '/dl', browserAsk: false));
+    fake.answersInTime = false;
+    await bridge.handle(req('download', file('https://a.test/x.zip')));
+    expect(fake.items, isEmpty);
+  });
+
+  testWidgets('a download that cannot be added is refused', (tester) async {
+    final (fake, bridge) = await setUp(tester, settings: const AppSettings(downloadDir: '/dl', browserAsk: false));
+    fake.addError = Exception('disk');
+    await bridge.handle(req('download', file('https://a.test/x.zip'), token: 1));
+    expect(fake.answers, [(1, false, false)]);
+  });
+
+  testWidgets('cancelled in Falcon, then retried in the browser: the browser keeps it', (tester) async {
+    final (fake, bridge) = await setUp(tester);
+    bridge.handle(req('download', file('https://a.test/x.zip'), token: 1));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    bridge.handle(req('download', file('https://a.test/x.zip'), token: 2));
+    await tester.pumpAndSettle();
+    expect(fake.answers, [(1, true, false), (2, false, false)]);
+    expect(find.byKey(const Key('nd-name')), findsNothing);
+  });
+
+  testWidgets('a sender cannot skip the question', (tester) async {
+    final (fake, bridge) = await setUp(tester);
+    bridge.handle(req('download', {...file('https://a.test/x.zip'), 'silent': true}));
+    await tester.pumpAndSettle();
+    expect(fake.added, isEmpty);
+    expect(find.byKey(const Key('nd-name')), findsOneWidget);
+  });
+
+  testWidgets('a flood with "ask" off: a few start, then Falcon asks', (tester) async {
+    final (fake, bridge) = await setUp(tester, settings: const AppSettings(downloadDir: '/dl', browserAsk: false));
+    for (var i = 0; i < 3000; i++) {
+      bridge.handle(req('download', file('https://a.test/$i.zip'), token: i));
+    }
+    await tester.pumpAndSettle();
+    expect(fake.added.length, BrowserBridge.unaskedPerMinute);
+    expect(bridge.waiting, hasLength(BrowserBridge.maxWaiting));
+    expect(find.byKey(const Key('nd-name')), findsOneWidget);
+  });
+
+  testWidgets('floods of links and videos: one window, the rest wait, then are refused', (tester) async {
+    final (fake, bridge) = await setUp(tester);
+    for (var i = 0; i < 300; i++) {
+      bridge.handle(req('links', {'items': [{'url': 'https://a.test/l$i.zip'}]}, token: 2 * i));
+      bridge.handle(req('media', {'items': [{'url': 'https://a.test/$i.m3u8', 'kind': 'hls'}]}, token: 2 * i + 1));
+    }
+    await tester.pumpAndSettle();
+    expect(find.byType(Dialog), findsOneWidget);
+    expect(fake.answers, hasLength(600));
+    expect(fake.answers.where((a) => a.$2).length, 1 + BrowserBridge.maxDialogs);
+  });
+
+  testWidgets('a request Falcon cannot read is refused, not swallowed', (tester) async {
+    final (fake, bridge) = await setUp(tester);
+    for (final (i, r) in [
+      const BrowserRequest('download', 'not json', token: 1),
+      req('download', {}, token: 2),
+      req('links', {'items': []}, token: 3),
+      req('media', {'items': [5]}, token: 4),
+      req('download', file('javascript:alert(1)'), token: 5),
+      req('other', {}, token: 6),
+    ].indexed) {
+      await bridge.handle(r);
+      expect(fake.answers.last, (i + 1, false, false));
+    }
+  });
+
+  testWidgets('downloads that waited keep their names, and FTP ones are there too', (tester) async {
+    final (fake, bridge) = await setUp(tester);
+    bridge.handle(req('download', file('https://a.test/first.zip')));
+    await tester.pumpAndSettle();
+    bridge.handle(req('download', {'item': {'url': 'https://a.test/get.php?id=1', 'filename': 'report.pdf'}}));
+    bridge.handle(req('download', file('ftp://a.test/files/big.iso')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(find.text('report.pdf'), findsOneWidget);
+    expect(find.text('big.iso'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('ld-start')));
+    await tester.pumpAndSettle();
+    expect([for (final a in fake.added) (a.url, a.fileName)], [('https://a.test/get.php?id=1', 'report.pdf'), ('ftp://a.test/files/big.iso', null)]);
+  });
+
+  testWidgets('Enter twice adds a download once', (tester) async {
+    final (fake, bridge) = await setUp(tester);
+    bridge.handle(req('download', file('https://a.test/first.zip')));
+    await tester.pumpAndSettle();
+    final submit = tester.widget<TextField>(find.byKey(const Key('nd-url'))).onSubmitted!;
+    submit('');
+    submit('');
+    await tester.pumpAndSettle();
+    expect(fake.added, hasLength(1));
   });
 }

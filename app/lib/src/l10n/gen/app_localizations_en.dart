@@ -1153,7 +1153,7 @@ class SEn extends S {
 
   @override
   String get loginsSub =>
-      'Kept in Windows Credential Manager and used when a site asks Falcon to sign in. Sites that use Windows sign-in work with your Windows account.';
+      'Kept in Windows Credential Manager and used when a site asks Falcon to sign in. A login is sent only to the site you enter; write *.example.com to include its subdomains. Sites on your own network that use Windows sign-in work with your Windows account.';
 
   @override
   String get loginAdd => 'Add login';
@@ -1263,4 +1263,60 @@ class SEn extends S {
     );
     return '$_temp0';
   }
+
+  @override
+  String browserFull(int n) {
+    return '$n downloads are already waiting in Falcon. New ones stay in your browser.';
+  }
+
+  @override
+  String get browserAgain =>
+      'You closed this download in Falcon a moment ago, so it stays in your browser.';
+
+  @override
+  String browserProblem(String reason) {
+    return 'Your browser can\'t reach Falcon: $reason';
+  }
+
+  @override
+  String notifyMore(int n) {
+    String _temp0 = intl.Intl.pluralLogic(
+      n,
+      locale: localeName,
+      other: '$n more downloads finished or stopped',
+      one: '1 more download finished or stopped',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get updPage => 'Open the download page';
+
+  @override
+  String get updByHand =>
+      'Falcon can\'t check who made it, so install it by hand.';
+
+  @override
+  String get startSafe =>
+      'Falcon stopped unexpectedly the last two times it started. Everything is paused, and your browser keeps its downloads. Resume your downloads here, and turn the browser on again in Settings > Browser.';
+
+  @override
+  String get startRestored =>
+      'The list of downloads was damaged, so Falcon opened its latest copy (at most a few days old).';
+
+  @override
+  String startSettingsProblem(String error) {
+    return 'Falcon could not apply your network and safety settings, so no download starts: $error Check Settings, then start Falcon again.';
+  }
+
+  @override
+  String get startEmpty =>
+      'The list of downloads was damaged and there was no copy of it, so it starts empty. Your downloaded files are still there.';
+
+  @override
+  String get startFailed => 'Falcon can\'t start';
+
+  @override
+  String get startFailedSub =>
+      'Close this window, restart the computer and try again. Your downloaded files aren\'t affected.';
 }

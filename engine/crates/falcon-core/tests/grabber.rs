@@ -1,6 +1,7 @@
 //! Site grabber against a small local site: depth, file filters, robots.txt and the offline copy.
 
 use falcon_core::grabber::{Crawler, GrabberProject};
+use falcon_core::{Engine, EngineConfig};
 use falcon_testserver::TestServer;
 use tokio_util::sync::CancellationToken;
 
@@ -30,7 +31,7 @@ async fn grabs_files_to_the_chosen_depth_and_respects_robots() {
     // robots.txt is read from the server root
     std::fs::copy(root.path().join("robots.txt"), root.path().join("static/robots.txt")).unwrap();
     let out = tempfile::tempdir().unwrap();
-    let crawler = Crawler { client: reqwest::Client::new(), user_agent: "Falcon".into() };
+    let crawler = Crawler { web: falcon_core::web::Web::new("Falcon", std::time::Duration::from_secs(10), None) };
     let p = GrabberProject {
         start_url: srv.url("/static/index.html"),
         max_depth: 2,
@@ -92,4 +93,59 @@ async fn grabber_project_adds_downloads_once() {
     let ev2 = engine.run_grabber(p, &CancellationToken::new()).await;
     assert_eq!((ev2.state.as_str(), ev2.added), ("done", 0));
     assert!(engine.grabber_projects().unwrap()[0].last_run > 0);
+}
+
+/// Stopping and starting again must not run the same project twice at the same time, and an edit made
+/// while it runs stays.
+#[tokio::test] // one thread: nothing runs between stop and start
+async fn one_run_at_a_time_and_edits_stay() {
+    let srv = TestServer::start().await.unwrap();
+    let root = tempfile::tempdir().unwrap();
+    site(root.path());
+    srv.stats.set_static_root(&root.path().join("static"));
+    let out = tempfile::tempdir().unwrap();
+    let e = falcon_core::Engine::open(falcon_core::EngineConfig { scheduler: false, ..Default::default() }).await.unwrap();
+    let mut p = GrabberProject {
+        start_url: srv.url("/static/index.html"),
+        file_types: vec!["pdf".into()],
+        dest_dir: out.path().to_string_lossy().into_owned(),
+        delay_ms: 60_000, // waits before its second page
+        ..Default::default()
+    };
+    p.id = e.save_grabber_project(&p).unwrap();
+    e.start_grabber(p.id).unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    p.name = "edited".into();
+    e.save_grabber_project(&p).unwrap();
+    let now = e.grabber_projects().unwrap().remove(0);
+    assert_eq!(now.name, "edited");
+    assert!(now.last_run > 0, "the run is noted, and the edit didn't undo that");
+    e.stop_grabber(p.id);
+    assert!(e.start_grabber(p.id).is_err(), "the first run hasn't ended yet");
+    let _ = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        while e.grabber_running(p.id) {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    })
+    .await;
+    assert!(e.start_grabber(p.id).is_ok(), "it can start again once the first run has ended");
+}
+
+/// Stop means now, also while a site doesn't answer.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn stop_does_not_wait_for_a_silent_site() {
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let start_url = format!("http://{}/index.html", l.local_addr().unwrap());
+    let engine = Engine::open(EngineConfig::default()).await.unwrap();
+    let id = engine.save_grabber_project(&GrabberProject { start_url, ..Default::default() }).unwrap();
+    engine.start_grabber(id).unwrap();
+    let _silent = l.accept().await.unwrap(); // it asked, and gets no answer
+    engine.stop_grabber(id);
+    for _ in 0..100 {
+        if !engine.grabber_running(id) {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    panic!("still running");
 }

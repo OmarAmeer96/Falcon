@@ -7,12 +7,13 @@
 
 use super::*;
 use crate::media::{self, MediaKind, MediaSpec, SegmentSpec, TrackPlan};
-use crate::source::status_error;
-use reqwest::header::{HeaderMap, RANGE};
+use crate::source::{parse_content_range, status_error};
+use crate::web::{Secrets, Web};
+use reqwest::header::{HeaderMap, HeaderValue, CONTENT_RANGE, RANGE};
 use serde::Deserialize;
 use std::collections::BTreeMap;
 
-#[derive(Serialize, Deserialize, Default, Debug)]
+#[derive(Serialize, Deserialize, Default, Debug, Clone)]
 struct TrackState {
     init_done: bool,
     appended: usize,
@@ -41,16 +42,100 @@ impl Estimate {
         if n == 0 || t == 0 {
             return None;
         }
-        Some(self.done_bytes.load(Ordering::Relaxed) / n * t)
+        Some((self.done_bytes.load(Ordering::Relaxed) / n).saturating_mul(t))
     }
 }
 
+/// Segments wait in memory for their turn to be written, in all videos together at most this much;
+/// beyond it they wait in files.
+const WAITING_BYTES: usize = 64 << 20;
+
+pub(super) fn waiting_room() -> Arc<tokio::sync::Semaphore> {
+    Arc::new(tokio::sync::Semaphore::new(WAITING_BYTES))
+}
+
+/// A segment that is here but not yet in the track file.
+enum Waiting {
+    /// With the room it takes, given back when it is written.
+    Memory(Vec<u8>, Option<tokio::sync::OwnedSemaphorePermit>),
+    Disk { file: Arc<File>, path: PathBuf, len: u64 },
+}
+
+impl Waiting {
+    fn len(&self) -> u64 {
+        match self {
+            Waiting::Memory(b, _) => b.len() as u64,
+            Waiting::Disk { len, .. } => *len,
+        }
+    }
+
+    async fn push(&mut self, chunk: &[u8], ctx: &SegCtx, spill: &Path) -> Result<()> {
+        if let Waiting::Memory(b, permit) = self {
+            if let Ok(more) = ctx.room.clone().try_acquire_many_owned(chunk.len() as u32) {
+                match permit {
+                    Some(p) => p.merge(more),
+                    None => *permit = Some(more),
+                }
+                b.extend_from_slice(chunk);
+                return Ok(());
+            }
+            // no room left: go on in a file
+            let path = spill.to_path_buf();
+            let start = std::mem::take(b);
+            let len = start.len() as u64;
+            let file = on_disk({
+                let path = path.clone();
+                move || {
+                    let f = OpenOptions::new().read(true).write(true).create(true).truncate(true).open(platform::long_path(&path))?;
+                    platform::write_all_at(&f, &start, 0)?;
+                    Ok(f)
+                }
+            })
+            .await?;
+            *self = Waiting::Disk { file: Arc::new(file), path, len };
+        }
+        if let Waiting::Disk { file, len, .. } = self {
+            let (f, at, data) = (file.clone(), *len, chunk.to_vec());
+            *len += data.len() as u64;
+            on_disk(move || platform::write_all_at(&f, &data, at)).await?;
+        }
+        Ok(())
+    }
+
+    /// Writes the segment into the track at `at`.
+    fn write_into(self, track: &File, at: u64) -> std::io::Result<()> {
+        match self {
+            Waiting::Memory(b, _permit) => platform::write_all_at(track, &b, at),
+            Waiting::Disk { file, path, len } => {
+                let mut buf = vec![0u8; 1 << 20];
+                let mut done = 0u64;
+                while done < len {
+                    let n = ((len - done) as usize).min(buf.len());
+                    platform::read_exact_at(&file, &mut buf[..n], done)?;
+                    platform::write_all_at(track, &buf[..n], at + done)?;
+                    done += n as u64;
+                }
+                drop(file);
+                let _ = std::fs::remove_file(platform::long_path(&path)); // the work folder goes at the end anyway
+                Ok(())
+            }
+        }
+    }
+}
+
+/// File work, off the threads that serve connections.
+async fn on_disk<T: Send + 'static>(f: impl FnOnce() -> std::io::Result<T> + Send + 'static) -> Result<T> {
+    tokio::task::spawn_blocking(f).await.map_err(|e| Error::Io(e.to_string()))?.map_err(Error::from_io)
+}
+
 struct SegCtx {
-    client: reqwest::Client,
-    headers: HeaderMap,
+    room: Arc<tokio::sync::Semaphore>,
+    web: Web,
+    secrets: Secrets,
     job: Arc<Job>,
     limiter: Arc<RateLimiter>,
     quota: Arc<Quota>,
+    extra_conns: Arc<tokio::sync::Semaphore>,
     cancel: CancellationToken,
     read_timeout: Duration,
     max_retries: u32,
@@ -58,91 +143,82 @@ struct SegCtx {
     retry_max: Duration,
 }
 
-async fn fetch_text(client: &reqwest::Client, url: &str, headers: &HeaderMap) -> Result<String> {
-    let resp = client.get(url).headers(headers.clone()).send().await?;
-    let code = resp.status().as_u16();
-    if !resp.status().is_success() {
-        return Err(status_error(code));
-    }
-    let bytes = resp.bytes().await?;
-    if bytes.len() > 32 << 20 {
-        return Err(Error::Invalid("the playlist is too large".into()));
-    }
-    Ok(String::from_utf8_lossy(&bytes).into_owned())
-}
+/// Playlists are text: anything longer than this isn't one.
+const MAX_PLAYLIST: usize = 32 << 20;
 
 /// One segment, with retries. Bytes are counted in the job's progress as they arrive.
-async fn fetch_segment(ctx: Arc<SegCtx>, seg: SegmentSpec) -> Result<Vec<u8>> {
+async fn fetch_segment(ctx: Arc<SegCtx>, seg: SegmentSpec, spill: PathBuf) -> Result<Waiting> {
     let mut attempt = 0u32;
     loop {
         let mut counted = 0u64;
-        let r: Result<Vec<u8>> = async {
-            let mut rb = ctx.client.get(&seg.url).headers(ctx.headers.clone());
+        let r: Result<Waiting> = async {
+            let mut extra = HeaderMap::new();
+            // the bytes wanted, as [from, to) in what the server sends
+            let (mut from, mut to) = (0u64, u64::MAX);
             if let Some((o, l)) = seg.range {
-                rb = rb.header(RANGE, format!("bytes={}-{}", o, o + l.max(1) - 1));
+                let last = o.checked_add(l).and_then(|e| e.checked_sub(1)).ok_or_else(|| Error::Invalid("the video has a byte range that can't be right".into()))?;
+                extra.insert(RANGE, HeaderValue::from_str(&format!("bytes={o}-{last}")).expect("digits"));
+                (from, to) = (0, l);
             }
             let resp = tokio::select! {
                 _ = ctx.cancel.cancelled() => return Err(Error::Cancelled),
-                r = rb.send() => r?,
+                r = tokio::time::timeout(ctx.read_timeout, ctx.web.get(&seg.url, &ctx.secrets, &extra)) => r.map_err(|_| Error::Timeout)??,
             };
             let status = resp.status().as_u16();
             if !(200..300).contains(&status) {
                 return Err(status_error(status));
             }
-            // A server that ignores the range sends the whole file: keep only our part.
-            let slice = match (seg.range, status) {
-                (Some((o, l)), 200) => Some((o as usize, l as usize)),
-                _ => None,
-            };
-            let mut buf = Vec::with_capacity(resp.content_length().unwrap_or(0).min(64 << 20) as usize);
+            if let Some((o, l)) = seg.range {
+                if status == 206 {
+                    let sent = resp.headers().get(CONTENT_RANGE).and_then(|v| v.to_str().ok()).and_then(parse_content_range);
+                    if sent.map(|s| s.0) != Some(o) {
+                        return Err(Error::RangeNotHonoured);
+                    }
+                } else {
+                    // the server ignores ranges and sends the whole file: keep only our part
+                    (from, to) = (o, o + l);
+                }
+            }
+            let mut out = Waiting::Memory(Vec::new(), None);
+            let mut at = 0u64; // position in what the server sends
             let mut stream = resp.bytes_stream();
-            loop {
+            while at < to {
                 let next = tokio::select! {
                     _ = ctx.cancel.cancelled() => return Err(Error::Cancelled),
                     n = tokio::time::timeout(ctx.read_timeout, stream.next()) => n,
                 };
-                match next {
+                let chunk = match next {
                     Err(_) => return Err(Error::Timeout),
                     Ok(None) => break,
-                    Ok(Some(Err(e))) => return Err(Error::from(e)),
-                    Ok(Some(Ok(chunk))) => {
-                        if ctx.quota.exhausted() {
-                            ctx.job.quota_wait.store(true, Ordering::Relaxed);
-                        }
-                        let paced = async {
-                            ctx.quota.acquire(chunk.len()).await;
-                            ctx.job.limiter.acquire(chunk.len()).await;
-                            ctx.limiter.acquire(chunk.len()).await;
-                        };
-                        tokio::select! {
-                            _ = ctx.cancel.cancelled() => return Err(Error::Cancelled),
-                            _ = paced => {}
-                        }
-                        ctx.job.quota_wait.store(false, Ordering::Relaxed);
-                        buf.extend_from_slice(&chunk);
-                        if slice.is_none() {
-                            counted += chunk.len() as u64;
-                            ctx.job.downloaded.fetch_add(chunk.len() as u64, Ordering::Relaxed);
-                        }
-                        if buf.len() > 512 << 20 {
-                            return Err(Error::Invalid("a video segment is unexpectedly large".into()));
-                        }
-                    }
+                    Ok(Some(c)) => c?,
+                };
+                if ctx.quota.exhausted() {
+                    ctx.job.quota_wait.store(true, Ordering::Relaxed);
                 }
+                let paced = async {
+                    ctx.quota.acquire(chunk.len()).await;
+                    ctx.job.limiter.acquire(chunk.len()).await;
+                    ctx.limiter.acquire(chunk.len()).await;
+                };
+                tokio::select! {
+                    _ = ctx.cancel.cancelled() => return Err(Error::Cancelled),
+                    _ = paced => {}
+                }
+                ctx.job.quota_wait.store(false, Ordering::Relaxed);
+                let end = at + chunk.len() as u64;
+                let (a, b) = (from.clamp(at, end), to.clamp(at, end));
+                if a < b {
+                    let part = &chunk[(a - at) as usize..(b - at) as usize];
+                    out.push(part, &ctx, &spill).await?;
+                    counted += part.len() as u64;
+                    ctx.job.downloaded.fetch_add(part.len() as u64, Ordering::Relaxed);
+                }
+                at = end;
             }
-            if let Some((o, l)) = slice {
-                if buf.len() < o + l {
-                    return Err(Error::Network("the segment ended early".into()));
-                }
-                buf = buf[o..o + l].to_vec();
-                counted += l as u64;
-                ctx.job.downloaded.fetch_add(l as u64, Ordering::Relaxed);
-            } else if let Some((_, l)) = seg.range {
-                if (buf.len() as u64) < l {
-                    return Err(Error::Network("the segment ended early".into()));
-                }
+            if seg.range.is_some_and(|(_, l)| out.len() != l) {
+                return Err(Error::Network("the segment ended early".into()));
             }
-            Ok(buf)
+            Ok(out)
         }
         .await;
         match r {
@@ -170,49 +246,107 @@ fn read_state(p: &Path) -> TrackState {
     std::fs::read(platform::long_path(p)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
 }
 
-fn write_state(p: &Path, st: &TrackState) -> Result<()> {
+fn write_state(p: &Path, st: &TrackState) -> std::io::Result<()> {
     let tmp = p.with_extension("json.tmp");
-    std::fs::write(platform::long_path(&tmp), serde_json::to_vec(st).unwrap_or_default()).map_err(Error::from_io)?;
-    std::fs::rename(platform::long_path(&tmp), platform::long_path(p)).map_err(Error::from_io)
+    std::fs::write(platform::long_path(&tmp), serde_json::to_vec(st)?)?;
+    std::fs::rename(platform::long_path(&tmp), platform::long_path(p))
+}
+
+/// The track file and how much of it is known to be good.
+struct TrackFile {
+    file: Arc<File>,
+    st: TrackState,
+    state_path: PathBuf,
+    saved: Instant,
+    unsaved: bool,
+}
+
+impl TrackFile {
+    async fn open(t: &Track) -> Result<TrackFile> {
+        let n = t.plan.segments.len();
+        let (out, state_path) = (t.out.clone(), t.state_path.clone());
+        on_disk(move || {
+            let mut st = read_state(&state_path);
+            let file = OpenOptions::new().read(true).write(true).create(true).truncate(false).open(platform::long_path(&out))?;
+            // the playlist changed, or the file is shorter than recorded: start the track over
+            if st.total_segments != n || st.appended > n || file.metadata()?.len() < st.len {
+                st = TrackState::default();
+            }
+            st.total_segments = n;
+            // drop anything past the last segment recorded (one half written before a crash)
+            file.set_len(st.len)?;
+            Ok(TrackFile { file: Arc::new(file), st, state_path, saved: Instant::now(), unsaved: false })
+        })
+        .await
+    }
+
+    async fn append(&mut self, seg: Waiting) -> Result<u64> {
+        let (f, at, len) = (self.file.clone(), self.st.len, seg.len());
+        on_disk(move || seg.write_into(&f, at)).await?;
+        self.st.len += len;
+        self.unsaved = true;
+        Ok(len)
+    }
+
+    /// Records the progress every few seconds, once the data is really on the disk.
+    async fn save(&mut self, now: bool) -> Result<()> {
+        if !self.unsaved || (!now && self.saved.elapsed() < Duration::from_secs(5)) {
+            return Ok(());
+        }
+        let (f, p, st) = (self.file.clone(), self.state_path.clone(), self.st.clone());
+        on_disk(move || {
+            f.sync_data()?;
+            write_state(&p, &st)
+        })
+        .await?;
+        self.saved = Instant::now();
+        self.unsaved = false;
+        Ok(())
+    }
 }
 
 async fn download_track(ctx: Arc<SegCtx>, t: &Track, parallel: usize, est: &Estimate) -> Result<()> {
+    let mut tf = TrackFile::open(t).await?;
+    let r = download_segments(ctx, t, parallel, est, &mut tf).await;
+    // also when stopped: what is there needn't be downloaded again
+    let saved = tf.save(true).await;
+    r.and(saved)
+}
+
+async fn download_segments(ctx: Arc<SegCtx>, t: &Track, parallel: usize, est: &Estimate, tf: &mut TrackFile) -> Result<()> {
     let n = t.plan.segments.len();
-    let mut st = read_state(&t.state_path);
-    if st.total_segments != n {
-        st = TrackState::default(); // the playlist changed: start the track over
-    }
-    st.total_segments = n;
-    let file = Arc::new(OpenOptions::new().read(true).write(true).create(true).truncate(false).open(platform::long_path(&t.out)).map_err(Error::from_io)?);
-    // drop anything past the last segment we recorded (a segment half-appended before a crash)
-    file.set_len(st.len).map_err(Error::from_io)?;
-
-    let append = |file: &Arc<File>, data: Vec<u8>, at: u64| {
-        let f = file.clone();
-        async move { tokio::task::spawn_blocking(move || platform::write_all_at(&f, &data, at)).await.map_err(|e| Error::Io(e.to_string()))?.map_err(Error::from_io) }
-    };
-
-    if !st.init_done {
+    let spill = |i: usize| t.out.with_extension(format!("{i}.waiting"));
+    if !tf.st.init_done {
         if let Some(init) = t.plan.init.clone() {
-            let data = fetch_segment(ctx.clone(), init).await?;
-            let len = data.len() as u64;
-            append(&file, data, st.len).await?;
-            st.len += len;
+            let data = fetch_segment(ctx.clone(), init, t.out.with_extension("init.waiting")).await?;
+            tf.append(data).await?;
         }
-        st.init_done = true;
-        write_state(&t.state_path, &st)?;
+        tf.st.init_done = true;
+        tf.unsaved = true;
     }
 
-    let mut next = st.appended;
-    let mut pending: BTreeMap<usize, Vec<u8>> = BTreeMap::new();
-    let mut set: JoinSet<(usize, Result<Vec<u8>>)> = JoinSet::new();
+    let mut next = tf.st.appended;
+    let mut pending: BTreeMap<usize, Waiting> = BTreeMap::new();
+    let mut set: JoinSet<(usize, Result<Waiting>)> = JoinSet::new();
     let window = parallel * 3; // don't run too far ahead of the next segment to append
     loop {
-        while set.len() < parallel && next < n && next < st.appended + window {
+        while set.len() < parallel && next < n && next < tf.st.appended + window {
+            let permit = if set.is_empty() {
+                None // one connection is always allowed
+            } else {
+                match ctx.extra_conns.clone().try_acquire_owned() {
+                    Ok(p) => Some(p),
+                    Err(_) => break,
+                }
+            };
             let c = ctx.clone();
             let seg = t.plan.segments[next].clone();
             let i = next;
-            set.spawn(async move { (i, fetch_segment(c, seg).await) });
+            let spill = spill(i);
+            set.spawn(async move {
+                let _permit = permit;
+                (i, fetch_segment(c, seg, spill).await)
+            });
             next += 1;
         }
         if set.is_empty() {
@@ -224,46 +358,42 @@ async fn download_track(ctx: Arc<SegCtx>, t: &Track, parallel: usize, est: &Esti
         };
         let Some(joined) = joined else { break };
         let (i, data) = joined.map_err(|e| Error::Io(format!("segment task failed: {e}")))?;
-        let data = match data {
-            Ok(d) => d,
-            Err(e) => {
-                set.abort_all();
-                return Err(e);
-            }
-        };
-        pending.insert(i, data);
-        let mut wrote = false;
-        while let Some(d) = pending.remove(&st.appended) {
-            let len = d.len() as u64;
-            append(&file, d, st.len).await?;
-            st.len += len;
-            st.appended += 1;
+        pending.insert(i, data?); // on an error, dropping `set` stops the other segments
+        while let Some(d) = pending.remove(&tf.st.appended) {
+            let len = tf.append(d).await?;
+            tf.st.appended += 1;
             est.done_bytes.fetch_add(len, Ordering::Relaxed);
             est.done_count.fetch_add(1, Ordering::Relaxed);
-            wrote = true;
         }
-        if wrote {
-            let f = file.clone();
-            tokio::task::spawn_blocking(move || f.sync_data()).await.map_err(|e| Error::Io(e.to_string()))?.map_err(Error::from_io)?;
-            write_state(&t.state_path, &st)?;
-        }
+        tf.save(false).await?;
     }
-    if st.appended < n {
+    if tf.st.appended < n {
         return Err(Error::Network("segments stopped before the video was complete".into()));
     }
     Ok(())
 }
 
-fn work_dir(final_path: &Path) -> PathBuf {
+/// Where a track's file is after its work folder got another name.
+fn in_folder(work: &Path, t: &Track) -> PathBuf {
+    work.join(t.out.file_name().unwrap_or_default())
+}
+
+pub(super) fn work_dir(final_path: &Path) -> PathBuf {
     let name = final_path.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "video".into());
     final_path.with_file_name(format!("{name}.falcon-media"))
 }
 
+/// Copying streams takes minutes even for a long film on a slow disk.
+const FFMPEG_LIMIT: Duration = Duration::from_secs(3600);
+
 /// Runs FFmpeg to copy the streams into one file (no re-encoding).
-async fn ffmpeg_join(ffmpeg: &Path, inputs: &[&Path], any_ts: bool, out: &Path) -> Result<()> {
+async fn ffmpeg_join(cancel: &CancellationToken, ffmpeg: &Path, inputs: &[&Path], any_ts: bool, out: &Path) -> Result<()> {
     let mut cmd = tokio::process::Command::new(ffmpeg);
-    cmd.arg("-hide_banner").arg("-loglevel").arg("error").arg("-y");
+    cmd.args(["-hide_banner", "-nostdin", "-loglevel", "error", "-y"]);
     for i in inputs {
+        // the files come from a website: only plain audio and video, never something that makes
+        // FFmpeg open other files or addresses (playlists, lists of files)
+        cmd.args(["-protocol_whitelist", "file", "-format_whitelist", "mpegts,mov,aac,ac3,eac3,mp3"]);
         cmd.arg("-i").arg(i);
     }
     if inputs.len() == 2 {
@@ -280,7 +410,12 @@ async fn ffmpeg_join(ffmpeg: &Path, inputs: &[&Path], any_ts: bool, out: &Path) 
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         cmd.creation_flags(CREATE_NO_WINDOW);
     }
-    let output = cmd.output().await.map_err(|e| Error::Io(format!("couldn't run FFmpeg: {e}")))?;
+    cmd.kill_on_drop(true);
+    let output = tokio::select! {
+        _ = cancel.cancelled() => return Err(Error::Cancelled),
+        o = tokio::time::timeout(FFMPEG_LIMIT, cmd.output()) => o.map_err(|_| Error::Io("FFmpeg took too long to join the video".into()))?,
+    };
+    let output = output.map_err(|e| Error::Io(format!("couldn't run FFmpeg: {e}")))?;
     if !output.status.success() {
         let msg = String::from_utf8_lossy(&output.stderr);
         let line = msg.lines().last().unwrap_or("").trim();
@@ -293,22 +428,24 @@ impl Engine {
     pub(super) async fn run_media(&self, job: Arc<Job>, cancel: CancellationToken, rec: DownloadRecord, spec: MediaSpec) -> Result<State> {
         let inner = &self.inner;
         let cfg = &inner.cfg;
-        let headers = header_map(&rec.headers);
-        let client = &inner.client;
+        // the page's cookies are for the address the video was added with, not for wherever its
+        // playlists and segments are
+        let secrets = Secrets::new(&rec.url, &rec.headers);
+        let web = &inner.web;
 
         // What to download
         let (video, audio) = match spec.kind {
             MediaKind::Hls => {
-                let text = fetch_text(client, &spec.video, &headers).await?;
+                let text = self.guarded(&cancel, web.text(&spec.video, &secrets, MAX_PLAYLIST)).await?;
                 let (v, _) = media::parse_hls_media(&spec.video, &text)?;
                 let a = match &spec.audio {
-                    Some(u) => Some(media::parse_hls_media(u, &fetch_text(client, u, &headers).await?)?.0),
+                    Some(u) => Some(media::parse_hls_media(u, &self.guarded(&cancel, web.text(u, &secrets, MAX_PLAYLIST)).await?)?.0),
                     None => None,
                 };
                 (v, a)
             }
             MediaKind::Dash => {
-                let text = fetch_text(client, &spec.manifest_url, &headers).await?;
+                let text = self.guarded(&cancel, web.text(&spec.manifest_url, &secrets, MAX_PLAYLIST)).await?;
                 let v = media::dash_plan(&spec.manifest_url, &text, &spec.video)?;
                 let a = match &spec.audio {
                     Some(id) => Some(media::dash_plan(&spec.manifest_url, &text, id)?),
@@ -319,8 +456,19 @@ impl Engine {
         };
 
         let final_path = PathBuf::from(&rec.file_path);
-        let work = work_dir(&final_path);
-        std::fs::create_dir_all(platform::long_path(&work)).map_err(Error::from_io)?;
+        let mut work = work_dir(&final_path);
+        on_disk({
+            let work = work.clone();
+            move || {
+                std::fs::create_dir_all(platform::long_path(&work))?;
+                // left by a crash
+                for f in std::fs::read_dir(platform::long_path(&work))?.flatten().filter(|f| f.path().extension().is_some_and(|e| e == "waiting")) {
+                    let _ = std::fs::remove_file(f.path());
+                }
+                Ok(())
+            }
+        })
+        .await?;
         let mut tracks = vec![Track { out: work.join(format!("video.{}", video.container)), state_path: work.join("video.json"), plan: video }];
         if let Some(a) = audio {
             tracks.push(Track { out: work.join(format!("audio.{}", a.container)), state_path: work.join("audio.json"), plan: a });
@@ -332,7 +480,7 @@ impl Engine {
         for t in &tracks {
             let st = read_state(&t.state_path);
             est.total_count.fetch_add(t.plan.segments.len() as u64, Ordering::Relaxed);
-            if st.total_segments == t.plan.segments.len() {
+            if st.total_segments == t.plan.segments.len() && st.appended <= st.total_segments {
                 have += st.len;
                 est.done_bytes.fetch_add(st.len, Ordering::Relaxed);
                 est.done_count.fetch_add(st.appended as u64, Ordering::Relaxed);
@@ -344,11 +492,13 @@ impl Engine {
 
         let parallel = rec.max_connections.clamp(1, 16) as usize;
         let ctx = Arc::new(SegCtx {
-            client: client.clone(),
-            headers,
+            room: inner.waiting_room.clone(),
+            web: web.clone(),
+            secrets,
             job: job.clone(),
             limiter: inner.limiter.clone(),
             quota: inner.quota.clone(),
+            extra_conns: inner.extra_conns.clone(),
             cancel: cancel.clone(),
             read_timeout: cfg.read_timeout,
             max_retries: cfg.max_retries,
@@ -373,6 +523,7 @@ impl Engine {
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         let mut samples: Vec<(Instant, u64)> = vec![(Instant::now(), have)];
         let mut ticks = 0u32;
+        let mut stored = have;
         let res = loop {
             tokio::select! {
                 r = &mut work_fut => break r,
@@ -386,8 +537,11 @@ impl Engine {
                     *job.total.lock().unwrap() = total;
                     job.dirty.store(true, Ordering::Relaxed);
                     ticks += 1;
-                    if ticks % 4 == 0 {
-                        let _ = inner.store.set_downloaded(job.id, est.done_bytes.load(Ordering::Relaxed), total);
+                    // only for the list after a crash: the track's own state file is what counts
+                    let safe = est.done_bytes.load(Ordering::Relaxed);
+                    if ticks.is_multiple_of(20) && safe != stored {
+                        let _ = inner.store.set_downloaded(job.id, safe, total);
+                        stored = safe;
                     }
                 }
             }
@@ -410,38 +564,47 @@ impl Engine {
             if any_ts {
                 final_path.set_extension("ts");
             }
-            final_path = self.free_path(&job, final_path)?;
-            std::fs::rename(platform::long_path(&tracks[0].out), platform::long_path(&final_path)).map_err(Error::from_io)?;
+            (final_path, work) = self.free_path(&job, final_path, work).await?;
+            self.finish_video(&job, &in_folder(&work, &tracks[0]), &final_path).await?;
         } else {
             let Some(ffmpeg) = ffmpeg else {
                 return Err(Error::NeedsFfmpeg("The video and its sound are downloaded. Add FFmpeg in Settings > Browser, then resume to join them.".into()));
             };
             final_path.set_extension("mp4");
-            final_path = self.free_path(&job, final_path)?;
+            (final_path, work) = self.free_path(&job, final_path, work).await?;
             let tmp = work.join("joined.mp4");
-            let inputs: Vec<&Path> = tracks.iter().map(|t| t.out.as_path()).collect();
-            ffmpeg_join(&ffmpeg, &inputs, any_ts, &tmp).await?;
-            std::fs::rename(platform::long_path(&tmp), platform::long_path(&final_path)).map_err(Error::from_io)?;
+            let outs: Vec<PathBuf> = tracks.iter().map(|t| in_folder(&work, t)).collect();
+            let inputs: Vec<&Path> = outs.iter().map(PathBuf::as_path).collect();
+            ffmpeg_join(&cancel, &ffmpeg, &inputs, any_ts, &tmp).await?;
+            self.finish_video(&job, &tmp, &final_path).await?;
         }
-        let size = std::fs::metadata(platform::long_path(&final_path)).map(|m| m.len()).unwrap_or(on_disk);
-        *job.total.lock().unwrap() = Some(size);
-        job.downloaded.store(size, Ordering::Relaxed);
-        inner.store.set_downloaded(job.id, size, Some(size))?;
         let _ = std::fs::remove_dir_all(platform::long_path(&work));
         platform::mark_downloaded(&final_path, &spec.manifest_url, rec.headers.iter().find(|(k, _)| k.eq_ignore_ascii_case("referer")).map(|(_, v)| v.as_str()));
         Ok(State::Completed)
     }
 
-    /// The path itself if nothing is there, otherwise a free "name (2).ext"; records it.
-    fn free_path(&self, job: &Job, p: PathBuf) -> Result<PathBuf> {
-        let p = if platform::long_path(&p).exists() {
-            filename::unique_path(p.parent().unwrap_or(Path::new(".")), &p.file_name().unwrap_or_default().to_string_lossy())
-        } else {
-            p
-        };
-        self.inner.store.set_file_path(job.id, &p.to_string_lossy())?;
-        *job.file_path.lock().unwrap() = p.to_string_lossy().into_owned();
-        Ok(p)
+    async fn finish_video(&self, job: &Job, from: &Path, to: &Path) -> Result<()> {
+        let size = std::fs::metadata(platform::long_path(from)).map_err(Error::from_io)?.len();
+        *job.total.lock().unwrap() = Some(size);
+        job.downloaded.store(size, Ordering::Relaxed);
+        self.put_in_place(job, from, to, size).await
+    }
+
+    /// The path itself if it's free, otherwise "name (2).ext"; reserved and recorded. The work folder
+    /// goes along, so that a next try finds it under the video's new name.
+    async fn free_path(&self, job: &Job, p: PathBuf, work: PathBuf) -> Result<(PathBuf, PathBuf)> {
+        let p = self.reserve_name(p.parent().unwrap_or(Path::new(".")), &p.file_name().unwrap_or_default().to_string_lossy(), job.id, false).await?;
+        let moved = work_dir(&p);
+        if moved != work {
+            let (from, to) = (platform::long_path(&work), platform::long_path(&moved));
+            on_disk(move || {
+                let _ = std::fs::remove_dir_all(&to); // left by a crash: the name is ours now
+                std::fs::rename(from, to)
+            })
+            .await?;
+        }
+        self.set_path(job, &p)?;
+        Ok((p, moved))
     }
 }
 
@@ -449,8 +612,7 @@ impl Engine {
     /// Reads a playlist or manifest and lists its qualities (for the video dialog). A plain HLS
     /// media playlist comes back as one quality.
     pub async fn probe_media(&self, url: &str, headers: &[(String, String)]) -> Result<media::MediaInfo> {
-        let h = header_map(headers);
-        let text = fetch_text(&self.inner.client, url, &h).await?;
+        let text = self.guarded(&CancellationToken::new(), self.inner.web.text(url, &Secrets::new(url, headers), MAX_PLAYLIST)).await?;
         let t = text.trim_start();
         if t.starts_with("#EXTM3U") {
             if let Some(info) = media::parse_hls_master(url, &text)? {

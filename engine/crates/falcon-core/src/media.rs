@@ -174,11 +174,8 @@ pub fn parse_hls_master(base: &str, text: &str) -> Result<Option<MediaInfo>> {
     if !text.contains("#EXT-X-STREAM-INF") {
         return Ok(None);
     }
-    if text.contains("#EXT-X-SESSION-KEY") {
-        let enc = text.lines().filter(|l| l.starts_with("#EXT-X-SESSION-KEY")).any(|l| attr(&attrs(&l[19..]), "METHOD").map(|m| m != "NONE").unwrap_or(false));
-        if enc {
-            return Err(Error::Encrypted);
-        }
+    if text.lines().filter_map(|l| l.trim().strip_prefix("#EXT-X-SESSION-KEY:")).any(|l| attr(&attrs(l), "METHOD").is_some_and(|m| m != "NONE")) {
+        return Err(Error::Encrypted);
     }
     let mut variants = Vec::new();
     let mut audio = Vec::new();
@@ -225,6 +222,13 @@ pub fn parse_hls_master(base: &str, text: &str) -> Result<Option<MediaInfo>> {
     Ok(Some(MediaInfo { kind: MediaKind::Hls, variants, audio, duration_secs: None }))
 }
 
+/// More segments than any real video has (about 9 days of 4-second segments).
+const MAX_SEGMENTS: usize = 200_000;
+
+fn too_many() -> Error {
+    Error::Invalid("the video has too many segments".into())
+}
+
 /// Segments of an HLS media playlist. Refuses encrypted and live playlists.
 pub fn parse_hls_media(base: &str, text: &str) -> Result<(TrackPlan, f64)> {
     if !text.trim_start().starts_with("#EXTM3U") {
@@ -237,6 +241,7 @@ pub fn parse_hls_media(base: &str, text: &str) -> Result<(TrackPlan, f64)> {
     let mut last_end: u64 = 0;
     let mut ended = false;
     let mut container = "ts".to_string();
+    let bad_range = || Error::Invalid("the playlist has a byte range that can't be right".into());
     for line in text.lines().map(str::trim) {
         if let Some(rest) = line.strip_prefix("#EXT-X-KEY:") {
             let method = attr(&attrs(rest), "METHOD").unwrap_or("NONE").to_string();
@@ -247,23 +252,30 @@ pub fn parse_hls_media(base: &str, text: &str) -> Result<(TrackPlan, f64)> {
             let a = attrs(rest);
             if let Some(uri) = attr(&a, "URI") {
                 let range = attr(&a, "BYTERANGE").and_then(parse_byterange).map(|(o, l)| (o.unwrap_or(0), l));
+                if range.is_some_and(|(o, l)| l == 0 || o.checked_add(l).is_none()) {
+                    return Err(bad_range());
+                }
                 init = Some(SegmentSpec { url: resolve(base, uri), range });
                 container = "mp4".into();
             }
         } else if let Some(rest) = line.strip_prefix("#EXTINF:") {
             duration += rest.split(',').next().and_then(|d| d.trim().parse::<f64>().ok()).unwrap_or(0.0);
         } else if let Some(rest) = line.strip_prefix("#EXT-X-BYTERANGE:") {
-            next_range = parse_byterange(rest);
-        } else if line == "#EXT-X-ENDLIST" {
-            ended = true;
-        } else if line.starts_with("#EXT-X-PLAYLIST-TYPE:VOD") {
+            next_range = Some(parse_byterange(rest).ok_or_else(bad_range)?);
+        } else if line == "#EXT-X-ENDLIST" || line.starts_with("#EXT-X-PLAYLIST-TYPE:VOD") {
             ended = true;
         } else if !line.is_empty() && !line.starts_with('#') {
-            let range = next_range.take().map(|(off, len)| {
-                let o = off.unwrap_or(last_end);
-                last_end = o + len;
-                (o, len)
-            });
+            let range = match next_range.take() {
+                Some((off, len)) => {
+                    let o = off.unwrap_or(last_end);
+                    last_end = o.checked_add(len).filter(|_| len > 0).ok_or_else(bad_range)?;
+                    Some((o, len))
+                }
+                None => None,
+            };
+            if segs.len() >= MAX_SEGMENTS {
+                return Err(too_many());
+            }
             segs.push(SegmentSpec { url: resolve(base, line), range });
         }
     }
@@ -364,7 +376,7 @@ fn template_fill(t: &str, rep_id: &str, bandwidth: u64, number: u64, time: u64) 
         };
         let token = &after[..end];
         let (name, fmt) = token.split_once('%').map(|(n, f)| (n, Some(f))).unwrap_or((token, None));
-        let width = fmt.and_then(|f| f.trim_start_matches('0').trim_end_matches('d').parse::<usize>().ok()).unwrap_or(0);
+        let width = fmt.and_then(|f| f.trim_start_matches('0').trim_end_matches('d').parse::<usize>().ok()).unwrap_or(0).min(32);
         let value = match name {
             "" => "$".to_string(),
             "RepresentationID" => rep_id.to_string(),
@@ -381,6 +393,9 @@ fn template_fill(t: &str, rep_id: &str, bandwidth: u64, number: u64, time: u64) 
 }
 
 struct DashRep<'a, 'i> {
+    period: usize,
+    /// Seconds, when the manifest says.
+    duration: Option<f64>,
     node: roxmltree::Node<'a, 'i>,
     set: roxmltree::Node<'a, 'i>,
     variant: Variant,
@@ -398,9 +413,21 @@ fn dash_reps<'a, 'i>(doc: &'a roxmltree::Document<'i>) -> Result<Vec<DashRep<'a,
     if mpd.descendants().any(|n| n.is_element() && n.tag_name().name() == "ContentProtection") {
         return Err(Error::Encrypted);
     }
-    let period = child(mpd, "Period").ok_or_else(|| Error::Invalid("the manifest has no Period".into()))?;
+    // periods without a video or audio track (events, placeholders) don't count
+    let periods: Vec<_> = children(mpd, "Period").filter(|p| p.descendants().any(|n| n.tag_name().name() == "Representation")).collect();
+    if periods.is_empty() {
+        return Err(Error::Invalid("the manifest has no video".into()));
+    }
+    let time = |n: roxmltree::Node, a: &str| n.attribute(a).and_then(parse_iso_duration);
+    let whole = time(mpd, "mediaPresentationDuration");
+    let sets = periods.iter().enumerate().flat_map(|(i, &p)| {
+        let start = time(p, "start").unwrap_or(0.0);
+        let end = periods.get(i + 1).and_then(|n| time(*n, "start")).or(whole);
+        let duration = time(p, "duration").or(end.map(|e| (e - start).max(0.0)));
+        children(p, "AdaptationSet").map(move |s| (i, duration, s))
+    });
     let mut out = Vec::new();
-    for set in children(period, "AdaptationSet") {
+    for (period, duration, set) in sets {
         let set_kind = set.attribute("contentType").or(set.attribute("mimeType")).unwrap_or("");
         for rep in children(set, "Representation") {
             let mime = rep.attribute("mimeType").unwrap_or(set_kind);
@@ -411,6 +438,8 @@ fn dash_reps<'a, 'i>(doc: &'a roxmltree::Document<'i>) -> Result<Vec<DashRep<'a,
             }
             let num = |n: roxmltree::Node, a: &str| n.attribute(a).and_then(|v| v.parse::<u32>().ok());
             out.push(DashRep {
+                period,
+                duration,
                 node: rep,
                 set,
                 is_audio,
@@ -434,22 +463,47 @@ pub fn parse_dash(mpd_url: &str, text: &str) -> Result<MediaInfo> {
     let doc = roxmltree::Document::parse(text).map_err(|e| Error::Invalid(format!("bad DASH manifest: {e}")))?;
     let reps = dash_reps(&doc)?;
     let duration = doc.root_element().attribute("mediaPresentationDuration").and_then(parse_iso_duration);
-    let mut variants: Vec<Variant> = reps.iter().filter(|r| !r.is_audio).map(|r| r.variant.clone()).collect();
-    let mut audio: Vec<Variant> = reps.iter().filter(|r| r.is_audio).map(|r| r.variant.clone()).collect();
+    let mut variants: Vec<Variant> = reps.iter().filter(|r| r.period == 0 && !r.is_audio).map(|r| r.variant.clone()).collect();
+    let mut audio: Vec<Variant> = reps.iter().filter(|r| r.period == 0 && r.is_audio).map(|r| r.variant.clone()).collect();
     variants.sort_by(|a, b| b.height.unwrap_or(0).cmp(&a.height.unwrap_or(0)).then(b.bandwidth.cmp(&a.bandwidth)));
-    audio.sort_by(|a, b| b.bandwidth.cmp(&a.bandwidth));
+    audio.sort_by_key(|a| std::cmp::Reverse(a.bandwidth));
     let _ = mpd_url;
     Ok(MediaInfo { kind: MediaKind::Dash, variants, audio, duration_secs: duration })
 }
 
-/// The segments of one DASH representation.
+/// The segments of one DASH representation, through all periods of the video.
 pub fn dash_plan(mpd_url: &str, text: &str, rep_id: &str) -> Result<TrackPlan> {
     let doc = roxmltree::Document::parse(text).map_err(|e| Error::Invalid(format!("bad DASH manifest: {e}")))?;
     let reps = dash_reps(&doc)?;
-    let r = reps.iter().find(|r| r.variant.id == rep_id).ok_or_else(|| Error::Invalid(format!("no representation {rep_id}")))?;
+    let last = reps.iter().map(|r| r.period).max().unwrap_or(0);
+    let mut plan: Option<TrackPlan> = None;
+    for period in 0..=last {
+        // leaving a part out would give a shorter video that looks complete
+        let in_parts = || Error::Invalid("This video is made of parts that Falcon can't join (like a film with advertisements in between).".into());
+        let Some(r) = reps.iter().find(|r| r.period == period && r.variant.id == rep_id) else {
+            return Err(if plan.is_none() { Error::Invalid(format!("no representation {rep_id}")) } else { in_parts() });
+        };
+        let part = rep_plan(mpd_url, r)?;
+        match &mut plan {
+            None => plan = Some(part),
+            // with the same start-up part, or none needed (TS), the parts play as one
+            Some(p) if p.init == part.init && p.container == part.container && (p.init.is_some() || p.container == "ts") => {
+                p.segments.extend(part.segments);
+                if p.segments.len() > MAX_SEGMENTS {
+                    return Err(too_many());
+                }
+            }
+            Some(_) => return Err(in_parts()),
+        }
+    }
+    plan.ok_or_else(|| Error::Invalid(format!("no representation {rep_id}")))
+}
+
+fn rep_plan(mpd_url: &str, r: &DashRep) -> Result<TrackPlan> {
+    let rep_id = r.variant.id.as_str();
     let base = base_url(mpd_url, r.node);
     let bw = r.variant.bandwidth;
-    let duration = doc.root_element().attribute("mediaPresentationDuration").and_then(parse_iso_duration).unwrap_or(0.0);
+    let duration = r.duration.unwrap_or(0.0);
     let container = if r.node.attribute("mimeType").or(r.set.attribute("mimeType")).unwrap_or("").contains("mp2t") { "ts" } else { "mp4" }.to_string();
 
     // SegmentTemplate on the representation wins over the adaptation set's
@@ -476,37 +530,46 @@ pub fn dash_plan(mpd_url: &str, text: &str, rep_id: &str) -> Result<TrackPlan> {
                 }
                 for _ in 0..=repeat {
                     segs.push(SegmentSpec { url: resolve(&base, &template_fill(media, rep_id, bw, number, time)), range: None });
-                    time += d;
-                    number += 1;
-                    if segs.len() > 200_000 {
-                        return Err(Error::Invalid("too many segments".into()));
+                    time = time.saturating_add(d);
+                    number = number.saturating_add(1);
+                    if segs.len() > MAX_SEGMENTS {
+                        return Err(too_many());
                     }
                 }
             }
         } else {
             let d: f64 = t.attribute("duration").and_then(|v| v.parse().ok()).ok_or_else(|| Error::Invalid("SegmentTemplate without duration or timeline".into()))?;
             let count = ((duration * timescale as f64) / d).ceil() as u64;
-            if count == 0 || count > 200_000 {
+            if count == 0 || count > MAX_SEGMENTS as u64 {
                 return Err(Error::Invalid("can't work out the number of segments".into()));
             }
             for i in 0..count {
-                let number = start_number + i;
+                let number = start_number.saturating_add(i);
                 segs.push(SegmentSpec { url: resolve(&base, &template_fill(media, rep_id, bw, number, (i as f64 * d) as u64)), range: None });
             }
         }
         return Ok(TrackPlan { init, segments: segs, container });
     }
     if let Some(list) = child(r.node, "SegmentList").or_else(|| child(r.set, "SegmentList")) {
-        let range_of = |n: roxmltree::Node, a: &str| {
-            n.attribute(a).and_then(|r| r.split_once('-')).and_then(|(s, e)| Some((s.parse::<u64>().ok()?, e.parse::<u64>().ok()?))).map(|(s, e)| (s, e - s + 1))
+        let spec = |n: roxmltree::Node, url: &str, range: &str| -> Result<SegmentSpec> {
+            let range = match n.attribute(range) {
+                Some(r) => {
+                    let ends = r.split_once('-').and_then(|(s, e)| Some((s.trim().parse::<u64>().ok()?, e.trim().parse::<u64>().ok()?)));
+                    let len = ends.and_then(|(s, e)| e.checked_sub(s)?.checked_add(1).map(|l| (s, l)));
+                    Some(len.ok_or_else(|| Error::Invalid("the manifest has a byte range that can't be right".into()))?)
+                }
+                None => None,
+            };
+            Ok(SegmentSpec { url: n.attribute(url).map(|u| resolve(&base, u)).unwrap_or_else(|| base.clone()), range })
         };
-        let init = child(list, "Initialization").map(|i| SegmentSpec {
-            url: i.attribute("sourceURL").map(|u| resolve(&base, u)).unwrap_or_else(|| base.clone()),
-            range: range_of(i, "range"),
-        });
-        let segs = children(list, "SegmentURL")
-            .map(|s| SegmentSpec { url: s.attribute("media").map(|u| resolve(&base, u)).unwrap_or_else(|| base.clone()), range: range_of(s, "mediaRange") })
-            .collect::<Vec<_>>();
+        let init = child(list, "Initialization").map(|i| spec(i, "sourceURL", "range")).transpose()?;
+        let segs = children(list, "SegmentURL").take(MAX_SEGMENTS + 1).map(|s| spec(s, "media", "mediaRange")).collect::<Result<Vec<_>>>()?;
+        if segs.len() > MAX_SEGMENTS {
+            return Err(too_many());
+        }
+        if segs.is_empty() {
+            return Err(Error::Invalid("the manifest has no segments".into()));
+        }
         return Ok(TrackPlan { init, segments: segs, container });
     }
     // SegmentBase or just a BaseURL: the whole track is one file
@@ -591,5 +654,42 @@ mod tests {
         let live = MPD.replace("type=\"static\"", "type=\"dynamic\"");
         assert!(parse_dash("https://s.test/m.mpd", &live).is_err());
         assert_eq!(parse_iso_duration("PT1H2M3.5S"), Some(3723.5));
+    }
+
+    /// Numbers a hostile playlist could use to break the arithmetic.
+    #[test]
+    fn impossible_ranges_are_refused() {
+        let max = u64::MAX;
+        for r in [format!("5@{max}"), format!("{max}@5"), "0@5".into(), "x@1".into()] {
+            let t = format!("#EXTM3U\n#EXT-X-BYTERANGE:{r}\n#EXTINF:4,\na.ts\n#EXT-X-ENDLIST\n");
+            assert!(parse_hls_media("https://s.test/", &t).is_err(), "{r}");
+            let t = format!("#EXTM3U\n#EXT-X-MAP:URI=\"i\",BYTERANGE=\"{r}\"\n#EXTINF:4,\na.ts\n#EXT-X-ENDLIST\n");
+            assert!(r.starts_with('x') || parse_hls_media("https://s.test/", &t).is_err(), "{r}");
+        }
+        let list = |r: &str| MPD.replace("<SegmentTemplate timescale=\"1000\" duration=\"4000\" startNumber=\"1\" initialization=\"$RepresentationID$/init.mp4\" media=\"$RepresentationID$/seg-$Number%05d$.m4s\"/>", &format!("<SegmentList><SegmentURL media=\"a\" mediaRange=\"{r}\"/></SegmentList>"));
+        assert_eq!(dash_plan("https://s.test/", &list("5-9"), "v720").unwrap().segments[0].range, Some((5, 5)));
+        for r in ["9-5", &format!("0-{max}"), "x"] {
+            assert!(dash_plan("https://s.test/", &list(r), "v720").is_err(), "{r}");
+        }
+        // a key line with nothing after it, and a number padded to a billion digits
+        assert!(parse_hls_master("https://x/", "#EXTM3U\n#EXT-X-SESSION-KEY\n#EXT-X-STREAM-INF:BANDWIDTH=1\na\n").unwrap().is_some());
+        assert_eq!(template_fill("$Number%0999999999d$", "", 0, 7, 0).len(), 32);
+    }
+
+    #[test]
+    fn dash_periods_are_all_there_or_refused() {
+        let a = MPD.find("  <Period>").unwrap();
+        let b = MPD.find("</MPD>").unwrap();
+        let period = &MPD[a..b];
+        let two = |second: &str| format!("{}{}{second}</MPD>", &MPD[..a], period.replace("<Period>", "<Period duration=\"PT10S\">"));
+        let same = period.replace("<Period>", "<Period duration=\"PT8S\">").replace("startNumber=\"1\"", "startNumber=\"4\"");
+        let v = dash_plan("https://s.test/m.mpd", &two(&same), "v720").unwrap();
+        let names: Vec<_> = v.segments.iter().map(|s| s.url.rsplit('/').next().unwrap()).collect();
+        assert_eq!(names, ["seg-00001.m4s", "seg-00002.m4s", "seg-00003.m4s", "seg-00004.m4s", "seg-00005.m4s"]);
+        // an advertisement: another start-up part, or no such quality
+        assert!(dash_plan("https://s.test/m.mpd", &two(&period.replace("/init.mp4", "/ad.mp4")), "v720").is_err());
+        assert!(dash_plan("https://s.test/m.mpd", &two(&period.replace("v720", "v721")), "v720").is_err());
+        // a period without any track changes nothing
+        assert_eq!(dash_plan("https://s.test/m.mpd", &two("<Period id=\"end\"/>"), "v720").unwrap().segments.len(), 3);
     }
 }

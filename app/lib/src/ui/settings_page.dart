@@ -1,7 +1,7 @@
 import 'dart:io';
 
 import 'package:file_selector/file_selector.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../engine/advanced_api.dart';
@@ -10,6 +10,7 @@ import '../settings/app_settings.dart';
 import 'download_table.dart' show columnTitle;
 import 'theme.dart';
 import 'widgets.dart';
+import 'actions.dart';
 
 part 'settings_advanced.dart';
 
@@ -431,6 +432,13 @@ class _SpeedState extends ConsumerState<_Speed> {
   late final _limit = TextEditingController(text: '${ref.read(settingsProvider).speedLimitKBps}');
   late final _quota = TextEditingController(text: '${ref.read(settingsProvider).quotaMBPerHour}');
 
+  @override
+  void dispose() {
+    _limit.dispose();
+    _quota.dispose();
+    super.dispose();
+  }
+
   void upd(AppSettings Function(AppSettings) f) => ref.read(settingsProvider.notifier).update(f);
 
   @override
@@ -491,12 +499,6 @@ String extensionFolder(String browser) {
   return '$exe${Platform.pathSeparator}extension${Platform.pathSeparator}$browser';
 }
 
-void openInShell(String target) {
-  if (Platform.isWindows) {
-    Process.start('explorer.exe', [target]);
-  }
-}
-
 class _Browser extends ConsumerStatefulWidget {
   const _Browser();
   @override
@@ -511,6 +513,7 @@ class _BrowserState extends ConsumerState<_Browser> {
   late final _always = TextEditingController(text: s0.takeoverAlwaysSites.join(', '));
   String? _ffmpeg;
   int _lastSeen = 0;
+  String? _problem;
 
   @override
   void initState() {
@@ -522,10 +525,12 @@ class _BrowserState extends ConsumerState<_Browser> {
     final e = ref.read(engineProvider);
     final ff = await e.ffmpegLocation();
     final seen = await e.browserLastSeen();
+    final problem = await e.browserProblem();
     if (mounted) {
       setState(() {
         _ffmpeg = ff;
         _lastSeen = seen;
+        _problem = problem;
       });
     }
   }
@@ -587,6 +592,7 @@ class _BrowserState extends ConsumerState<_Browser> {
                   TextButton(onPressed: _refresh, child: Text(l.check, style: ui(12.5, c.accent))),
                 ],
               ),
+              if (_problem != null) Text(l.browserProblem(_problem!), key: const Key('set-browser-problem'), style: ui(12.5, c.danger)),
               const SizedBox(height: 6),
               Text(l.installExtensionChrome, style: ui(12.5, c.muted)),
               const SizedBox(height: 4),
@@ -595,8 +601,8 @@ class _BrowserState extends ConsumerState<_Browser> {
               Wrap(
                 spacing: 8,
                 children: [
-                  FButton(compact: true, icon: Icons.folder_open_rounded, label: l.chromeEdgeFolder, onPressed: () => openInShell(extensionFolder('chromium'))),
-                  FButton(compact: true, icon: Icons.folder_open_rounded, label: l.firefoxFolder, onPressed: () => openInShell(extensionFolder('firefox'))),
+                  FButton(compact: true, icon: Icons.folder_open_rounded, label: l.chromeEdgeFolder, onPressed: () => FalconActions(ref, context).openInShell(extensionFolder('chromium'))),
+                  FButton(compact: true, icon: Icons.folder_open_rounded, label: l.firefoxFolder, onPressed: () => FalconActions(ref, context).openInShell(extensionFolder('firefox'))),
                 ],
               ),
             ],

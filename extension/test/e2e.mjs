@@ -36,9 +36,14 @@ async function waitFor(pred, ms = 10000) {
   }
   return null;
 }
+const within = (p, ms, what) => {
+  let t;
+  const late = new Promise((_, no) => (t = setTimeout(() => no(new Error(`${what} took over ${ms / 1000} s`)), ms)));
+  return Promise.race([p, late]).finally(() => clearTimeout(t));
+};
 async function check(name, fn) {
   try {
-    await fn();
+    await within(fn(), 90000, 'this check');
     results.push({ name, ok: true });
     console.log(`ok   ${name}`);
   } catch (e) {
@@ -143,9 +148,16 @@ await check('the video button sends the page HLS stream', async () => {
   await v.goto(`${base}/static/video.html`);
   await sleep(1500); // the page fetches its playlist
   const box = await v.locator('#v').boundingBox();
+  await v.evaluate(() => {
+    window.overs = 0;
+    document.addEventListener('mouseover', () => window.overs++, true);
+  });
   let r = null;
   // hover the video until the button shows, then click the button where it is (up to 3 tries)
   for (let i = 0; i < 3 && !r; i++) {
+    // Moving inside the video tells the page nothing new. Enter it again, but only when the browser
+    // lost the first move: one that reached the page must be enough.
+    if (i > 0 && (await v.evaluate(() => window.overs)) === 0) await v.mouse.move(2, 2);
     await v.mouse.move(box.x + box.width / 2 + i, box.y + box.height / 2);
     await v.waitForFunction(
       () => [...document.documentElement.children].some((e) => e.style && e.style.zIndex === '2147483647' && e.style.display === 'block'),
@@ -166,7 +178,21 @@ await check('the video button sends the page HLS stream', async () => {
   }
   if (!r) {
     const host = await v.evaluate(() => [...document.documentElement.children].map((e) => `${e.tagName}:${e.style ? e.style.zIndex + '/' + e.style.display : ''}`));
-    console.log('video page elements:', JSON.stringify(host));
+    console.log('video page elements:', JSON.stringify(host), 'pointer events:', await v.evaluate(() => window.overs));
+    const inside = await sw.evaluate(async () => {
+      const [t] = await chrome.tabs.query({ url: '*://*/static/video.html' });
+      const run = chrome.scripting.executeScript({
+        target: { tabId: t.id },
+        func: async () => {
+          const at = Date.now();
+          const r = await chrome.runtime.sendMessage({ cmd: 'state' }).catch((e) => String(e));
+          return { loaded: window.__falconLoaded, r, ms: Date.now() - at };
+        },
+      });
+      const r = await Promise.race([run, new Promise((d) => setTimeout(() => d('no answer in 25 s'), 25000))]);
+      return { tab: { active: t.active, status: t.status }, waiting: link.waiting(), r: r[0]?.result ?? r };
+    });
+    console.log('extension in the page:', JSON.stringify(inside));
     console.log('extension notes:', JSON.stringify(await sw.evaluate(() => globalThis.falconDebug.slice(-10))));
   }
   assert(r, 'no media request');
@@ -233,7 +259,6 @@ await check('with Falcon not there, a download is tried once and stays in the br
 // restart the browser with those finished downloads in its history, and Falcon running again
 const app2 = spawn(join(bin, 'falcon-cli'), ['fake-app', '--log', log], { env: { ...process.env, FALCON_IPC: sock }, stdio: 'inherit' });
 await sleep(500);
-const within = (p, ms, what) => Promise.race([p, sleep(ms).then(() => { throw new Error(`${what} took over ${ms / 1000} s`); })]);
 console.log('restarting the browser');
 await within(ctx.close(), 30000, 'closing the browser').catch((e) => console.log(String(e)));
 const ctx2 = await within(
@@ -248,20 +273,27 @@ const ctx2 = await within(
   'starting the browser again',
 );
 console.log('browser started again');
-// the extension's worker starts when something needs it: opening its popup does
-const wake = await ctx2.newPage();
-await wake.goto(`chrome-extension://${chromeId}/popup.html`).catch(() => {});
-sw = ctx2.serviceWorkers()[0] || (await ctx2.waitForEvent('serviceworker', { timeout: 15000 }));
+// Asked from the extension's own popup page: what matters is that its worker answers there, and the test
+// tool's own line to a worker that the browser restarted can stay silent for good.
+const popup = await within(ctx2.newPage(), 30000, 'opening a page');
+await popup.goto(`chrome-extension://${chromeId}/popup.html`);
+await check('after a browser restart the extension answers and reaches Falcon', async () => {
+  let r = null;
+  for (let i = 0; i < 20 && !(r && r.running); i++) {
+    r = await within(popup.evaluate(() => chrome.runtime.sendMessage({ cmd: 'popup-state' })), 10000, 'the worker').catch((e) => ({ error: e.message }));
+    if (!r?.running) await sleep(1000);
+  }
+  assert(r && r.running, JSON.stringify(r));
+});
 await check('after a browser restart, downloads in its history do not go to Falcon and their files stay', async () => {
-  await sw.evaluate(() => chrome.downloads.search({})); // makes the browser load its download history
+  const find = () => popup.evaluate(() => chrome.downloads.search({ urlRegex: 'restart\\d\\.zip' }));
+  await find(); // makes the browser load its download history
   await sleep(6000);
   const sent = requests().filter((x) => x.type === 'download' && /restart\d\.zip/.test(String(x.item.url)));
   assert(sent.length === 0, `sent after restart: ${sent.length}`);
-  const dls = await sw.evaluate(() => chrome.downloads.search({ urlRegex: 'restart\\d\\.zip' }));
+  const dls = await find();
   // (the files themselves: the test browser removes its downloads when it closes, so only the history is checked here)
   assert(dls.length === 3 && dls.every((d) => d.state === 'complete'), `history after restart: ${JSON.stringify(dls.map((d) => [d.state, d.exists]))}`);
-  const notes = await sw.evaluate(() => globalThis.falconDebug);
-  console.log('notes after restart:', JSON.stringify(notes.slice(-8)));
 });
 await within(ctx2.close(), 30000, 'closing the browser').catch((e) => console.log(String(e)));
 server.kill();

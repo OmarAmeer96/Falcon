@@ -1,13 +1,14 @@
 import 'dart:async';
 
 import 'package:file_selector/file_selector.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../engine/engine_api.dart';
 import '../../engine/providers.dart';
 import '../../settings/app_settings.dart';
 import '../actions.dart';
+import '../format.dart';
 import '../theme.dart';
 import '../widgets.dart';
 
@@ -54,20 +55,23 @@ class _BatchDialogState extends ConsumerState<BatchDialog> with SingleTickerProv
     _debounce = Timer(const Duration(milliseconds: 250), _recompute);
   }
 
+  int _asked = 0;
+
   Future<void> _recompute() async {
+    final asked = ++_asked; // an older answer that comes later is not shown
     final engine = ref.read(engineProvider);
     try {
       final urls = _tabs.index == 0
           ? (_pattern.text.trim().isEmpty ? <String>[] : await engine.expandBatch(_pattern.text.trim()))
           : await engine.findLinks(_list.text);
-      if (mounted) {
+      if (mounted && asked == _asked) {
         setState(() {
           _urls = urls.where((u) => u.contains('://')).toList();
           _error = null;
         });
       }
     } catch (e) {
-      if (mounted) {
+      if (mounted && asked == _asked) {
         setState(() {
           _urls = const [];
           _error = '$e';
@@ -85,8 +89,7 @@ class _BatchDialogState extends ConsumerState<BatchDialog> with SingleTickerProv
     try {
       final items = <AddArgs>[];
       for (final u in _urls) {
-        final name = Uri.tryParse(u)?.pathSegments.where((p) => p.isNotEmpty).lastOrNull ?? '';
-        final cat = await engine.classify(Uri.decodeComponent(name));
+        final cat = await engine.classify(nameInUrl(u));
         final dir = base == s.effectiveDownloadDir ? s.folderFor(cat, categoryFolderNames[cat] ?? '') : base;
         items.add(AddArgs(url: u, dir: dir, connections: s.connections, start: false, category: cat, queueId: _queueId, deferProbe: true));
       }
@@ -254,7 +257,10 @@ class _BatchDialogState extends ConsumerState<BatchDialog> with SingleTickerProv
               child: Row(
                 children: [
                   TextButton(
-                    onPressed: () => FalconActions(ref, context).importList().then((_) => mounted ? Navigator.pop(context) : null),
+                    onPressed: () async {
+                      await FalconActions(ref, context).importList();
+                      if (context.mounted) Navigator.pop(context);
+                    },
                     child: Text(l.importFromFile, style: ui(13, c.accent)),
                   ),
                   const Spacer(),

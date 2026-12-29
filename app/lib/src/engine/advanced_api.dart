@@ -222,15 +222,21 @@ class GrabberEvent {
 }
 
 class UpdateInfo {
-  const UpdateInfo({required this.version, required this.tag, this.notes = '', this.size = 0, this.raw = '{}'});
+  const UpdateInfo({required this.version, required this.tag, this.notes = '', this.size = 0, this.installable = true, this.page = '', this.raw = '{}'});
   final String version, tag, notes;
+
+  /// The release's page on GitHub.
+  final String page;
+
+  /// Falcon can check who made it, and so install it by itself.
+  final bool installable;
   final int size;
   final String raw;
   factory UpdateInfo.fromJsonString(String s) {
     final j = jsonDecode(s) as Map<String, dynamic>;
-    return UpdateInfo(version: j['version'] as String, tag: j['tag'] as String, notes: j['notes'] as String? ?? '', size: j['size'] as int? ?? 0, raw: s);
+    return UpdateInfo(version: j['version'] as String, tag: j['tag'] as String, notes: j['notes'] as String? ?? '', size: j['size'] as int? ?? 0, installable: j['installable'] == true, page: j['page'] as String? ?? '', raw: s);
   }
 }
 
 /// The version this build was made as (set by CI).
-const appVersion = String.fromEnvironment('FALCON_VERSION', defaultValue: '0.4.1');
+const appVersion = String.fromEnvironment('FALCON_VERSION', defaultValue: '0.4.2');

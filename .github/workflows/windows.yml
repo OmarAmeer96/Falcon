@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   windows:
@@ -28,7 +28,9 @@ jobs:
     env:
       CARGO_TERM_COLOR: never
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
 
       - name: Prepare output folder and release tag
         env:
@@ -36,20 +38,20 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force ci-out/screenshots | Out-Null
           $tag = ""
-          if ("${{ github.ref }}" -like "refs/tags/v*") { $tag = "${{ github.ref_name }}" }
+          if ($env:GITHUB_REF -like "refs/tags/v*") { $tag = $env:GITHUB_REF_NAME }
           elseif ($env:MSG -match '\[release (v\d+\.\d+\.\d+[0-9A-Za-z.\-]*)\]') { $tag = $Matches[1] }
           "RELEASE_TAG=$tag" | Add-Content $env:GITHUB_ENV
-          $ver = "0.4.1"
+          $ver = "0.4.2"
           if ($tag -match '^v(\d+\.\d+\.\d+)') { $ver = $Matches[1] }
           "APP_VERSION=$ver" | Add-Content $env:GITHUB_ENV
           "release tag: '$tag', version $ver"
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: engine -> target
 
       # The app's Rust library is built by cargokit inside the Flutter build folder; keep its cargo cache too.
-      - uses: actions/cache@v4
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: app/build/windows/x64/plugins/falcon_bridge/cargokit_build
           key: cargokit-${{ runner.os }}-${{ hashFiles('app/rust/Cargo.lock') }}-${{ github.sha }}
@@ -57,7 +59,7 @@ jobs:
             cargokit-${{ runner.os }}-${{ hashFiles('app/rust/Cargo.lock') }}-
             cargokit-${{ runner.os }}-
 
-      - uses: subosito/flutter-action@v2
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           flutter-version: '3.50.4'
           channel: stable
@@ -68,7 +70,7 @@ jobs:
         continue-on-error: true
         working-directory: engine
         run: |
-          cargo test --workspace *>&1 | Tee-Object -FilePath ../ci-out/rust-tests.txt
+          cargo test --workspace --no-fail-fast *>&1 | Tee-Object -FilePath ../ci-out/rust-tests.txt
           if ($LASTEXITCODE -ne 0) { exit 1 }
 
       - name: Kill-and-resume test (1 GB)
@@ -84,7 +86,12 @@ jobs:
 
       - name: Build test server and CLI
         working-directory: engine
-        run: cargo build --release -p falcon-testserver -p falcon-cli -p falcon-host
+        run: |
+          cargo build --release -p falcon-testserver -p falcon-cli -p falcon-host
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          # for the integration test only: it accepts a stand-in for the installed Falcon
+          cargo build --release -p falcon-host --features test-overrides --target-dir target/overrides
+          if ($LASTEXITCODE -ne 0) { exit 1 }
 
       - name: Flutter widget tests
         id: widget_tests
@@ -94,6 +101,14 @@ jobs:
           flutter pub get
           flutter test *>&1 | Tee-Object -FilePath ../ci-out/widget-tests.txt
           if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      # The same app, but it takes its data folder from an environment variable. Only for measuring.
+      - name: Build Windows app (for measuring)
+        working-directory: app
+        run: |
+          flutter build windows --release "--dart-define=FALCON_VERSION=$env:APP_VERSION" --dart-define=FALCON_TEST_BUILD=true *>&1 | Tee-Object -FilePath ../ci-out/build-test.txt
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Copy-Item -Recurse build/windows/x64/runner/Release "$env:RUNNER_TEMP/testbuild"
 
       - name: Build Windows app (release)
         working-directory: app
@@ -136,14 +151,15 @@ jobs:
         working-directory: app
         run: |
           $shots = (Resolve-Path ../ci-out/screenshots).Path
-          $hostExe = (Resolve-Path ../engine/target/release/falcon-host.exe).Path
+          $hostExe = (Resolve-Path ../engine/target/overrides/release/falcon-host.exe).Path
           # power actions are written to a file instead of run; updates come from the test server's stand-in API
           $env:FALCON_POWER_DRY_RUN = "$env:RUNNER_TEMP/power-actions.txt"
           $env:FALCON_UPDATE_API = "http://127.0.0.1:8099/gh"
+          $env:FALCON_UPDATE_KEY = & ../engine/target/release/falcon-testserver.exe update-key
           flutter test integration_test/app_test.dart -d windows --timeout 480s --dart-define=FALCON_TEST_URL=http://127.0.0.1:8099 "--dart-define=FALCON_SHOT_DIR=$shots" "--dart-define=FALCON_HOST_EXE=$hostExe" *>&1 | Tee-Object -FilePath ../ci-out/integration-test.txt
           if ($LASTEXITCODE -ne 0) { exit 1 }
 
-      - name: Frame timings with 1,000 downloads (profile build)
+      - name: Frame timings with 5,000 downloads, and Resume all on 1,000 (profile build)
         id: frames
         continue-on-error: true
         working-directory: app
@@ -155,14 +171,14 @@ jobs:
       - name: Startup, RAM and CPU
         id: perf
         continue-on-error: true
-        run: ./bench/windows_perf.ps1 -Exe app/build/windows/x64/runner/Release/falcon.exe -Cli engine/target/release/falcon-cli.exe -OutDir ci-out
+        run: ./bench/windows_perf.ps1 -Exe "$env:RUNNER_TEMP/testbuild/falcon.exe" -Rows 5000 -Cli engine/target/release/falcon-cli.exe -OutDir ci-out
 
       - name: Desktop screenshot of the release build
         continue-on-error: true
         run: |
-          # the list with 1,000 waiting downloads from the benchmark, if it ran
-          $env:FALCON_DATA_DIR = if (Test-Path ci-out/bench/data1000) { (Resolve-Path ci-out/bench/data1000).Path } else { "$env:RUNNER_TEMP/shotdata" }
-          $p = Start-Process -FilePath app/build/windows/x64/runner/Release/falcon.exe -PassThru
+          # the list with 5,000 waiting downloads from the benchmark, if it ran
+          $env:FALCON_DATA_DIR = if (Test-Path ci-out/bench/datamany) { (Resolve-Path ci-out/bench/datamany).Path } else { "$env:RUNNER_TEMP/shotdata" }
+          $p = Start-Process -FilePath "$env:RUNNER_TEMP/testbuild/falcon.exe" -PassThru
           Start-Sleep -Seconds 6
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
           $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
@@ -180,7 +196,10 @@ jobs:
           if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress | Out-Null }
           & $iscc "/DAppVersion=$ver" installer/falcon.iss *>&1 | Tee-Object -FilePath ci-out/installer.txt
           if ($LASTEXITCODE -ne 0) { exit 1 }
-          # checksums for the in-app updater (it also uses GitHub's own digest when there is one)
+          # what the maker signs for the in-app updater (docs/RELEASING.md)
+          $setup = Get-Item "dist/Falcon-$ver-setup.exe"
+          [ordered]@{ version = $ver; file = $setup.Name; size = $setup.Length; sha256 = (Get-FileHash $setup.FullName -Algorithm SHA256).Hash.ToLower() } | ConvertTo-Json | Set-Content -Encoding ascii dist/Falcon-update.json
+          # checksums to compare by hand
           Get-ChildItem dist/*.exe, dist/*.zip | ForEach-Object { "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.Name)" } | Set-Content -Encoding ascii dist/SHA256SUMS.txt
           Get-ChildItem dist | Select-Object Name, Length | Format-Table | Out-String | Add-Content ci-out/installer.txt
 
@@ -195,48 +214,6 @@ jobs:
           $app = "$env:LOCALAPPDATA/Programs/Falcon/falcon.exe"
           if (-not (Test-Path $app)) { "FAIL: not installed" | Tee-Object $log; exit 1 }
           "installed: $app" | Tee-Object $log
-          $env:FALCON_BENCH_DIR = "$env:RUNNER_TEMP/installbench"; New-Item -ItemType Directory -Force $env:FALCON_BENCH_DIR | Out-Null
-          $env:FALCON_DATA_DIR = "$env:RUNNER_TEMP/installdata"
-          # run with developer tools hidden from PATH, to catch missing runtime files
-          $env:PATH = "C:/Windows/System32;C:/Windows"
-          $p = Start-Process -FilePath $app -PassThru
-          $sw = [Diagnostics.Stopwatch]::StartNew()
-          while (-not (Test-Path "$env:FALCON_BENCH_DIR/first_frame.txt") -and $sw.Elapsed.TotalSeconds -lt 30) { Start-Sleep -Milliseconds 100 }
-          if (-not (Test-Path "$env:FALCON_BENCH_DIR/first_frame.txt")) { "FAIL: installed app did not show its window" | Add-Content $log; exit 1 }
-          "installed app started and drew its first frame in $([math]::Round($sw.Elapsed.TotalMilliseconds)) ms" | Add-Content $log
-          # a second start must not open a second Falcon
-          Start-Process -FilePath $app | Out-Null
-          Start-Sleep -Seconds 5
-          $count = @(Get-Process -Name falcon -ErrorAction SilentlyContinue).Count
-          "Falcon processes after starting it a second time: $count" | Add-Content $log
-          if ($count -ne 1) { "FAIL: second instance stayed open" | Add-Content $log; exit 1 }
-          # an address given to a second start reaches the running Falcon (tray side of the app is running)
-          Start-Process -FilePath $app -ArgumentList 'http://127.0.0.1:9/falcon-ci-handoff.bin','--silent' | Out-Null
-          Start-Sleep -Seconds 6
-          $left = @(Get-ChildItem "$env:LOCALAPPDATA/Falcon/inbox" -File -ErrorAction SilentlyContinue).Count
-          if ($left -ne 0) { "FAIL: the running Falcon did not pick up the address from a second start" | Add-Content $log; exit 1 }
-          "second start handed its address to the running Falcon" | Add-Content $log
-          Stop-Process -Id $p.Id -Force; Start-Sleep -Seconds 2
-          if (Test-Path "$env:APPDATA/Microsoft/Windows/Start Menu/Programs/Falcon.lnk") { "start menu shortcut: present" | Add-Content $log } else { "FAIL: no start menu shortcut" | Add-Content $log; exit 1 }
-          # browser extension host registered for Chrome, Edge and Firefox, pointing at files that exist
-          foreach ($k in "HKCU:/Software/Google/Chrome/NativeMessagingHosts/dev.falcon.host","HKCU:/Software/Microsoft/Edge/NativeMessagingHosts/dev.falcon.host","HKCU:/Software/Mozilla/NativeMessagingHosts/dev.falcon.host") {
-            $v = (Get-ItemProperty -Path $k -ErrorAction SilentlyContinue).'(default)'
-            if (-not $v -or -not (Test-Path $v)) { "FAIL: native host not registered at $k" | Add-Content $log; exit 1 }
-            "native host registered: $k -> $v" | Add-Content $log
-          }
-          if (-not (Test-Path "$env:LOCALAPPDATA/Programs/Falcon/falcon-host.exe")) { "FAIL: falcon-host.exe missing" | Add-Content $log; exit 1 }
-          if (-not (Test-Path "$env:LOCALAPPDATA/Programs/Falcon/extension/chromium/manifest.json")) { "FAIL: extension folder missing" | Add-Content $log; exit 1 }
-          # the installed host answers a ping the way Chrome sends it (Falcon is not running: it must not start it)
-          $body = [Text.Encoding]::UTF8.GetBytes('{"type":"ping"}')
-          $msg = [byte[]]([BitConverter]::GetBytes([int]$body.Length) + $body)
-          $psi = New-Object Diagnostics.ProcessStartInfo "$env:LOCALAPPDATA/Programs/Falcon/falcon-host.exe"
-          $psi.RedirectStandardInput = $true; $psi.RedirectStandardOutput = $true; $psi.UseShellExecute = $false
-          $hp = [Diagnostics.Process]::Start($psi)
-          $hp.StandardInput.BaseStream.Write($msg, 0, $msg.Length); $hp.StandardInput.Close()
-          $answer = $hp.StandardOutput.ReadToEnd(); $hp.WaitForExit(10000) | Out-Null
-          "installed host answered: $($answer.Substring([Math]::Min(4, $answer.Length)))" | Add-Content $log
-          if ($answer -notmatch '"ok":true') { "FAIL: host did not answer" | Add-Content $log; exit 1 }
-          # ---- a download from the browser while Falcon is in the tray: only a small window, no main window
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
           Add-Type @'
           using System; using System.Runtime.InteropServices; using System.Text;
@@ -275,6 +252,55 @@ jobs:
             $a = $hp.StandardOutput.ReadToEnd(); $hp.WaitForExit(10000) | Out-Null
             return $a
           }
+          function Quit($proc) {
+            Start-Process -FilePath $app -ArgumentList '--quit' | Out-Null
+            if (-not $proc.WaitForExit(20000)) { "FAIL: Falcon still running 20 s after Quit" | Add-Content $log; exit 1 }
+          }
+          # variables that only test builds listen to: this is the real one
+          $env:FALCON_DATA_DIR = "$env:RUNNER_TEMP/must-stay-unused"; $env:FALCON_IPC = "\\.\pipe\not-falcon"; $env:FALCON_EXE = "C:/Windows/System32/notepad.exe"
+          # run with developer tools hidden from PATH, to catch missing runtime files
+          $env:PATH = "C:/Windows/System32;C:/Windows"
+          $sw = [Diagnostics.Stopwatch]::StartNew()
+          $p = Start-Process -FilePath $app -PassThru
+          while ($sw.Elapsed.TotalSeconds -lt 30) { $h = [FW]::Find([uint32]$p.Id); if ($h -ne [IntPtr]::Zero -and [FW]::IsWindowVisible($h)) { break }; Start-Sleep -Milliseconds 50 }
+          if ($h -eq [IntPtr]::Zero -or -not [FW]::IsWindowVisible($h)) { "FAIL: installed app did not show its window" | Add-Content $log; exit 1 }
+          "installed app showed its window in $([math]::Round($sw.Elapsed.TotalMilliseconds)) ms" | Add-Content $log
+          Start-Sleep -Seconds 3
+          Shot '20-installed-app'
+          if ((Test-Path $env:FALCON_DATA_DIR) -or -not (Test-Path "$env:LOCALAPPDATA/Falcon/falcon.db")) { "FAIL: the release build listens to FALCON_DATA_DIR" | Add-Content $log; exit 1 }
+          # a second start must not open a second Falcon
+          Start-Process -FilePath $app | Out-Null
+          Start-Sleep -Seconds 5
+          $count = @(Get-Process -Name falcon -ErrorAction SilentlyContinue).Count
+          "Falcon processes after starting it a second time: $count" | Add-Content $log
+          if ($count -ne 1) { "FAIL: second instance stayed open" | Add-Content $log; exit 1 }
+          # an address given to a second start reaches the running Falcon (tray side of the app is running)
+          Start-Process -FilePath $app -ArgumentList 'http://127.0.0.1:9/falcon-ci-handoff.bin','--silent' | Out-Null
+          Start-Sleep -Seconds 6
+          $left = @(Get-ChildItem "$env:LOCALAPPDATA/Falcon/inbox" -File -ErrorAction SilentlyContinue).Count
+          if ($left -ne 0) { "FAIL: the running Falcon did not pick up the address from a second start" | Add-Content $log; exit 1 }
+          "second start handed its address to the running Falcon" | Add-Content $log
+          Quit $p
+          if (Test-Path "$env:APPDATA/Microsoft/Windows/Start Menu/Programs/Falcon.lnk") { "start menu shortcut: present" | Add-Content $log } else { "FAIL: no start menu shortcut" | Add-Content $log; exit 1 }
+          # browser extension host registered for Chrome, Edge and Firefox, pointing at files that exist
+          foreach ($k in "HKCU:/Software/Google/Chrome/NativeMessagingHosts/dev.falcon.host","HKCU:/Software/Microsoft/Edge/NativeMessagingHosts/dev.falcon.host","HKCU:/Software/Mozilla/NativeMessagingHosts/dev.falcon.host") {
+            $v = (Get-ItemProperty -Path $k -ErrorAction SilentlyContinue).'(default)'
+            if (-not $v -or -not (Test-Path $v)) { "FAIL: native host not registered at $k" | Add-Content $log; exit 1 }
+            "native host registered: $k -> $v" | Add-Content $log
+          }
+          if (-not (Test-Path "$env:LOCALAPPDATA/Programs/Falcon/falcon-host.exe")) { "FAIL: falcon-host.exe missing" | Add-Content $log; exit 1 }
+          if (-not (Test-Path "$env:LOCALAPPDATA/Programs/Falcon/extension/chromium/manifest.json")) { "FAIL: extension folder missing" | Add-Content $log; exit 1 }
+          # the installed host answers a ping the way Chrome sends it (Falcon is not running: it must not start it)
+          $body = [Text.Encoding]::UTF8.GetBytes('{"type":"ping"}')
+          $msg = [byte[]]([BitConverter]::GetBytes([int]$body.Length) + $body)
+          $psi = New-Object Diagnostics.ProcessStartInfo "$env:LOCALAPPDATA/Programs/Falcon/falcon-host.exe"
+          $psi.RedirectStandardInput = $true; $psi.RedirectStandardOutput = $true; $psi.UseShellExecute = $false
+          $hp = [Diagnostics.Process]::Start($psi)
+          $hp.StandardInput.BaseStream.Write($msg, 0, $msg.Length); $hp.StandardInput.Close()
+          $answer = $hp.StandardOutput.ReadToEnd(); $hp.WaitForExit(10000) | Out-Null
+          "installed host answered: $($answer.Substring([Math]::Min(4, $answer.Length)))" | Add-Content $log
+          if ($answer -notmatch '"ok":true') { "FAIL: host did not answer" | Add-Content $log; exit 1 }
+          # ---- a download from the browser while Falcon is in the tray: only a small window, no main window
           $p = Start-Process -FilePath $app -ArgumentList '--minimized' -PassThru
           Start-Sleep -Seconds 8
           $h = [FW]::Find([uint32]$p.Id)
@@ -298,79 +324,108 @@ jobs:
           if ($p.HasExited) { "FAIL: closing the popup ended Falcon" | Add-Content $log; exit 1 }
           "popup closed: Falcon back in the tray, main window never shown" | Add-Content $log
           # ---- Quit (falcon.exe --quit runs the tray menu's Quit): the process ends and stays gone
-          Start-Process -FilePath $app -ArgumentList '--quit' | Out-Null
-          if (-not $p.WaitForExit(20000)) { "FAIL: Falcon still running 20 s after Quit" | Add-Content $log; exit 1 }
+          Quit $p
           Start-Sleep -Seconds 10
           $still = @(Get-Process -Name falcon -ErrorAction SilentlyContinue).Count
           if ($still -ne 0) { "FAIL: $still Falcon processes running 10 s after Quit" | Add-Content $log; exit 1 }
           "Quit ended Falcon, and it stayed closed" | Add-Content $log
-          # an update from inside Falcon: quiet install over the old one, then Falcon starts again
+          # an update from inside Falcon: quiet install over the running one, then Falcon starts again
+          $old = Start-Process -FilePath $app -ArgumentList '--minimized' -PassThru
+          Start-Sleep -Seconds 8
           # (not -Wait: that also waits for the Falcon the installer starts, which keeps running)
           $u = Start-Process -FilePath $setup -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/CURRENTUSER','/CLOSEAPPLICATIONS','/UPDATE=1' -PassThru
           if (-not $u.WaitForExit(180000)) { "FAIL: quiet update did not finish in 3 minutes" | Add-Content $log; exit 1 }
           Start-Sleep -Seconds 8
           $up = @(Get-Process -Name falcon -ErrorAction SilentlyContinue)
           if ($up.Count -ne 1) { "FAIL: Falcon did not start again after the quiet update ($($up.Count) running)" | Add-Content $log; exit 1 }
-          "quiet update installed and Falcon started again" | Add-Content $log
-          $up | Stop-Process -Force; Start-Sleep -Seconds 2
+          if ($up[0].Id -eq $old.Id) { "FAIL: the old Falcon ran through the update" | Add-Content $log; exit 1 }
+          if (Test-Path "$env:LOCALAPPDATA/Falcon/starting") { if ([int](Get-Content "$env:LOCALAPPDATA/Falcon/starting") -gt 1) { "FAIL: the update ended Falcon the hard way" | Add-Content $log; exit 1 } }
+          "quiet update closed Falcon properly, installed, and started it again" | Add-Content $log
           # removing your data also removes saved logins from Credential Manager
           cmdkey /generic:"Falcon/ci.example" /user:ci /pass:not-a-real-password | Out-Null
           if (-not ((cmdkey /list) -match 'Falcon/ci.example')) { "FAIL: test login was not saved" | Add-Content $log; exit 1 }
           & "$env:LOCALAPPDATA/Programs/Falcon/falcon-host.exe" --uninstall-cleanup | Add-Content $log
           if ((cmdkey /list) -match 'Falcon/') { "FAIL: saved logins left in Credential Manager" | Add-Content $log; exit 1 }
           "saved logins removed from Credential Manager" | Add-Content $log
+          # uninstall while Falcon runs; a file of the user's in that folder and the list of downloads stay
+          Set-Content "$env:LOCALAPPDATA/Programs/Falcon/mine.txt" "not Falcon's"
           Start-Process -FilePath "$env:LOCALAPPDATA/Programs/Falcon/unins000.exe" -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES' -Wait
           Start-Sleep -Seconds 3
-          if (Test-Path "$env:LOCALAPPDATA/Programs/Falcon") { "FAIL: program folder left after uninstall" | Add-Content $log; exit 1 }
+          $left = @(Get-ChildItem "$env:LOCALAPPDATA/Programs/Falcon" -Recurse -File -ErrorAction SilentlyContinue | ForEach-Object Name)
+          if (($left -join ",") -ne "mine.txt") { "FAIL: after uninstall the program folder holds: $($left -join ', ')" | Add-Content $log; exit 1 }
+          if (@(Get-Process -Name falcon, falcon-host -ErrorAction SilentlyContinue).Count -ne 0) { "FAIL: still running after uninstall" | Add-Content $log; exit 1 }
+          foreach ($d in "run", "inbox", "updates") { if (Test-Path "$env:LOCALAPPDATA/Falcon/$d") { "FAIL: $d left after uninstall" | Add-Content $log; exit 1 } }
+          if (-not (Test-Path "$env:LOCALAPPDATA/Falcon/falcon.db")) { "FAIL: a quiet uninstall removed the download list" | Add-Content $log; exit 1 }
           if (Test-Path "$env:APPDATA/Microsoft/Windows/Start Menu/Programs/Falcon.lnk") { "FAIL: start menu shortcut left" | Add-Content $log; exit 1 }
           if (Test-Path "HKCU:/Software/Google/Chrome/NativeMessagingHosts/dev.falcon.host") { "FAIL: native host registration left" | Add-Content $log; exit 1 }
-          "uninstalled cleanly (program folder removed)" | Add-Content $log
+          "uninstalled cleanly (only what it had installed)" | Add-Content $log
 
       - name: Summary
         if: always()
+        env:
+          STEPS: ${{ toJSON(steps) }}
         run: |
-          $o = [ordered]@{ rust = "${{ steps.rust_tests.outcome }}"; kill = "${{ steps.kill_test.outcome }}"; widget = "${{ steps.widget_tests.outcome }}"; integration = "${{ steps.integration.outcome }}"; frames = "${{ steps.frames.outcome }}"; perf = "${{ steps.perf.outcome }}"; install = "${{ steps.install_test.outcome }}" }
-          $lines = @("# Windows CI run ${{ github.run_id }}", "", "Commit: ${{ github.sha }}  Ref: ${{ github.ref }}", "")
+          $st = $env:STEPS | ConvertFrom-Json
+          $o = [ordered]@{ rust = $st.rust_tests.outcome; kill = $st.kill_test.outcome; widget = $st.widget_tests.outcome; integration = $st.integration.outcome; frames = $st.frames.outcome; perf = $st.perf.outcome; install = $st.install_test.outcome }
+          $lines = @("# Windows CI run $env:GITHUB_RUN_ID", "", "Commit: $env:GITHUB_SHA  Ref: $env:GITHUB_REF", "")
           foreach ($k in $o.Keys) { $lines += "- ${k}: $($o[$k])" }
           if (Test-Path ci-out/perf.json) { $lines += ""; $lines += '```'; $lines += Get-Content ci-out/perf.json; $lines += '```' }
-          if (Test-Path ci-out/frames.json) { $lines += ""; $lines += "## frames.json (1,000 downloads)"; $lines += '```'; $lines += Get-Content ci-out/frames.json | Select-Object -First 60; $lines += '```' }
+          if (Test-Path ci-out/frames.json) { $lines += ""; $lines += "## frames.json (5,000 downloads)"; $lines += '```'; $lines += Get-Content ci-out/frames.json | Where-Object { $_ -match '[a-z]' -and $_ -notmatch 'cache' }; $lines += '```' }
           foreach ($f in "rust-tests.txt","kill-test.txt","widget-tests.txt","integration-test.txt") {
             if (Test-Path "ci-out/$f") { $lines += ""; $lines += "## $f"; $lines += '```'; $lines += (Get-Content "ci-out/$f" | Select-String -Pattern 'test result|passed|failed|killed|resume fetched|checksum|All tests' | ForEach-Object { $_.Line }); $lines += '```' }
           }
           $lines | Set-Content ci-out/SUMMARY.md
           Get-Content ci-out/SUMMARY.md
 
-      - name: Push results to the ci-results branch
-        if: always()
-        run: |
-          git config user.name "falcon-ci"
-          git config user.email "falcon-ci@users.noreply.github.com"
-          $dest = "runs/${{ github.run_id }}"
-          git fetch origin ci-results 2>$null
-          if ($LASTEXITCODE -eq 0) { git worktree add ../ci-results origin/ci-results; Push-Location ../ci-results; git checkout -B ci-results } else { git worktree add --orphan -b ci-results ../ci-results; Push-Location ../ci-results }
-          New-Item -ItemType Directory -Force $dest | Out-Null
-          Copy-Item -Recurse -Force "$env:GITHUB_WORKSPACE/ci-out/*" $dest
-          Get-ChildItem $dest -Recurse -Include *.db,*.db-wal,*.db-shm,first_frame.txt | Remove-Item -Force -ErrorAction SilentlyContinue
-          Remove-Item -Recurse -Force latest -ErrorAction SilentlyContinue
-          Copy-Item -Recurse $dest latest
-          git add -A
-          git commit -m "CI results for ${{ github.sha }} (run ${{ github.run_id }})" | Out-Null
-          git push origin ci-results
-          Pop-Location
-
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
-          name: falcon-windows-${{ github.run_id }}
+          name: falcon-windows
           path: |
             dist/*.exe
             dist/*.zip
             dist/*.txt
+            dist/*.json
             ci-out/
           retention-days: 14
 
       - name: Fail if any test failed
         if: always()
+        env:
+          STEPS: ${{ toJSON(steps) }}
         run: |
-          $bad = @("${{ steps.rust_tests.outcome }}","${{ steps.kill_test.outcome }}","${{ steps.widget_tests.outcome }}","${{ steps.integration.outcome }}","${{ steps.install_test.outcome }}") | Where-Object { $_ -eq 'failure' }
-          if ($bad.Count -gt 0) { Write-Error "Some tests failed"; exit 1 }
+          $st = $env:STEPS | ConvertFrom-Json
+          $bad = @("rust_tests", "kill_test", "widget_tests", "integration", "frames", "perf", "install_test") | Where-Object { $st.$_.outcome -ne "success" }
+          if ($bad.Count -gt 0) { Write-Error "Failed or didn't run: $($bad -join ', ')"; exit 1 }
+
+  # Only this job may write to the repository, and it runs nothing that was built.
+  results:
+    needs: windows
+    if: always() && needs.windows.result != 'skipped'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    concurrency: ci-results
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: falcon-windows
+          path: ${{ runner.temp }}/art
+      - name: Push results to the ci-results branch
+        env:
+          DEST: runs/${{ github.run_id }}
+          LATEST: latest
+        run: |
+          git config user.name "falcon-ci"
+          git config user.email "falcon-ci@users.noreply.github.com"
+          if git fetch origin ci-results; then git worktree add -B ci-results ../ci-results origin/ci-results; else git worktree add --orphan -b ci-results ../ci-results; fi
+          cd ../ci-results
+          mkdir -p "$DEST"
+          cp -r "$RUNNER_TEMP/art/ci-out/." "$DEST/"
+          find "$DEST" \( -name '*.db' -o -name '*.db-wal' -o -name '*.db-shm' -o -name '*.backup' -o -name first_frame.txt \) -delete
+          rm -rf "$LATEST" && cp -r "$DEST" "$LATEST"
+          git add -A
+          git commit -m "CI results for $GITHUB_SHA (run $GITHUB_RUN_ID)"
+          git push origin ci-results

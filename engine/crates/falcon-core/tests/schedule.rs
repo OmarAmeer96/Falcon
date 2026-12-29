@@ -96,3 +96,39 @@ async fn periodic_sync_redownloads_changed_files_in_place() {
     assert_eq!(falcon_core::checksum::hash_file(Path::new(&path), falcon_core::HashAlgo::Sha256).unwrap(), expected_sha256(1000000, 5 + 7777));
     assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1, "no second copy");
 }
+
+/// A server that no longer answers while finished files are checked for changes must not keep the
+/// clock from stopping a queue on time.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn checking_for_changes_does_not_hold_up_the_clock() {
+    use std::sync::{atomic::{AtomicBool, Ordering}, Arc};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let silent = Arc::new(AtomicBool::new(false));
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/a.bin", l.local_addr().unwrap());
+    let flag = silent.clone();
+    tokio::spawn(async move {
+        while let Ok((mut c, _)) = l.accept().await {
+            let flag = flag.clone();
+            tokio::spawn(async move {
+                let _ = c.read(&mut [0u8; 4096]).await;
+                if flag.load(Ordering::SeqCst) {
+                    std::future::pending::<()>().await;
+                }
+                let _ = c.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\nhello").await;
+            });
+        }
+    });
+    let dir = tempfile::tempdir().unwrap();
+    let engine = Engine::open(cfg()).await.unwrap();
+    let id = engine.add(AddRequest { url, dir: dir.path().into(), start: true, ..Default::default() }).await.unwrap();
+    assert_eq!(engine.wait(id).await.unwrap(), State::Completed);
+    silent.store(true, Ordering::SeqCst);
+    let night = engine.add_queue("Night", 1).unwrap();
+    engine.start_queue(night).unwrap();
+    let plan = |queue_id, stop_min, sync_minutes| ScheduleRecord { id: 0, queue_id, enabled: true, start_min: None, stop_min, days: 127, once_date: None, after_done: AfterDone::Nothing, sync_minutes, last_start: 0, last_stop: 0, last_sync: 0 };
+    engine.save_schedule(&plan(1, None, 30)).unwrap();
+    engine.save_schedule(&plan(night, Some(7 * 60), 0)).unwrap();
+    tokio::time::timeout(Duration::from_secs(3), engine.scheduler_tick(at("2026-12-28 07:00"))).await.expect("the clock waits for the server");
+    assert!(!engine.queues().unwrap().iter().find(|q| q.id == night).unwrap().running);
+}

@@ -1,0 +1,136 @@
+# Stress tests: a flood of downloads from the browser, a hung Falcon, idle use, the browser's download
+# history after a restart, a long list, download speed, and an hour of downloads from a bad server.
+# Compares the published releases with this commit. Runs only for commits whose message contains
+# [win-ci stress] ([win-ci soak] for the hour, [ext-ci history] for the history alone), or by hand.
+name: stress
+
+on:
+  push:
+    branches: ['**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  history:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[win-ci stress]') || contains(github.event.head_commit.message, '[ext-ci history]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Download history after a browser restart
+        run: |
+          (cd extension && npm ci && npx playwright install --with-deps chromium)
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/target"
+          bad=0
+          for v in v0.4.0-m4 v0.4.1 HEAD; do
+            # the extension and the helper of that version (the engine also reads release/update-key.pub)
+            src="$RUNNER_TEMP/$v"
+            mkdir -p "$src" && git archive "$v" | tar x -C "$src"
+            (cd "$src/engine" && cargo build -q -p falcon-host -p falcon-cli -p falcon-testserver)
+            node "$src/extension/build.mjs"
+            xvfb-run -a timeout 240 node extension/test/history-flood.mjs "$CARGO_TARGET_DIR/debug" "$src/extension/build/chromium" "$v" 1000 || { echo "failed: $v"; bad=1; }
+          done
+          exit $bad
+
+  freeze:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[win-ci stress]')
+    runs-on: windows-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        version: [v0.4.0-m4, v0.4.1, HEAD]
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      VERSION: ${{ matrix.version }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Build the tools
+        working-directory: engine
+        run: cargo build --release -p falcon-stress -p falcon-testserver -p falcon-cli -p falcon-host
+      - name: Install the published version
+        if: matrix.version != 'HEAD'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download $env:VERSION --pattern "Falcon-*-setup.exe" --dir "$env:RUNNER_TEMP/setup"
+          $s = (Get-ChildItem "$env:RUNNER_TEMP/setup/*.exe").FullName
+          Start-Process -FilePath $s -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/CURRENTUSER' -Wait
+          "APP=$env:LOCALAPPDATA/Programs/Falcon/falcon.exe" | Add-Content $env:GITHUB_ENV
+          # a list of that version, for the measurements below
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP/old" | Out-Null
+          git archive --format=zip -o "$env:RUNNER_TEMP/old.zip" $env:VERSION engine
+          Expand-Archive "$env:RUNNER_TEMP/old.zip" "$env:RUNNER_TEMP/old"
+          cargo build --release -p falcon-cli --manifest-path "$env:RUNNER_TEMP/old/engine/Cargo.toml" --target-dir "$env:RUNNER_TEMP/oldtarget"
+          "CLI=$env:RUNNER_TEMP/oldtarget/release/falcon-cli.exe" | Add-Content $env:GITHUB_ENV
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
+        if: matrix.version == 'HEAD'
+        with:
+          flutter-version: '3.50.4'
+          channel: stable
+          cache: true
+      - name: Build this version
+        if: matrix.version == 'HEAD'
+        working-directory: app
+        run: |
+          flutter build windows --release --dart-define=FALCON_TEST_BUILD=true
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $rel = (Resolve-Path "build/windows/x64/runner/Release").Path
+          Copy-Item ../engine/target/release/falcon-host.exe $rel
+          "APP=$rel/falcon.exe" | Add-Content $env:GITHUB_ENV
+          "CLI=$((Resolve-Path ../engine/target/release/falcon-cli.exe).Path)" | Add-Content $env:GITHUB_ENV
+      - name: Idle, start time and memory, with an empty list and with 5,000 downloads
+        run: |
+          $r = ./bench/windows_perf.ps1 -Exe $env:APP -Cli $env:CLI -Rows 5000 -OutDir "$env:RUNNER_TEMP/perf" | ConvertFrom-Json
+          "PERF " + ([ordered]@{ version = $env:VERSION; results = $r } | ConvertTo-Json -Depth 6 -Compress)
+      - name: Stress
+        run: ./bench/stress.ps1 -App $env:APP -Cli $(if ($env:VERSION -eq 'HEAD') { $env:CLI } else { '' })
+
+  speed:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[win-ci stress]')
+    runs-on: windows-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Download speed of v0.4.1 and this commit, in turn, from the same server
+        run: |
+          git archive --format=zip -o "$env:RUNNER_TEMP/old.zip" v0.4.1 engine
+          Expand-Archive "$env:RUNNER_TEMP/old.zip" "$env:RUNNER_TEMP/old"
+          cargo build -q --release -p falcon-cli --manifest-path "$env:RUNNER_TEMP/old/engine/Cargo.toml" --target-dir "$env:RUNNER_TEMP/oldtarget"
+          cargo build -q --release -p falcon-cli -p falcon-testserver --manifest-path engine/Cargo.toml
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          ./bench/speed.ps1 -Old "$env:RUNNER_TEMP/oldtarget/release/falcon-cli.exe" -New engine/target/release/falcon-cli.exe -Server engine/target/release/falcon-testserver.exe
+
+  soak:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[win-ci soak]')
+    runs-on: windows-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: An hour of stalls, drops, pauses and kills
+        run: |
+          cargo build -q --release -p falcon-stress -p falcon-testserver --manifest-path engine/Cargo.toml
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Start-Process -FilePath engine/target/release/falcon-testserver.exe -ArgumentList '127.0.0.1:8099' -WindowStyle Hidden
+          engine/target/release/falcon-stress.exe soak --minutes 60 --url http://127.0.0.1:8099 --dir "$env:RUNNER_TEMP/soak"

@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../engine/advanced_api.dart';
@@ -44,7 +44,7 @@ class _SchedulerDialogState extends ConsumerState<SchedulerDialog> {
     } catch (e) {
       _error = '$e';
     }
-    _pick();
+    if (mounted) _pick();
   }
 
   void _pick() {
@@ -61,13 +61,17 @@ class _SchedulerDialogState extends ConsumerState<SchedulerDialog> {
       await _adv.saveSchedule(s);
       if (mounted) Navigator.pop(context);
     } catch (e) {
-      setState(() => _error = '$e');
+      if (mounted) setState(() => _error = '$e');
     }
   }
 
   Future<void> _remove() async {
-    await _adv.deleteSchedule(_s!.id);
-    if (mounted) Navigator.pop(context);
+    try {
+      await _adv.deleteSchedule(_s!.id);
+      if (mounted) Navigator.pop(context);
+    } catch (e) {
+      if (mounted) setState(() => _error = '$e');
+    }
   }
 
   Future<int?> _time(int? current) async {
@@ -237,7 +241,9 @@ class _WhenDoneState extends State<_WhenDone> {
     _t = Timer.periodic(const Duration(seconds: 1), (t) {
       if (_left <= 1) {
         t.cancel();
-        Navigator.pop(context, true);
+        // close this window, not one that was opened over it meanwhile (a download from the browser)
+        final me = ModalRoute.of(context);
+        if (me != null) Navigator.of(context).removeRoute(me, true);
       } else {
         setState(() => _left--);
       }

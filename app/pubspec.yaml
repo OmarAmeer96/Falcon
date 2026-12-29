@@ -3,7 +3,7 @@ description: "Falcon download manager"
 publish_to: 'none'
 
 # Shown in Windows file properties as the product and file version.
-version: 0.4.1+5
+version: 0.4.2+6
 
 environment:
   sdk: ^3.14.4
@@ -15,6 +15,7 @@ dependencies:
     sdk: flutter
   intl: any
   material_ui: ^1.1.0
+  cupertino_ui: ^1.1.0
   cupertino_icons: ^1.0.8
   falcon_bridge:
     path: rust_builder

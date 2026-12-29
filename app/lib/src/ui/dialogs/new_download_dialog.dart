@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:file_selector/file_selector.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -51,7 +51,7 @@ class _NewDownloadDialogState extends ConsumerState<NewDownloadDialog> {
   bool _folderTouched = false;
   late bool _nameTouched = (widget.suggestedName ?? '').isNotEmpty;
   late int _connections = ref.read(settingsProvider).connections;
-  bool _remember = false;
+  bool _remember = false, _rememberTouched = false;
   ProbeInfo? _info;
   String? _error;
   bool _probing = false;
@@ -131,10 +131,11 @@ class _NewDownloadDialogState extends ConsumerState<NewDownloadDialog> {
       setState(() {
         _info = info;
         if (!_nameTouched) _name.text = info.fileName;
+        // an address of another site must not inherit the choice
+        if (!_rememberTouched) _remember = rule != null;
         if (rule != null) {
           _applyCategory(rule.category);
           if (!_folderTouched && rule.folder.isNotEmpty) _folder.text = rule.folder;
-          _remember = true;
         } else {
           _applyCategory(info.category);
         }
@@ -162,7 +163,7 @@ class _NewDownloadDialogState extends ConsumerState<NewDownloadDialog> {
 
   Future<void> _add({required bool start}) async {
     final u = _url.text.trim();
-    if (u.isEmpty) return;
+    if (u.isEmpty || _adding) return;
     setState(() => _adding = true);
     final engine = ref.read(engineProvider);
     try {
@@ -428,7 +429,10 @@ class _NewDownloadDialogState extends ConsumerState<NewDownloadDialog> {
                         dense: true,
                         controlAffinity: ListTileControlAffinity.leading,
                         value: _remember,
-                        onChanged: (v) => setState(() => _remember = v ?? false),
+                        onChanged: (v) => setState(() {
+                          _rememberTouched = true;
+                          _remember = v ?? false;
+                        }),
                         title: Text(l.rememberForSite(_host), style: ui(13, c.text)),
                       ),
                     ],

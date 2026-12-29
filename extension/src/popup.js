@@ -1,6 +1,16 @@
 'use strict';
 const api = globalThis.browser ?? globalThis.chrome;
 
+/** The file name in an address, for reading. */
+function nameOf(url) {
+  const last = new URL(url).pathname.split('/').pop() || url;
+  try {
+    return decodeURIComponent(last);
+  } catch (_) {
+    return last; // a % that isn't a code
+  }
+}
+
 (async () => {
   const [tab] = await api.tabs.query({ active: true, currentWindow: true });
   const status = document.getElementById('status');
@@ -27,7 +37,7 @@ const api = globalThis.browser ?? globalThis.chrome;
       const u = document.createElement('span');
       u.className = 'u';
       u.title = f.url;
-      u.textContent = decodeURIComponent(new URL(f.url).pathname.split('/').pop() || f.url);
+      u.textContent = nameOf(f.url);
       const b = document.createElement('button');
       b.textContent = 'Download';
       b.addEventListener('click', async () => {

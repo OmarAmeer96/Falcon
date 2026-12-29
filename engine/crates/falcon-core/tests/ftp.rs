@@ -57,3 +57,28 @@ async fn ftp_pause_and_resume() {
     let resent = srv.stats.bytes_sent.load(Ordering::SeqCst) - sent;
     assert!(resent < size - size / 4, "resumed from the saved position (sent {resent})");
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn ftp_stall_never_corrupts() {
+    let srv = FtpServer::start().await.unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let engine = Engine::open(EngineConfig { read_timeout: Duration::from_millis(300), ..cfg() }).await.unwrap();
+    let size = 3u64 << 20;
+    let id = engine.add(AddRequest { url: srv.url(&format!("/file/{size}/24/stall100000")), dir: dir.path().into(), start: true, ..Default::default() }).await.unwrap();
+    assert_eq!(engine.wait(id).await.unwrap(), State::Completed, "{:?}", engine.progress(id).unwrap().error);
+    assert_eq!(sha(&engine.progress(id).unwrap().file_path), expected_sha256(size, 24));
+}
+
+/// Without SIZE the end of the data looks like the end of the file. Only the server's "226 complete"
+/// tells a whole file from a cut one.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn ftp_cut_transfer_of_unknown_size_is_not_complete() {
+    let srv = FtpServer::start().await.unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let engine = Engine::open(EngineConfig { max_retries: 2, ..cfg() }).await.unwrap();
+    let id = engine.add(AddRequest { url: srv.url("/file/3000000/25/nosize/drop900000"), dir: dir.path().into(), start: true, ..Default::default() }).await.unwrap();
+    assert_eq!(engine.wait(id).await.unwrap(), State::Failed);
+    let id = engine.add(AddRequest { url: srv.url("/file/3000000/25/nosize"), dir: dir.path().into(), start: true, ..Default::default() }).await.unwrap();
+    assert_eq!(engine.wait(id).await.unwrap(), State::Completed, "{:?}", engine.progress(id).unwrap().error);
+    assert_eq!(sha(&engine.progress(id).unwrap().file_path), expected_sha256(3000000, 25));
+}

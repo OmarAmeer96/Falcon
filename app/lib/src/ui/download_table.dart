@@ -1,5 +1,5 @@
 import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -64,10 +64,10 @@ class DownloadTable extends ConsumerWidget {
             itemExtent: rowHeight,
             buildDefaultDragHandles: false,
             itemCount: rows.length,
-            onReorder: (from, to) async {
+            onReorderItem: (from, to) async {
               final ids = [for (final d in rows) d.id];
               final id = ids.removeAt(from);
-              ids.insert(to > from ? to - 1 : to, id);
+              ids.insert(to, id);
               await ref.read(engineProvider).reorderQueue(view.id, ids);
               await ref.read(downloadsProvider.notifier).reload();
             },

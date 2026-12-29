@@ -7,7 +7,7 @@ import '../frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `engine`, `forward`, `http`, `install_update_inner`, `rt`, `update_source`
+// These functions are ignored because they are not marked as `pub`: `engine`, `forward`, `installed`, `rt`, `update_source`, `updates_dir`
 
 /// JSON list of schedules.
 Future<String> listSchedules() =>
@@ -30,7 +30,7 @@ Stream<String> watchScheduleEvents() =>
     RustLib.instance.api.crateApiAdvancedWatchScheduleEvents();
 
 /// Puts the computer to sleep, hibernates it or shuts it down (after the app's countdown).
-/// With FALCON_POWER_DRY_RUN set to a file, writes the action there instead (tests).
+/// In test builds with FALCON_POWER_DRY_RUN set to a file, writes the action there instead.
 Future<void> systemAction({required String action}) =>
     RustLib.instance.api.crateApiAdvancedSystemAction(action: action);
 
@@ -124,7 +124,7 @@ Future<bool> hasUpdateToken() =>
 Future<String?> checkUpdate({required String current}) =>
     RustLib.instance.api.crateApiAdvancedCheckUpdate(current: current);
 
-/// Downloads the installer (checksum checked) and starts it quietly. The app quits next.
+/// Downloads the installer, checks its signature and starts it quietly. The app quits next.
 Future<void> installUpdate({required String json, required String current}) =>
     RustLib.instance.api.crateApiAdvancedInstallUpdate(
       json: json,

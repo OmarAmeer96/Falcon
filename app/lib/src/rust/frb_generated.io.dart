@@ -168,6 +168,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SegmentView dco_decode_segment_view(dynamic raw);
 
   @protected
+  StartView dco_decode_start_view(dynamic raw);
+
+  @protected
   StopEvent dco_decode_stop_event(dynamic raw);
 
   @protected
@@ -344,6 +347,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SegmentView sse_decode_segment_view(SseDeserializer deserializer);
+
+  @protected
+  StartView sse_decode_start_view(SseDeserializer deserializer);
 
   @protected
   StopEvent sse_decode_stop_event(SseDeserializer deserializer);
@@ -569,6 +575,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_segment_view(SegmentView self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_start_view(StartView self, SseSerializer serializer);
 
   @protected
   void sse_encode_stop_event(StopEvent self, SseSerializer serializer);
