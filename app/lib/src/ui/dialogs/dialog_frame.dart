@@ -1,6 +1,7 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../theme.dart';
+import '../popup.dart';
 
 /// The frame shared by Falcon's dialogs: title bar, scrolling body, footer with buttons.
 class DialogFrame extends StatelessWidget {
@@ -14,8 +15,7 @@ class DialogFrame extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.fc;
-    return Dialog(
-      insetPadding: const EdgeInsets.all(24),
+    return FalconDialogShell(
       child: ConstrainedBox(
         constraints: BoxConstraints(maxWidth: maxWidth, maxHeight: maxHeight),
         child: Column(

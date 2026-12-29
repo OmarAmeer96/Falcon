@@ -1,5 +1,5 @@
 import 'package:file_selector/file_selector.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../engine/engine_api.dart';
@@ -9,6 +9,7 @@ import '../format.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'dialog_frame.dart';
+import '../popup.dart';
 
 /// A video found by the browser (HLS or DASH): pick a quality and download it.
 Future<void> showVideoDialog(
@@ -18,7 +19,7 @@ Future<void> showVideoDialog(
   String? referer,
   String? cookie,
   String? userAgent,
-}) => showDialog<void>(
+}) => showFalconDialog<void>(
   context: context,
   builder: (_) => VideoDialog(url: url, title: title, referer: referer, cookie: cookie, userAgent: userAgent),
 );

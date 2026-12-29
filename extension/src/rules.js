@@ -70,6 +70,48 @@ function mediaKind(url, mime) {
   return 'file';
 }
 
+/**
+ * A download the user just started: begun in the last minute, and not before the extension started
+ * (when the browser starts, it reports every download in its history as new).
+ */
+function isFreshDownload(item, now, extensionStart, freshMs = 60000) {
+  const started = Date.parse((item && item.startTime) || '');
+  if (!Number.isFinite(started)) return false;
+  return now - started < freshMs && started > extensionStart - freshMs;
+}
+
+/**
+ * Flood guard: at most `max` downloads per `windowMs`, and the same address only once per `repeatMs`.
+ */
+function makeGate(max = 20, windowMs = 10000, repeatMs = windowMs, saved = null) {
+  const recent = new Map((saved && saved.recent) || []);
+  const times = [...((saved && saved.times) || [])];
+  function allow(url, now) {
+    for (const [u, t] of recent) if (now - t > repeatMs) recent.delete(u);
+    while (times.length && now - times[0] > windowMs) times.shift();
+    if (recent.has(url)) return 'duplicate';
+    if (times.length >= max) return 'too many at once';
+    recent.set(url, now);
+    times.push(now);
+    return 'ok';
+  }
+  /** What it remembers, to go on with after the extension's worker restarted. */
+  allow.state = () => ({ recent: [...recent], times: [...times] });
+  return allow;
+}
+
+/** The folder of an address: cookies that belong to it belong to every file in it. */
+function folderOf(url) {
+  try {
+    const u = new URL('.', url);
+    u.search = '';
+    u.hash = '';
+    return u.href;
+  } catch (_) {
+    return '';
+  }
+}
+
 if (typeof module !== 'undefined') {
-  module.exports = { FALCON_HOST, hostOf, siteMatches, extOf, typeMatches, shouldTakeOver, mediaKind };
+  module.exports = { FALCON_HOST, hostOf, siteMatches, extOf, typeMatches, shouldTakeOver, mediaKind, isFreshDownload, makeGate, folderOf };
 }

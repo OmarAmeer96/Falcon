@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:super_drag_and_drop/super_drag_and_drop.dart';
 
@@ -9,6 +9,7 @@ import '../engine/engine_api.dart';
 import '../engine/providers.dart';
 import '../settings/app_settings.dart';
 import 'dialogs/new_download_dialog.dart';
+import 'format.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -66,8 +67,7 @@ Future<void> handleDrop(BuildContext context, WidgetRef ref, List<DropItem> item
   final s = ref.read(settingsProvider);
   final args = <AddArgs>[];
   for (final u in unique) {
-    final name = Uri.tryParse(u)?.pathSegments.where((p) => p.isNotEmpty).lastOrNull ?? '';
-    final cat = await engine.classify(Uri.decodeComponent(name));
+    final cat = await engine.classify(nameInUrl(u));
     args.add(AddArgs(url: u, dir: s.folderFor(cat, categoryFolderNames[cat] ?? ''), connections: s.connections, start: false, category: cat, deferProbe: true));
   }
   final (n, err) = await engine.addMany(args);

@@ -1,6 +1,6 @@
 # Progress
 
-Last updated: 2026-12-26
+Last updated: 2026-12-28
 
 ## Done
 - Repo access proven from the cloud session: cloned, pushed branch `test/push-check`, and a tiny Actions run passed (ubuntu, run 51852508884).
@@ -9,8 +9,42 @@ Last updated: 2026-12-26
 - Figma design done on page "falcon" in "My Side Stuff": main window (light, dark, Arabic RTL), new download, download complete, tray menu, Windows notification, settings (connections), scheduler and queues, browser integration. Theme "Cobalt Sky", Readex Pro + Geist Mono, variables "Falcon" (Light/Dark).
 - Plan approved: `docs/ARCHITECTURE.md`, `docs/PARITY.md`, name ideas in `README.md` (branch `docs/plan`).
 
+## Where it stands (2026-12-26, 06:40 UTC)
+- M1 to M4 built and tested. Pre-releases: v0.1.0-m1 and v0.4.0-m4 are GitHub pre-releases; v0.2.0-m2 and
+  v0.3.0-m3 are on the `prereleases` branch, because GitHub refused the Actions token when creating those releases
+  (HTTP 403, cause unknown; the M4 one went through). PRs #1 to #4 are open, each into the previous milestone.
+- M4 run 51903344262: 79 engine tests, 25 screen tests, 4 app tests with the real engine, install test (quiet
+  update, saved-login cleanup) all passed. Extension browser test 8 of 8 (runs 51910742326, 51911506258).
+
+## 0.4.1 (2026-12-26, after Omar's first test on a real PC)
+- Browser downloads while Falcon is in the tray open a small popup window with only the dialog
+  (lib/src/ui/popup.dart, Desktop.present; native sizing in app/rust/src/winutil.rs). The host calls
+  AllowSetForegroundWindow so the popup can come to the front.
+- Tray Quit hung on awaiting Rust stream cancels; quit() no longer awaits them, times the engine
+  shutdown and exits. `falcon.exe --quit` runs the same code (used by the install test).
+- Tray menu theme via uxtheme SetPreferredAppMode; tested by a screen capture in the integration test.
+- Repo renamed to Falcon (updater default repo changed); stray root Flutter project removed.
+- Flood after a restart (thousands of New download windows): root cause not reproduced. Guards against
+  both likely causes (history downloads reported as new at browser start; a page restarting its
+  download): extension isFreshDownload/makeGate, no removeFile, host start lock, Falcon one window at a
+  time with a capped waiting list. Extension 0.4.1 must be reloaded on the extensions page.
+- Published: GitHub pre-release v0.4.1 from Windows run 51949195931 (all tests passed).
+
+## 0.4.2 (2026-12-28, branch `hardening/0.4.2` into `m4-advanced`)
+- Full audit after the freeze on a real PC. All findings with cause, fix, test and proof: `docs/AUDIT.md`.
+- New parts: `engine/slots.rs` (the only place that starts downloads), `web.rs` (which header may go to which
+  site), `vault.rs` (DPAPI), `startup.rs` (safe start), `falcon-ipc` split into transport / pending / win,
+  `extension/src/link.js` (one helper with a time limit), `app/rust/src/shell.rs` (no `explorer.exe`).
+- Saved list: schema 5 (column `secret`, encrypted). `EngineConfig::hold` keeps downloads waiting until the app
+  has set the limits and the proxy (`settings_applied`).
+- Environment overrides work only in test builds: Rust feature `test-overrides`, Dart `FALCON_TEST_BUILD`.
+- CI: `[win-ci]`, `[ext-ci]`, `[win-ci stress]` (floods, hung Falcon, idle, speed; old versions and this one),
+  `[ext-ci history]`, `[win-ci soak]` (1 hour). `cargo deny` runs with `[ext-ci]`.
+- All tests pass on Windows (`5cde640`; floods, speed and the hour-long soak on `0668fd3`).
+- Not released. Before the first signed update Omar has to make the key: `docs/RELEASING.md`.
+
 ## Waiting on
-- Nothing. Omar asked on 2026-12-26 to run M2 → M3 → M4 without pausing and to leave merging the PRs to him.
+- Omar: merging PRs #1 to #4 in order, and the hand tests. Omar asked on 2026-12-26 to run M2 → M3 → M4 without pausing and to leave merging the PRs to him.
 - Publishing the extension in the Chrome Web Store, Edge Add-ons or Mozilla's add-on site needs his OK
   (accounts, and $5 once for Chrome). Until then it's loaded from Falcon's `extension` folder.
 
@@ -101,6 +135,36 @@ Second half done (2026-12-26): Omar asked to skip the pauses and run M2 → M3 �
 - Tests: 5 media engine tests (incl. a real FFmpeg join), 3 IPC, 2 host, 4 extension rule tests, 7 widget tests,
   Windows integration test through the real host (cookie- and referrer-protected file, HLS stream), and a
   Playwright test in real Chromium on Linux (`extension.yml`): 8 of 8 pass (run 51884067887).
+
+## M4 status (branch `m4-advanced`, from `m3-browser`)
+- Engine: scheduler (`schedule.rs`, `engine/scheduler.rs`; schema v4 `schedules`), start/stop/sync per queue,
+  "finished" events for the when-done action; proxies (`net.rs`: none / Windows via WinHTTP incl. PAC and
+  auto-detect / manual HTTP, HTTPS, SOCKS5 with bypass); saved logins in Credential Manager (`creds.rs`, names
+  `Falcon/<host>`, Falcon's own secrets start with `~`); Basic login from saved logins; NTLM/Negotiate through
+  WinHTTP (`winhttp.rs`) with the Windows account or a saved login; ZIP preview (`zip_remote.rs`,
+  `engine/zip_preview.rs`); virus scan on completion (`scan.rs`: Defender MpCmdRun or a custom program);
+  site grabber (`grabber.rs`, `engine/grabber_run.rs`: robots.txt, depth, types, exclude, same-site, page limit,
+  offline copy with local links, repeating projects, table `grabber_projects`); updates (`update.rs`: GitHub
+  releases API, token for the private repo, SHA-256 from GitHub's digest or SHA256SUMS.txt, quiet install with
+  `/UPDATE=1` which restarts Falcon).
+- `falcon-host --uninstall-cleanup` removes every `Falcon/...` credential; the uninstaller runs it when you choose
+  to remove your data.
+- App: bridge `app/rust/src/api/advanced.rs` (settings objects travel as JSON), `power.rs` (sleep, hibernate,
+  shutdown; `FALCON_POWER_DRY_RUN` writes the action to a file instead), Dart `AdvancedApi`/`RustAdvanced`,
+  scheduler dialog with when-done countdown, Settings → Network / Safety / Updates, grabber dialog, ZIP preview,
+  desktop notifications for schedules and grabber runs, daily update check. Version comes from CI
+  (`--dart-define=FALCON_VERSION`).
+- Found and fixed (also in M2/M3): the real app never started its Windows side (tray, notifications, clipboard,
+  second-start addresses, and in M3 the browser bridge). `main()` starts it now.
+- Tests on Linux: 80+ engine tests (scheduler, proxy, logins, Windows sign-in error path, ZIP, scan with a
+  stand-in scanner, grabber against a local site, updates against a stand-in GitHub API), 24 widget tests.
+  On Windows CI: the same Rust tests with real Defender and a real SSPI server, plus an integration test for the
+  scheduler, Credential Manager, the power action (dry run), grabber, ZIP preview and updates, and an install test
+  for the quiet update and the uninstall cleanup.
+- Release: a `[release v0.4.0-m4]` commit on `m4-advanced` builds and tests on Windows; then `release/publish.json`
+  names that run, and `publish.yml` makes the pre-release (or, while GitHub refuses the job token, puts the files on
+  the `prereleases` branch). Found on Linux before this run: the app bridge called the engine outside its runtime
+  (crash when starting the grabber), and stopping the browser listener hung the app test.
 
 Earlier: M1 (the engine) after Omar's go-ahead. Regenerate bindings with `flutter_rust_bridge_codegen generate` (in `app/`) after changing `app/rust/src/api`.
 

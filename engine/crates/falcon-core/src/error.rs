@@ -12,6 +12,9 @@ pub enum Error {
     RemoteChanged,
     #[error("the server stopped honouring byte ranges")]
     RangeNotHonoured,
+    /// Dropped again and again by a server that can't continue a file.
+    #[error("the connection keeps breaking, and this server can only send the file from the beginning")]
+    Interrupted,
     #[error("the disk is full")]
     DiskFull,
     #[error("file error: {0}")]
@@ -30,6 +33,12 @@ pub enum Error {
     Encrypted,
     #[error("{0}")]
     NeedsFfmpeg(String),
+    /// The server asks for a login Falcon doesn't have.
+    #[error("{0} asks for a user name and password. Add a login for it in Settings > Logins, then resume.")]
+    NeedsLogin(String),
+    /// The server wants Windows sign-in (NTLM or Negotiate/Kerberos).
+    #[error("this site uses Windows sign-in ({0})")]
+    NeedsWindowsAuth(String),
 }
 
 impl Error {
@@ -81,9 +90,27 @@ impl From<reqwest::Error> for Error {
         } else if let Some(s) = e.status() {
             Error::Http(s.as_u16())
         } else {
-            Error::Network(e.to_string())
+            // without the address: it can hold a token, and errors are shown, saved and copied
+            let e = e.without_url();
+            let mut cause: &dyn std::error::Error = &e;
+            while let Some(c) = cause.source() {
+                cause = c;
+            }
+            let (text, cause) = (e.to_string(), cause.to_string());
+            Error::Network(if cause == text { text } else { format!("{text} ({cause})") })
         }
     }
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
+
+#[cfg(test)]
+mod tests {
+    #[tokio::test]
+    async fn no_address_in_messages() {
+        for url in ["http://127.0.0.1:1/f?token=secret", "http://nowhere.invalid/f?token=secret"] {
+            let e: super::Error = reqwest::Client::builder().no_proxy().build().unwrap().get(url).send().await.unwrap_err().into();
+            assert!(!format!("{e} {e:?}").contains("secret"), "{e}");
+        }
+    }
+}

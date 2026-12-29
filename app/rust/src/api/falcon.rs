@@ -4,8 +4,8 @@
 use crate::frb_generated::StreamSink;
 use falcon_core::media::{MediaKind, MediaSpec};
 use falcon_core::import_export::{self, ListItem};
-use falcon_core::store::DownloadRecord;
-use falcon_core::{batch, categories, links, platform, AddRequest, Engine, EngineConfig, HashAlgo, Progress, QueueRecord};
+use falcon_core::store::{DownloadRecord, Repair};
+use falcon_core::{batch, categories, links, platform, startup, AddRequest, Engine, EngineConfig, HashAlgo, Progress, QueueRecord};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::OnceLock;
@@ -19,6 +19,21 @@ fn rt() -> &'static tokio::runtime::Runtime {
 
 fn engine() -> anyhow::Result<&'static Engine> {
     ENGINE.get().ok_or_else(|| anyhow::anyhow!("engine not started"))
+}
+
+#[flutter_rust_bridge::frb(ignore)]
+pub(crate) fn engine_ref() -> anyhow::Result<&'static Engine> {
+    engine()
+}
+
+#[flutter_rust_bridge::frb(ignore)]
+pub(crate) fn runtime() -> &'static tokio::runtime::Runtime {
+    rt()
+}
+
+#[flutter_rust_bridge::frb(ignore)]
+pub(crate) fn headers_for(referer: Option<String>, cookie: Option<String>, user_agent: Option<String>) -> Vec<(String, String)> {
+    headers(referer, cookie, user_agent)
 }
 
 #[flutter_rust_bridge::frb(init)]
@@ -186,18 +201,63 @@ fn item_view(i: ListItem) -> ListItemView {
     ListItemView { url: i.url, file_name: i.filename, referer: i.referer, user_agent: i.user_agent, cookie: i.cookie, category: i.category, sha256: i.sha256 }
 }
 
+/// What was unusual about this start.
+pub struct StartView {
+    /// The last starts crashed or hung, so nothing starts by itself this time.
+    pub safe: bool,
+    /// The saved list was damaged: "backup" (yesterday's copy is used) or "empty" (there was none).
+    pub repaired: Option<String>,
+}
+
+static DATA_DIR: OnceLock<PathBuf> = OnceLock::new();
+
 /// Opens the engine with its SQLite file. Safe to call more than once.
-pub fn start_engine(db_path: String, connections: u32) -> anyhow::Result<()> {
+pub fn start_engine(db_path: String, connections: u32) -> anyhow::Result<StartView> {
     if ENGINE.get().is_some() {
-        return Ok(());
+        return Ok(StartView { safe: false, repaired: None });
     }
-    if let Some(parent) = PathBuf::from(&db_path).parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    let cfg = EngineConfig { db_path: Some(PathBuf::from(db_path)), default_connections: connections.clamp(1, 32), ..Default::default() };
+    let db_path = PathBuf::from(db_path);
+    let dir = db_path.parent().unwrap_or(std::path::Path::new(".")).to_path_buf();
+    std::fs::create_dir_all(&dir)?;
+    let safe = startup::begin(&dir);
+    let _ = DATA_DIR.set(dir);
+    let cfg = EngineConfig { db_path: Some(db_path), default_connections: connections.clamp(1, 32), start_paused: safe, hold: true, ..Default::default() };
     let e = rt().block_on(Engine::open(cfg))?;
+    let repaired = e.store().repair().map(|r| match r {
+        Repair::FromBackup => "backup".to_string(),
+        Repair::StartedOver => "empty".to_string(),
+    });
     let _ = ENGINE.set(e);
+    Ok(StartView { safe, repaired })
+}
+
+/// The limits and the proxy are set: downloads that wait may start. Until then none does, so that
+/// none runs faster than it should or past the proxy.
+pub fn settings_applied() -> anyhow::Result<()> {
+    engine()?.begin();
     Ok(())
+}
+
+/// Falcon has run well for a while: the next start is an ordinary one.
+pub fn start_went_well() {
+    if let Some(d) = DATA_DIR.get() {
+        startup::went_well(d);
+    }
+}
+
+/// Opens a file with its program, or a folder.
+pub fn open_path(path: String) -> anyhow::Result<()> {
+    crate::shell::open_path(&path)
+}
+
+/// Shows a file in its folder.
+pub fn show_in_folder(path: String) -> anyhow::Result<()> {
+    crate::shell::show_in_folder(&path)
+}
+
+/// Opens an https page in the browser.
+pub fn open_page(url: String) -> anyhow::Result<()> {
+    crate::shell::open_page(&url)
 }
 
 pub fn engine_version() -> String {
@@ -226,16 +286,21 @@ pub async fn probe_url(url: String, referer: Option<String>, cookie: Option<Stri
     Ok(ProbeView { file_name: info.filename, total: info.total, resumable: info.resumable, has_etag: info.etag.is_some(), content_type: info.content_type, category })
 }
 
-fn add_request(a: AddArgs) -> AddRequest {
-    let checksum = a.checksum.map(|s| s.trim().to_lowercase()).filter(|s| !s.is_empty()).and_then(|s| {
-        let algo = match s.len() {
-            32 => HashAlgo::Md5,
-            40 => HashAlgo::Sha1,
-            _ => HashAlgo::Sha256,
-        };
-        Some((algo, s))
-    });
-    AddRequest {
+fn add_request(a: AddArgs) -> anyhow::Result<AddRequest> {
+    let checksum = match a.checksum.map(|s| s.trim().to_lowercase()).filter(|s| !s.is_empty()) {
+        None => None,
+        Some(s) => {
+            let algo = match s.len() {
+                32 => HashAlgo::Md5,
+                40 => HashAlgo::Sha1,
+                64 => HashAlgo::Sha256,
+                _ => anyhow::bail!("this checksum isn't an MD5, SHA-1 or SHA-256 (32, 40 or 64 characters)"),
+            };
+            anyhow::ensure!(s.bytes().all(|b| b.is_ascii_hexdigit()), "a checksum has only the characters 0-9 and a-f");
+            Some((algo, s))
+        }
+    };
+    Ok(AddRequest {
         url: a.url.trim().to_string(),
         dir: PathBuf::from(a.dir),
         filename: a.file_name.filter(|s| !s.trim().is_empty()),
@@ -253,7 +318,7 @@ fn add_request(a: AddArgs) -> AddRequest {
             video,
             audio: a.media_audio.filter(|s| !s.is_empty()),
         }),
-    }
+    })
 }
 
 /// Lists the qualities of a video playlist (HLS .m3u8 or DASH .mpd). Fails for protected (DRM) or live video.
@@ -303,7 +368,7 @@ pub fn ffmpeg_location() -> anyhow::Result<Option<String>> {
 
 pub async fn add_download(args: AddArgs) -> anyhow::Result<i64> {
     let e = engine()?.clone();
-    let req = add_request(args);
+    let req = add_request(args)?;
     Ok(rt().spawn(async move { e.add(req).await }).await??)
 }
 
@@ -311,13 +376,17 @@ pub async fn add_download(args: AddArgs) -> anyhow::Result<i64> {
 /// and the first error message if some failed.
 pub async fn add_many(items: Vec<AddArgs>) -> anyhow::Result<(u32, Option<String>)> {
     let e = engine()?.clone();
-    let reqs: Vec<AddRequest> = items.into_iter().map(add_request).collect();
+    let reqs: Vec<anyhow::Result<AddRequest>> = items.into_iter().map(add_request).collect();
     Ok(rt()
         .spawn(async move {
             let mut ok = 0u32;
             let mut first_err = None;
             for r in reqs {
-                match e.add(r).await {
+                let added = match r {
+                    Ok(r) => e.add(r).await.map_err(anyhow::Error::from),
+                    Err(err) => Err(err),
+                };
+                match added {
                     Ok(_) => ok += 1,
                     Err(err) => {
                         first_err.get_or_insert(err.to_string());
@@ -333,6 +402,30 @@ pub async fn pause_download(id: i64) -> anyhow::Result<()> {
     let e = engine()?.clone();
     rt().spawn(async move { e.pause(id).await }).await??;
     Ok(())
+}
+
+/// Whether this address is in the list already.
+pub fn has_url(url: String) -> anyhow::Result<bool> {
+    Ok(engine()?.store().has_url(&url)?)
+}
+
+pub async fn pause_downloads(ids: Vec<i64>) -> anyhow::Result<()> {
+    let e = engine()?.clone();
+    rt().spawn(async move { e.pause_many(&ids).await }).await??;
+    Ok(())
+}
+
+/// Pauses everything that runs or waits.
+pub async fn pause_all() -> anyhow::Result<()> {
+    let e = engine()?.clone();
+    rt().spawn(async move { e.pause_all().await }).await??;
+    Ok(())
+}
+
+/// Starts these downloads; those over the limits wait for their turn.
+pub fn resume_downloads(ids: Vec<i64>) -> anyhow::Result<()> {
+    let _g = rt().enter();
+    Ok(engine()?.start_many(&ids)?)
 }
 
 pub fn resume_download(id: i64) -> anyhow::Result<()> {
@@ -471,6 +564,7 @@ pub fn parse_list(text: String) -> Vec<ListItemView> {
 /// Exports downloads as `txt` (addresses), `json` (Falcon) or `ef2`.
 pub fn export_list(ids: Vec<i64>, format: String) -> anyhow::Result<String> {
     let recs = engine()?.records()?;
+    let ids: std::collections::HashSet<i64> = ids.into_iter().collect();
     let items: Vec<ListItem> = recs
         .into_iter()
         .filter(|r| ids.is_empty() || ids.contains(&r.id))
@@ -536,19 +630,19 @@ pub fn watch_progress(sink: StreamSink<Vec<DownloadView>>) -> anyhow::Result<()>
         loop {
             match rx.recv().await {
                 Ok(batch) => {
-                    let views: Vec<DownloadView> = batch
-                        .items
-                        .into_iter()
-                        .map(|p| {
-                            let r = e.record(p.id).ok().flatten();
-                            view(p, r.as_ref())
-                        })
-                        .collect();
+                    let ids: Vec<i64> = batch.items.iter().map(|p| p.id).collect();
+                    let recs: HashMap<i64, DownloadRecord> = e.records_of(&ids).unwrap_or_default().into_iter().map(|r| (r.id, r)).collect();
+                    let views: Vec<DownloadView> = batch.items.into_iter().map(|p| { let r = recs.get(&p.id); view(p, r) }).collect();
                     if sink.add(views).is_err() {
                         break; // Dart side closed
                     }
                 }
-                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                // some messages were missed, perhaps the one that says a download is done: send the whole list
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
+                    if list_downloads().is_ok_and(|all| sink.add(all).is_err()) {
+                        break;
+                    }
+                }
                 Err(_) => break,
             }
         }
@@ -615,10 +709,33 @@ pub fn browser_last_seen() -> i64 {
 }
 
 /// A request from the browser extension (via falcon-host). `json` is the request as sent.
+/// It waits for [`answer_browser`]: the browser gives up its copy only when Falcon really took it.
 pub struct BrowserRequest {
+    pub token: i64,
     /// "download", "links" or "media"
     pub kind: String,
     pub json: String,
+}
+
+static BROWSER_PENDING: std::sync::LazyLock<falcon_ipc::Pending> = std::sync::LazyLock::new(Default::default);
+/// How long the app may take to accept a request (the host waits 6 seconds in all).
+const APP_ANSWER: std::time::Duration = std::time::Duration::from_secs(4);
+static BRIDGE_PROBLEM: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+/// The app's answer to a [`BrowserRequest`]. `stored`: the download is saved in Falcon's list, so the
+/// browser can forget its copy. Returns false when the answer came too late; the browser keeps the
+/// download then, and the app must drop it.
+pub fn answer_browser(token: i64, accepted: bool, stored: bool, message: Option<String>) -> bool {
+    use falcon_ipc::Reply;
+    BROWSER_PENDING.answer(
+        token,
+        if accepted { Reply::ok(serde_json::json!({"accepted": true, "stored": stored})) } else { Reply::err(message.unwrap_or_else(|| "Falcon didn't take this download".into())) },
+    )
+}
+
+/// Why the browser can't reach Falcon right now, if something is wrong.
+pub fn browser_bridge_problem() -> Option<String> {
+    BRIDGE_PROBLEM.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
 /// The rules the extension uses (file types, minimum size, sites), as JSON. The app sets it at start
@@ -630,36 +747,48 @@ pub fn set_browser_config(json: String) {
 /// Opens the local pipe the browser host connects to, and streams the browser's requests to the app.
 /// Ping and the rules are answered here, without waking the UI.
 pub fn start_browser_bridge(sink: StreamSink<BrowserRequest>) -> anyhow::Result<()> {
-    let endpoint = falcon_ipc::endpoint();
     let sink = std::sync::Arc::new(sink);
-    rt().spawn(async move {
-        let _ = falcon_ipc::serve(endpoint, move |req| {
-            let sink = sink.clone();
-            async move {
-                use falcon_ipc::{Reply, Request};
-                BROWSER_LAST_SEEN.store(falcon_core::store::now_secs(), std::sync::atomic::Ordering::Relaxed);
-                match &req {
-                    Request::Ping => Reply::ok(serde_json::json!({"running": true, "version": env!("CARGO_PKG_VERSION")})),
-                    Request::GetConfig => {
-                        let cfg = BROWSER_CONFIG.lock().unwrap().clone();
-                        Reply::ok(serde_json::from_str(&cfg).unwrap_or(serde_json::Value::Null))
-                    }
-                    Request::Download { .. } | Request::Links { .. } | Request::Media { .. } => {
-                        let kind = match &req {
-                            Request::Download { .. } => "download",
-                            Request::Links { .. } => "links",
-                            _ => "media",
-                        };
-                        let json = serde_json::to_string(&req).unwrap_or_default();
-                        match sink.add(BrowserRequest { kind: kind.to_string(), json }) {
-                            Ok(()) => Reply::ok(serde_json::json!({"accepted": true})),
-                            Err(_) => Reply::err("Falcon is closing"),
-                        }
-                    }
+    let handle = move |req: falcon_ipc::Request| {
+        let sink = sink.clone();
+        async move {
+            use falcon_ipc::{Reply, Request};
+            BROWSER_LAST_SEEN.store(falcon_core::store::now_secs(), std::sync::atomic::Ordering::Relaxed);
+            let kind = match &req {
+                Request::Ping => return Reply::ok(serde_json::json!({"running": true, "version": env!("CARGO_PKG_VERSION")})),
+                Request::GetConfig => {
+                    let cfg = BROWSER_CONFIG.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                    return Reply::ok(serde_json::from_str(&cfg).unwrap_or(serde_json::Value::Null));
                 }
+                Request::Download { .. } => "download",
+                Request::Links { .. } => "links",
+                Request::Media { .. } => "media",
+            };
+            let json = match serde_json::to_string(&req) {
+                Ok(j) => j,
+                Err(e) => return Reply::err(e.to_string()),
+            };
+            BROWSER_PENDING.ask(APP_ANSWER, |token| sink.add(BrowserRequest { token, kind: kind.to_string(), json }).is_ok()).await
+        }
+    };
+    rt().spawn(async move {
+        let mut wait = std::time::Duration::from_secs(1);
+        loop {
+            let ready = |name: &str| {
+                falcon_ipc::publish_endpoint(name)?;
+                *BRIDGE_PROBLEM.lock().unwrap_or_else(|e| e.into_inner()) = None;
+                Ok(())
+            };
+            let r = match falcon_ipc::new_endpoint() {
+                Ok(name) => falcon_ipc::serve_when_ready(name.clone(), || ready(&name), handle.clone()).await,
+                Err(e) => Err(e),
+            };
+            if let Err(e) = r {
+                *BRIDGE_PROBLEM.lock().unwrap_or_else(|e| e.into_inner()) = Some(e.to_string());
             }
-        })
-        .await;
+            // try again with a new name, more and more slowly
+            tokio::time::sleep(wait).await;
+            wait = (wait * 2).min(std::time::Duration::from_secs(60));
+        }
     });
     Ok(())
 }
@@ -668,5 +797,6 @@ pub fn start_browser_bridge(sink: StreamSink<BrowserRequest>) -> anyhow::Result<
 pub fn shutdown_engine() {
     if let Some(e) = ENGINE.get() {
         rt().block_on(e.shutdown());
+        start_went_well();
     }
 }

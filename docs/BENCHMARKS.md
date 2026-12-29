@@ -42,3 +42,9 @@ nearly doubled the speed (servers that cap each connection).
 | 512 MB, 8 connections, 10 MB/s per connection, 20 ms latency | 73.3 MB/s | 75.6 MB/s (103%) | 72.7 MB/s (**99%**, was 87%) |
 | 512 MB, 16 connections, 5 MB/s per connection, 40 ms latency | 72.7 MB/s | 75.1 MB/s (103%) | 68.3 MB/s (**94%**, was 78%) |
 | 1 GB, 8 connections, no limit (loopback, CPU bound) | 633 MB/s | 1411 MB/s (223%) | 1259 MB/s (199%) |
+
+## 0.4.2 (2026-12-28, GitHub Actions windows-latest)
+
+Idle use, start with 5,000 downloads, floods from the browser and a hung Falcon, compared with v0.4.0-m4 and v0.4.1:
+see "Measured before and after" in [AUDIT.md](AUDIT.md). To repeat: `bench/stress.ps1`, `bench/speed.ps1` and
+`bench/windows_perf.ps1`, run by the workflow `stress` (`[win-ci stress]` in the commit message). Never run them on your own PC.

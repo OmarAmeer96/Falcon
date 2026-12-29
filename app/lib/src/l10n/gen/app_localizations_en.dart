@@ -846,4 +846,477 @@ class SEn extends S {
   @override
   String get ffmpegWhere =>
       'Falcon doesn\'t include FFmpeg. Windows builds are listed on ffmpeg.org: unzip one and choose its ffmpeg.exe here, or put ffmpeg.exe next to falcon.exe.';
+
+  @override
+  String get tbScheduler => 'Scheduler';
+
+  @override
+  String get tbGrabber => 'Grabber';
+
+  @override
+  String get schedTitle => 'Scheduler';
+
+  @override
+  String get schedStartAt => 'Start at';
+
+  @override
+  String get schedStopAt => 'Stop at';
+
+  @override
+  String get schedDays => 'Days';
+
+  @override
+  String get schedOnce => 'Once, on';
+
+  @override
+  String get schedEnabled => 'Use this schedule';
+
+  @override
+  String get schedAfterDone => 'When the queue is done';
+
+  @override
+  String get afterNothing => 'Do nothing';
+
+  @override
+  String get afterQuit => 'Close Falcon';
+
+  @override
+  String get afterSleep => 'Sleep';
+
+  @override
+  String get afterHibernate => 'Hibernate';
+
+  @override
+  String get afterShutdown => 'Shut down';
+
+  @override
+  String get schedSync => 'Check finished files for changes';
+
+  @override
+  String get schedSyncSub =>
+      'Downloads again any file that changed on the server';
+
+  @override
+  String get syncOff => 'Off';
+
+  @override
+  String get syncM30 => 'Every 30 minutes';
+
+  @override
+  String get syncH1 => 'Every hour';
+
+  @override
+  String get syncH6 => 'Every 6 hours';
+
+  @override
+  String get syncD1 => 'Every day';
+
+  @override
+  String get startNow => 'Start now';
+
+  @override
+  String get stopNow => 'Stop now';
+
+  @override
+  String get removeSchedule => 'Remove schedule';
+
+  @override
+  String get dayMon => 'Mon';
+
+  @override
+  String get dayTue => 'Tue';
+
+  @override
+  String get dayWed => 'Wed';
+
+  @override
+  String get dayThu => 'Thu';
+
+  @override
+  String get dayFri => 'Fri';
+
+  @override
+  String get daySat => 'Sat';
+
+  @override
+  String get daySun => 'Sun';
+
+  @override
+  String get whenDoneTitle => 'Queue finished';
+
+  @override
+  String whenDoneBody(String action, int seconds) {
+    return 'Falcon will $action in $seconds seconds.';
+  }
+
+  @override
+  String get actSleep => 'put the computer to sleep';
+
+  @override
+  String get actHibernate => 'hibernate the computer';
+
+  @override
+  String get actShutdown => 'shut down the computer';
+
+  @override
+  String get actQuit => 'close';
+
+  @override
+  String get doItNow => 'Do it now';
+
+  @override
+  String notifySchedStarted(String queue) {
+    return '$queue started on schedule';
+  }
+
+  @override
+  String notifySchedStopped(String queue) {
+    return '$queue stopped on schedule';
+  }
+
+  @override
+  String notifySynced(int count) {
+    return '$count changed files are downloading again';
+  }
+
+  @override
+  String get zipPreview => 'Preview contents';
+
+  @override
+  String zipTitle(String name) {
+    return 'Contents of $name';
+  }
+
+  @override
+  String get zipDownloadSelected => 'Download selected';
+
+  @override
+  String zipSelected(int count, String size) {
+    return '$count files selected, $size';
+  }
+
+  @override
+  String get zipSelectAll => 'Select all';
+
+  @override
+  String get zipProtected => 'protected';
+
+  @override
+  String zipSaved(int count) {
+    return 'Saved $count files';
+  }
+
+  @override
+  String get zipLoading => 'Reading the list of files…';
+
+  @override
+  String get grabberTitle => 'Site grabber';
+
+  @override
+  String get grabberNew => 'New project';
+
+  @override
+  String get grabberEmpty =>
+      'No projects yet. A project collects the files a site links to, and can keep a copy of its pages for reading offline.';
+
+  @override
+  String get grabberRun => 'Run';
+
+  @override
+  String get grabberStop => 'Stop';
+
+  @override
+  String get grabberEdit => 'Edit';
+
+  @override
+  String grabberRunning(int pages, int files) {
+    return 'Reading pages: $pages read, $files files found';
+  }
+
+  @override
+  String grabberDone(int added, int pages) {
+    return 'Last run: $added new files added ($pages pages read)';
+  }
+
+  @override
+  String grabberFailed(String message) {
+    return 'Stopped: $message';
+  }
+
+  @override
+  String get grabberNever => 'Not run yet';
+
+  @override
+  String grabberLastRun(String when) {
+    return 'Last run $when';
+  }
+
+  @override
+  String get gName => 'Name';
+
+  @override
+  String get gStart => 'Start address';
+
+  @override
+  String get gDepth => 'Follow links';
+
+  @override
+  String get gDepthSub => 'How many links away from the start page';
+
+  @override
+  String get gTypes => 'File types';
+
+  @override
+  String get gTypesHint => 'For example: pdf zip jpg';
+
+  @override
+  String get gSameSite => 'Stay on this site';
+
+  @override
+  String get gExclude => 'Skip addresses containing';
+
+  @override
+  String get gMaxPages => 'Most pages to read';
+
+  @override
+  String get gOffline => 'Keep a copy of the pages for reading offline';
+
+  @override
+  String get gRepeat => 'Run again';
+
+  @override
+  String get repeatNever => 'Never';
+
+  @override
+  String get repeat6h => 'Every 6 hours';
+
+  @override
+  String get repeatDaily => 'Every day';
+
+  @override
+  String get repeatWeekly => 'Every week';
+
+  @override
+  String get gRobotsNote =>
+      'Falcon follows each site\'s robots.txt, waits between pages, and doesn\'t run page scripts.';
+
+  @override
+  String get setNetwork => 'Network';
+
+  @override
+  String get setNetworkSub => 'Proxy and saved logins';
+
+  @override
+  String get proxy => 'Proxy';
+
+  @override
+  String get proxyOff => 'None';
+
+  @override
+  String get proxySystem => 'Windows settings';
+
+  @override
+  String get proxyManual => 'Manual';
+
+  @override
+  String get proxySystemSub =>
+      'Uses Windows\' proxy settings, including setup scripts and automatic detection.';
+
+  @override
+  String get proxyHttp => 'HTTP proxy';
+
+  @override
+  String get proxyHttps => 'HTTPS proxy';
+
+  @override
+  String get proxySocks => 'SOCKS5 proxy';
+
+  @override
+  String get proxyBypass => 'Connect directly to';
+
+  @override
+  String get proxyHint => 'host:port';
+
+  @override
+  String get proxyCheck => 'Check an address';
+
+  @override
+  String proxyResult(String result) {
+    return 'Falcon would use: $result';
+  }
+
+  @override
+  String get proxyDirect => 'a direct connection';
+
+  @override
+  String get logins => 'Saved logins';
+
+  @override
+  String get loginsSub =>
+      'Kept in Windows Credential Manager and used when a site asks Falcon to sign in. A login is sent only to the site you enter; write *.example.com to include its subdomains. Sites on your own network that use Windows sign-in work with your Windows account.';
+
+  @override
+  String get loginAdd => 'Add login';
+
+  @override
+  String get loginSite => 'Site';
+
+  @override
+  String get loginUser => 'User name';
+
+  @override
+  String get loginPassword => 'Password';
+
+  @override
+  String get loginsEmpty => 'No saved logins';
+
+  @override
+  String get setSafety => 'Safety';
+
+  @override
+  String get setSafetySub => 'Virus scan when a download finishes';
+
+  @override
+  String get scanOn => 'Scan finished downloads';
+
+  @override
+  String get scanOnSub => 'A file the scanner flags is marked as failed.';
+
+  @override
+  String get scanWith => 'Scanner';
+
+  @override
+  String get scanDefender => 'Windows Security';
+
+  @override
+  String get scanOther => 'Other program';
+
+  @override
+  String get scanProgram => 'Program';
+
+  @override
+  String scanArgs(Object file) {
+    return 'Arguments ($file is the downloaded file)';
+  }
+
+  @override
+  String get scanNoDefender =>
+      'Windows Security\'s scanner wasn\'t found on this computer.';
+
+  @override
+  String get setUpdates => 'Updates';
+
+  @override
+  String get setUpdatesSub => 'New versions from GitHub';
+
+  @override
+  String updVersion(String version) {
+    return 'You have Falcon $version';
+  }
+
+  @override
+  String get updToken => 'GitHub access token';
+
+  @override
+  String get updTokenSub =>
+      'While the project\'s repository is private, Falcon needs a GitHub token that can read it (fine-grained, read-only Contents). It\'s kept in Windows Credential Manager.';
+
+  @override
+  String get updTokenSaved => 'A token is saved';
+
+  @override
+  String get updTokenSave => 'Save token';
+
+  @override
+  String get updTokenRemove => 'Remove token';
+
+  @override
+  String get updAuto => 'Check once a day';
+
+  @override
+  String get updCheck => 'Check now';
+
+  @override
+  String get updChecking => 'Checking…';
+
+  @override
+  String get updUpToDate => 'Falcon is up to date';
+
+  @override
+  String updAvailable(String version) {
+    return 'Falcon $version is available';
+  }
+
+  @override
+  String get updInstall => 'Install and restart';
+
+  @override
+  String get updInstalling => 'Downloading the update…';
+
+  @override
+  String browserWaiting(int n) {
+    String _temp0 = intl.Intl.pluralLogic(
+      n,
+      locale: localeName,
+      other: '$n more downloads from your browser',
+      one: '1 more download from your browser',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String browserFull(int n) {
+    return '$n downloads are already waiting in Falcon. New ones stay in your browser.';
+  }
+
+  @override
+  String get browserAgain =>
+      'You closed this download in Falcon a moment ago, so it stays in your browser.';
+
+  @override
+  String browserProblem(String reason) {
+    return 'Your browser can\'t reach Falcon: $reason';
+  }
+
+  @override
+  String notifyMore(int n) {
+    String _temp0 = intl.Intl.pluralLogic(
+      n,
+      locale: localeName,
+      other: '$n more downloads finished or stopped',
+      one: '1 more download finished or stopped',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get updPage => 'Open the download page';
+
+  @override
+  String get updByHand =>
+      'Falcon can\'t check who made it, so install it by hand.';
+
+  @override
+  String get startSafe =>
+      'Falcon stopped unexpectedly the last two times it started. Everything is paused, and your browser keeps its downloads. Resume your downloads here, and turn the browser on again in Settings > Browser.';
+
+  @override
+  String get startRestored =>
+      'The list of downloads was damaged, so Falcon opened its latest copy (at most a few days old).';
+
+  @override
+  String startSettingsProblem(String error) {
+    return 'Falcon could not apply your network and safety settings, so no download starts: $error Check Settings, then start Falcon again.';
+  }
+
+  @override
+  String get startEmpty =>
+      'The list of downloads was damaged and there was no copy of it, so it starts empty. Your downloaded files are still there.';
+
+  @override
+  String get startFailed => 'Falcon can\'t start';
+
+  @override
+  String get startFailedSub =>
+      'Close this window, restart the computer and try again. Your downloaded files aren\'t affected.';
 }

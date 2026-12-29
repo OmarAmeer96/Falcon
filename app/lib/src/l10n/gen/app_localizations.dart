@@ -1539,6 +1539,822 @@ abstract class S {
   /// In en, this message translates to:
   /// **'Falcon doesn\'t include FFmpeg. Windows builds are listed on ffmpeg.org: unzip one and choose its ffmpeg.exe here, or put ffmpeg.exe next to falcon.exe.'**
   String get ffmpegWhere;
+
+  /// No description provided for @tbScheduler.
+  ///
+  /// In en, this message translates to:
+  /// **'Scheduler'**
+  String get tbScheduler;
+
+  /// No description provided for @tbGrabber.
+  ///
+  /// In en, this message translates to:
+  /// **'Grabber'**
+  String get tbGrabber;
+
+  /// No description provided for @schedTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Scheduler'**
+  String get schedTitle;
+
+  /// No description provided for @schedStartAt.
+  ///
+  /// In en, this message translates to:
+  /// **'Start at'**
+  String get schedStartAt;
+
+  /// No description provided for @schedStopAt.
+  ///
+  /// In en, this message translates to:
+  /// **'Stop at'**
+  String get schedStopAt;
+
+  /// No description provided for @schedDays.
+  ///
+  /// In en, this message translates to:
+  /// **'Days'**
+  String get schedDays;
+
+  /// No description provided for @schedOnce.
+  ///
+  /// In en, this message translates to:
+  /// **'Once, on'**
+  String get schedOnce;
+
+  /// No description provided for @schedEnabled.
+  ///
+  /// In en, this message translates to:
+  /// **'Use this schedule'**
+  String get schedEnabled;
+
+  /// No description provided for @schedAfterDone.
+  ///
+  /// In en, this message translates to:
+  /// **'When the queue is done'**
+  String get schedAfterDone;
+
+  /// No description provided for @afterNothing.
+  ///
+  /// In en, this message translates to:
+  /// **'Do nothing'**
+  String get afterNothing;
+
+  /// No description provided for @afterQuit.
+  ///
+  /// In en, this message translates to:
+  /// **'Close Falcon'**
+  String get afterQuit;
+
+  /// No description provided for @afterSleep.
+  ///
+  /// In en, this message translates to:
+  /// **'Sleep'**
+  String get afterSleep;
+
+  /// No description provided for @afterHibernate.
+  ///
+  /// In en, this message translates to:
+  /// **'Hibernate'**
+  String get afterHibernate;
+
+  /// No description provided for @afterShutdown.
+  ///
+  /// In en, this message translates to:
+  /// **'Shut down'**
+  String get afterShutdown;
+
+  /// No description provided for @schedSync.
+  ///
+  /// In en, this message translates to:
+  /// **'Check finished files for changes'**
+  String get schedSync;
+
+  /// No description provided for @schedSyncSub.
+  ///
+  /// In en, this message translates to:
+  /// **'Downloads again any file that changed on the server'**
+  String get schedSyncSub;
+
+  /// No description provided for @syncOff.
+  ///
+  /// In en, this message translates to:
+  /// **'Off'**
+  String get syncOff;
+
+  /// No description provided for @syncM30.
+  ///
+  /// In en, this message translates to:
+  /// **'Every 30 minutes'**
+  String get syncM30;
+
+  /// No description provided for @syncH1.
+  ///
+  /// In en, this message translates to:
+  /// **'Every hour'**
+  String get syncH1;
+
+  /// No description provided for @syncH6.
+  ///
+  /// In en, this message translates to:
+  /// **'Every 6 hours'**
+  String get syncH6;
+
+  /// No description provided for @syncD1.
+  ///
+  /// In en, this message translates to:
+  /// **'Every day'**
+  String get syncD1;
+
+  /// No description provided for @startNow.
+  ///
+  /// In en, this message translates to:
+  /// **'Start now'**
+  String get startNow;
+
+  /// No description provided for @stopNow.
+  ///
+  /// In en, this message translates to:
+  /// **'Stop now'**
+  String get stopNow;
+
+  /// No description provided for @removeSchedule.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove schedule'**
+  String get removeSchedule;
+
+  /// No description provided for @dayMon.
+  ///
+  /// In en, this message translates to:
+  /// **'Mon'**
+  String get dayMon;
+
+  /// No description provided for @dayTue.
+  ///
+  /// In en, this message translates to:
+  /// **'Tue'**
+  String get dayTue;
+
+  /// No description provided for @dayWed.
+  ///
+  /// In en, this message translates to:
+  /// **'Wed'**
+  String get dayWed;
+
+  /// No description provided for @dayThu.
+  ///
+  /// In en, this message translates to:
+  /// **'Thu'**
+  String get dayThu;
+
+  /// No description provided for @dayFri.
+  ///
+  /// In en, this message translates to:
+  /// **'Fri'**
+  String get dayFri;
+
+  /// No description provided for @daySat.
+  ///
+  /// In en, this message translates to:
+  /// **'Sat'**
+  String get daySat;
+
+  /// No description provided for @daySun.
+  ///
+  /// In en, this message translates to:
+  /// **'Sun'**
+  String get daySun;
+
+  /// No description provided for @whenDoneTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Queue finished'**
+  String get whenDoneTitle;
+
+  /// No description provided for @whenDoneBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Falcon will {action} in {seconds} seconds.'**
+  String whenDoneBody(String action, int seconds);
+
+  /// No description provided for @actSleep.
+  ///
+  /// In en, this message translates to:
+  /// **'put the computer to sleep'**
+  String get actSleep;
+
+  /// No description provided for @actHibernate.
+  ///
+  /// In en, this message translates to:
+  /// **'hibernate the computer'**
+  String get actHibernate;
+
+  /// No description provided for @actShutdown.
+  ///
+  /// In en, this message translates to:
+  /// **'shut down the computer'**
+  String get actShutdown;
+
+  /// No description provided for @actQuit.
+  ///
+  /// In en, this message translates to:
+  /// **'close'**
+  String get actQuit;
+
+  /// No description provided for @doItNow.
+  ///
+  /// In en, this message translates to:
+  /// **'Do it now'**
+  String get doItNow;
+
+  /// No description provided for @notifySchedStarted.
+  ///
+  /// In en, this message translates to:
+  /// **'{queue} started on schedule'**
+  String notifySchedStarted(String queue);
+
+  /// No description provided for @notifySchedStopped.
+  ///
+  /// In en, this message translates to:
+  /// **'{queue} stopped on schedule'**
+  String notifySchedStopped(String queue);
+
+  /// No description provided for @notifySynced.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} changed files are downloading again'**
+  String notifySynced(int count);
+
+  /// No description provided for @zipPreview.
+  ///
+  /// In en, this message translates to:
+  /// **'Preview contents'**
+  String get zipPreview;
+
+  /// No description provided for @zipTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Contents of {name}'**
+  String zipTitle(String name);
+
+  /// No description provided for @zipDownloadSelected.
+  ///
+  /// In en, this message translates to:
+  /// **'Download selected'**
+  String get zipDownloadSelected;
+
+  /// No description provided for @zipSelected.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} files selected, {size}'**
+  String zipSelected(int count, String size);
+
+  /// No description provided for @zipSelectAll.
+  ///
+  /// In en, this message translates to:
+  /// **'Select all'**
+  String get zipSelectAll;
+
+  /// No description provided for @zipProtected.
+  ///
+  /// In en, this message translates to:
+  /// **'protected'**
+  String get zipProtected;
+
+  /// No description provided for @zipSaved.
+  ///
+  /// In en, this message translates to:
+  /// **'Saved {count} files'**
+  String zipSaved(int count);
+
+  /// No description provided for @zipLoading.
+  ///
+  /// In en, this message translates to:
+  /// **'Reading the list of files…'**
+  String get zipLoading;
+
+  /// No description provided for @grabberTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Site grabber'**
+  String get grabberTitle;
+
+  /// No description provided for @grabberNew.
+  ///
+  /// In en, this message translates to:
+  /// **'New project'**
+  String get grabberNew;
+
+  /// No description provided for @grabberEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No projects yet. A project collects the files a site links to, and can keep a copy of its pages for reading offline.'**
+  String get grabberEmpty;
+
+  /// No description provided for @grabberRun.
+  ///
+  /// In en, this message translates to:
+  /// **'Run'**
+  String get grabberRun;
+
+  /// No description provided for @grabberStop.
+  ///
+  /// In en, this message translates to:
+  /// **'Stop'**
+  String get grabberStop;
+
+  /// No description provided for @grabberEdit.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit'**
+  String get grabberEdit;
+
+  /// No description provided for @grabberRunning.
+  ///
+  /// In en, this message translates to:
+  /// **'Reading pages: {pages} read, {files} files found'**
+  String grabberRunning(int pages, int files);
+
+  /// No description provided for @grabberDone.
+  ///
+  /// In en, this message translates to:
+  /// **'Last run: {added} new files added ({pages} pages read)'**
+  String grabberDone(int added, int pages);
+
+  /// No description provided for @grabberFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Stopped: {message}'**
+  String grabberFailed(String message);
+
+  /// No description provided for @grabberNever.
+  ///
+  /// In en, this message translates to:
+  /// **'Not run yet'**
+  String get grabberNever;
+
+  /// No description provided for @grabberLastRun.
+  ///
+  /// In en, this message translates to:
+  /// **'Last run {when}'**
+  String grabberLastRun(String when);
+
+  /// No description provided for @gName.
+  ///
+  /// In en, this message translates to:
+  /// **'Name'**
+  String get gName;
+
+  /// No description provided for @gStart.
+  ///
+  /// In en, this message translates to:
+  /// **'Start address'**
+  String get gStart;
+
+  /// No description provided for @gDepth.
+  ///
+  /// In en, this message translates to:
+  /// **'Follow links'**
+  String get gDepth;
+
+  /// No description provided for @gDepthSub.
+  ///
+  /// In en, this message translates to:
+  /// **'How many links away from the start page'**
+  String get gDepthSub;
+
+  /// No description provided for @gTypes.
+  ///
+  /// In en, this message translates to:
+  /// **'File types'**
+  String get gTypes;
+
+  /// No description provided for @gTypesHint.
+  ///
+  /// In en, this message translates to:
+  /// **'For example: pdf zip jpg'**
+  String get gTypesHint;
+
+  /// No description provided for @gSameSite.
+  ///
+  /// In en, this message translates to:
+  /// **'Stay on this site'**
+  String get gSameSite;
+
+  /// No description provided for @gExclude.
+  ///
+  /// In en, this message translates to:
+  /// **'Skip addresses containing'**
+  String get gExclude;
+
+  /// No description provided for @gMaxPages.
+  ///
+  /// In en, this message translates to:
+  /// **'Most pages to read'**
+  String get gMaxPages;
+
+  /// No description provided for @gOffline.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep a copy of the pages for reading offline'**
+  String get gOffline;
+
+  /// No description provided for @gRepeat.
+  ///
+  /// In en, this message translates to:
+  /// **'Run again'**
+  String get gRepeat;
+
+  /// No description provided for @repeatNever.
+  ///
+  /// In en, this message translates to:
+  /// **'Never'**
+  String get repeatNever;
+
+  /// No description provided for @repeat6h.
+  ///
+  /// In en, this message translates to:
+  /// **'Every 6 hours'**
+  String get repeat6h;
+
+  /// No description provided for @repeatDaily.
+  ///
+  /// In en, this message translates to:
+  /// **'Every day'**
+  String get repeatDaily;
+
+  /// No description provided for @repeatWeekly.
+  ///
+  /// In en, this message translates to:
+  /// **'Every week'**
+  String get repeatWeekly;
+
+  /// No description provided for @gRobotsNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Falcon follows each site\'s robots.txt, waits between pages, and doesn\'t run page scripts.'**
+  String get gRobotsNote;
+
+  /// No description provided for @setNetwork.
+  ///
+  /// In en, this message translates to:
+  /// **'Network'**
+  String get setNetwork;
+
+  /// No description provided for @setNetworkSub.
+  ///
+  /// In en, this message translates to:
+  /// **'Proxy and saved logins'**
+  String get setNetworkSub;
+
+  /// No description provided for @proxy.
+  ///
+  /// In en, this message translates to:
+  /// **'Proxy'**
+  String get proxy;
+
+  /// No description provided for @proxyOff.
+  ///
+  /// In en, this message translates to:
+  /// **'None'**
+  String get proxyOff;
+
+  /// No description provided for @proxySystem.
+  ///
+  /// In en, this message translates to:
+  /// **'Windows settings'**
+  String get proxySystem;
+
+  /// No description provided for @proxyManual.
+  ///
+  /// In en, this message translates to:
+  /// **'Manual'**
+  String get proxyManual;
+
+  /// No description provided for @proxySystemSub.
+  ///
+  /// In en, this message translates to:
+  /// **'Uses Windows\' proxy settings, including setup scripts and automatic detection.'**
+  String get proxySystemSub;
+
+  /// No description provided for @proxyHttp.
+  ///
+  /// In en, this message translates to:
+  /// **'HTTP proxy'**
+  String get proxyHttp;
+
+  /// No description provided for @proxyHttps.
+  ///
+  /// In en, this message translates to:
+  /// **'HTTPS proxy'**
+  String get proxyHttps;
+
+  /// No description provided for @proxySocks.
+  ///
+  /// In en, this message translates to:
+  /// **'SOCKS5 proxy'**
+  String get proxySocks;
+
+  /// No description provided for @proxyBypass.
+  ///
+  /// In en, this message translates to:
+  /// **'Connect directly to'**
+  String get proxyBypass;
+
+  /// No description provided for @proxyHint.
+  ///
+  /// In en, this message translates to:
+  /// **'host:port'**
+  String get proxyHint;
+
+  /// No description provided for @proxyCheck.
+  ///
+  /// In en, this message translates to:
+  /// **'Check an address'**
+  String get proxyCheck;
+
+  /// No description provided for @proxyResult.
+  ///
+  /// In en, this message translates to:
+  /// **'Falcon would use: {result}'**
+  String proxyResult(String result);
+
+  /// No description provided for @proxyDirect.
+  ///
+  /// In en, this message translates to:
+  /// **'a direct connection'**
+  String get proxyDirect;
+
+  /// No description provided for @logins.
+  ///
+  /// In en, this message translates to:
+  /// **'Saved logins'**
+  String get logins;
+
+  /// No description provided for @loginsSub.
+  ///
+  /// In en, this message translates to:
+  /// **'Kept in Windows Credential Manager and used when a site asks Falcon to sign in. A login is sent only to the site you enter; write *.example.com to include its subdomains. Sites on your own network that use Windows sign-in work with your Windows account.'**
+  String get loginsSub;
+
+  /// No description provided for @loginAdd.
+  ///
+  /// In en, this message translates to:
+  /// **'Add login'**
+  String get loginAdd;
+
+  /// No description provided for @loginSite.
+  ///
+  /// In en, this message translates to:
+  /// **'Site'**
+  String get loginSite;
+
+  /// No description provided for @loginUser.
+  ///
+  /// In en, this message translates to:
+  /// **'User name'**
+  String get loginUser;
+
+  /// No description provided for @loginPassword.
+  ///
+  /// In en, this message translates to:
+  /// **'Password'**
+  String get loginPassword;
+
+  /// No description provided for @loginsEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No saved logins'**
+  String get loginsEmpty;
+
+  /// No description provided for @setSafety.
+  ///
+  /// In en, this message translates to:
+  /// **'Safety'**
+  String get setSafety;
+
+  /// No description provided for @setSafetySub.
+  ///
+  /// In en, this message translates to:
+  /// **'Virus scan when a download finishes'**
+  String get setSafetySub;
+
+  /// No description provided for @scanOn.
+  ///
+  /// In en, this message translates to:
+  /// **'Scan finished downloads'**
+  String get scanOn;
+
+  /// No description provided for @scanOnSub.
+  ///
+  /// In en, this message translates to:
+  /// **'A file the scanner flags is marked as failed.'**
+  String get scanOnSub;
+
+  /// No description provided for @scanWith.
+  ///
+  /// In en, this message translates to:
+  /// **'Scanner'**
+  String get scanWith;
+
+  /// No description provided for @scanDefender.
+  ///
+  /// In en, this message translates to:
+  /// **'Windows Security'**
+  String get scanDefender;
+
+  /// No description provided for @scanOther.
+  ///
+  /// In en, this message translates to:
+  /// **'Other program'**
+  String get scanOther;
+
+  /// No description provided for @scanProgram.
+  ///
+  /// In en, this message translates to:
+  /// **'Program'**
+  String get scanProgram;
+
+  /// No description provided for @scanArgs.
+  ///
+  /// In en, this message translates to:
+  /// **'Arguments ({file} is the downloaded file)'**
+  String scanArgs(Object file);
+
+  /// No description provided for @scanNoDefender.
+  ///
+  /// In en, this message translates to:
+  /// **'Windows Security\'s scanner wasn\'t found on this computer.'**
+  String get scanNoDefender;
+
+  /// No description provided for @setUpdates.
+  ///
+  /// In en, this message translates to:
+  /// **'Updates'**
+  String get setUpdates;
+
+  /// No description provided for @setUpdatesSub.
+  ///
+  /// In en, this message translates to:
+  /// **'New versions from GitHub'**
+  String get setUpdatesSub;
+
+  /// No description provided for @updVersion.
+  ///
+  /// In en, this message translates to:
+  /// **'You have Falcon {version}'**
+  String updVersion(String version);
+
+  /// No description provided for @updToken.
+  ///
+  /// In en, this message translates to:
+  /// **'GitHub access token'**
+  String get updToken;
+
+  /// No description provided for @updTokenSub.
+  ///
+  /// In en, this message translates to:
+  /// **'While the project\'s repository is private, Falcon needs a GitHub token that can read it (fine-grained, read-only Contents). It\'s kept in Windows Credential Manager.'**
+  String get updTokenSub;
+
+  /// No description provided for @updTokenSaved.
+  ///
+  /// In en, this message translates to:
+  /// **'A token is saved'**
+  String get updTokenSaved;
+
+  /// No description provided for @updTokenSave.
+  ///
+  /// In en, this message translates to:
+  /// **'Save token'**
+  String get updTokenSave;
+
+  /// No description provided for @updTokenRemove.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove token'**
+  String get updTokenRemove;
+
+  /// No description provided for @updAuto.
+  ///
+  /// In en, this message translates to:
+  /// **'Check once a day'**
+  String get updAuto;
+
+  /// No description provided for @updCheck.
+  ///
+  /// In en, this message translates to:
+  /// **'Check now'**
+  String get updCheck;
+
+  /// No description provided for @updChecking.
+  ///
+  /// In en, this message translates to:
+  /// **'Checking…'**
+  String get updChecking;
+
+  /// No description provided for @updUpToDate.
+  ///
+  /// In en, this message translates to:
+  /// **'Falcon is up to date'**
+  String get updUpToDate;
+
+  /// No description provided for @updAvailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Falcon {version} is available'**
+  String updAvailable(String version);
+
+  /// No description provided for @updInstall.
+  ///
+  /// In en, this message translates to:
+  /// **'Install and restart'**
+  String get updInstall;
+
+  /// No description provided for @updInstalling.
+  ///
+  /// In en, this message translates to:
+  /// **'Downloading the update…'**
+  String get updInstalling;
+
+  /// No description provided for @browserWaiting.
+  ///
+  /// In en, this message translates to:
+  /// **'{n, plural, =1{1 more download from your browser} other{{n} more downloads from your browser}}'**
+  String browserWaiting(int n);
+
+  /// No description provided for @browserFull.
+  ///
+  /// In en, this message translates to:
+  /// **'{n} downloads are already waiting in Falcon. New ones stay in your browser.'**
+  String browserFull(int n);
+
+  /// No description provided for @browserAgain.
+  ///
+  /// In en, this message translates to:
+  /// **'You closed this download in Falcon a moment ago, so it stays in your browser.'**
+  String get browserAgain;
+
+  /// No description provided for @browserProblem.
+  ///
+  /// In en, this message translates to:
+  /// **'Your browser can\'t reach Falcon: {reason}'**
+  String browserProblem(String reason);
+
+  /// No description provided for @notifyMore.
+  ///
+  /// In en, this message translates to:
+  /// **'{n, plural, =1{1 more download finished or stopped} other{{n} more downloads finished or stopped}}'**
+  String notifyMore(int n);
+
+  /// No description provided for @updPage.
+  ///
+  /// In en, this message translates to:
+  /// **'Open the download page'**
+  String get updPage;
+
+  /// No description provided for @updByHand.
+  ///
+  /// In en, this message translates to:
+  /// **'Falcon can\'t check who made it, so install it by hand.'**
+  String get updByHand;
+
+  /// No description provided for @startSafe.
+  ///
+  /// In en, this message translates to:
+  /// **'Falcon stopped unexpectedly the last two times it started. Everything is paused, and your browser keeps its downloads. Resume your downloads here, and turn the browser on again in Settings > Browser.'**
+  String get startSafe;
+
+  /// No description provided for @startRestored.
+  ///
+  /// In en, this message translates to:
+  /// **'The list of downloads was damaged, so Falcon opened its latest copy (at most a few days old).'**
+  String get startRestored;
+
+  /// No description provided for @startSettingsProblem.
+  ///
+  /// In en, this message translates to:
+  /// **'Falcon could not apply your network and safety settings, so no download starts: {error} Check Settings, then start Falcon again.'**
+  String startSettingsProblem(String error);
+
+  /// No description provided for @startEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'The list of downloads was damaged and there was no copy of it, so it starts empty. Your downloaded files are still there.'**
+  String get startEmpty;
+
+  /// No description provided for @startFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Falcon can\'t start'**
+  String get startFailed;
+
+  /// No description provided for @startFailedSub.
+  ///
+  /// In en, this message translates to:
+  /// **'Close this window, restart the computer and try again. Your downloaded files aren\'t affected.'**
+  String get startFailedSub;
 }
 
 class _SDelegate extends LocalizationsDelegate<S> {

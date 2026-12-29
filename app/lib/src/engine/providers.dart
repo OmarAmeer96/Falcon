@@ -5,10 +5,15 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../settings/app_settings.dart';
+import 'advanced_api.dart';
 import 'engine_api.dart';
 
 /// Overridden in main() with the real engine, and in tests with a fake.
 final engineProvider = Provider<EngineApi>((ref) => throw UnimplementedError('engineProvider must be overridden'));
+
+/// M4 features (scheduler, proxies, logins, grabber, updates). Null where they aren't available
+/// (most widget tests).
+final advancedProvider = Provider<AdvancedApi?>((ref) => null);
 
 /// Settings read before the first frame (overridden in main and tests).
 final initialSettingsProvider = Provider<AppSettings>((ref) => const AppSettings());
@@ -25,6 +30,17 @@ class SettingsNotifier extends Notifier<AppSettings> {
     final engine = ref.read(engineProvider);
     await engine.setSetting('settings', next.encode());
     await applyToEngine(engine, next, old: old);
+    final adv = ref.read(advancedProvider);
+    if (adv != null) await applyAdvanced(adv, next, old: old);
+  }
+}
+
+/// Pushes the M4 settings (proxy, virus scan) into the engine.
+Future<void> applyAdvanced(AdvancedApi adv, AppSettings s, {AppSettings? old}) async {
+  final proxy = jsonEncode(s.proxyConfig());
+  if (old == null || jsonEncode(old.proxyConfig()) != proxy) await adv.setProxy(s.proxyConfig());
+  if (old == null || old.scanOn != s.scanOn || old.scanProgram != s.scanProgram || old.scanArgs != s.scanArgs) {
+    await adv.setScan(enabled: s.scanOn, program: s.scanProgram.trim().isEmpty ? null : s.scanProgram, args: s.scanArgs);
   }
 }
 
@@ -111,7 +127,19 @@ class DownloadsNotifier extends Notifier<Map<int, DownloadItem>> {
     _sub = null;
   }
 
-  Future<void> reload() async {
+  Future<void>? _reading, _next;
+
+  /// Reads the whole list again. Calls that come while it's being read share one more read.
+  Future<void> reload() {
+    final now = _reading;
+    if (now == null) return _reading = _read().whenComplete(() => _reading = null);
+    return _next ??= now.catchError((_) {}).then((_) {
+      _next = null;
+      return reload();
+    });
+  }
+
+  Future<void> _read() async {
     final all = await ref.read(engineProvider).list();
     state = {for (final d in all) d.id: d};
   }
@@ -167,7 +195,7 @@ class StatusView extends SideView {
   /// all, downloading, unfinished, completed, failed
   final String kind;
   @override
-  bool operator ==(Object o) => o is StatusView && o.kind == kind;
+  bool operator ==(Object other) => other is StatusView && other.kind == kind;
   @override
   int get hashCode => kind.hashCode;
 }
@@ -176,7 +204,7 @@ class CategoryView extends SideView {
   const CategoryView(this.key);
   final String key;
   @override
-  bool operator ==(Object o) => o is CategoryView && o.key == key;
+  bool operator ==(Object other) => other is CategoryView && other.key == key;
   @override
   int get hashCode => key.hashCode ^ 7;
 }
@@ -185,7 +213,7 @@ class QueueView extends SideView {
   const QueueView(this.id);
   final int id;
   @override
-  bool operator ==(Object o) => o is QueueView && o.id == id;
+  bool operator ==(Object other) => other is QueueView && other.id == id;
   @override
   int get hashCode => id.hashCode ^ 13;
 }
@@ -268,6 +296,14 @@ final visibleDownloadsProvider = Provider<List<DownloadItem>>((ref) {
   ];
   if (view is QueueView) {
     rows.sort((a, b) => compareBy('queue', a, b));
+  } else if (s.$1 == 'name' || s.$1 == 'folder') {
+    // (this runs on every progress message: each text is made lower case once, not at every comparison)
+    final keys = {for (final d in rows) d.id: (s.$1 == 'name' ? d.fileName : d.folder).toLowerCase()};
+    final up = s.$2 ? 1 : -1;
+    rows.sort((a, b) {
+      final c = keys[a.id]!.compareTo(keys[b.id]!);
+      return up * (c != 0 ? c : a.id.compareTo(b.id));
+    });
   } else {
     rows.sort((a, b) => s.$2 ? compareBy(s.$1, a, b) : compareBy(s.$1, b, a));
   }

@@ -8,6 +8,10 @@ class FakeEngine implements EngineApi {
   final items = <int, DownloadItem>{};
   final calls = <String>[];
   final added = <AddArgs>[];
+  Object? addError;
+
+  /// Downloads whose file is open in another program.
+  final locked = <int>{};
   final settings = <String, String>{};
   var queuesList = <QueueInfo>[const QueueInfo(id: 1, name: 'Main queue', maxActive: 3, running: true)];
   int _next = 1;
@@ -55,7 +59,22 @@ class FakeEngine implements EngineApi {
       put(make(id, state: state, done: done, name: items[id]?.fileName ?? '', category: items[id]?.category ?? 'compressed'));
 
   @override
-  Future<void> start({required String dbPath, required int connections}) async {}
+  Future<StartInfo> start({required String dbPath, required int connections}) async => const StartInfo();
+
+  @override
+  Future<void> settingsApplied() async => calls.add('settingsApplied');
+
+  @override
+  Future<void> startWentWell() async => calls.add('startWentWell');
+
+  @override
+  Future<void> openPath(String path) async => calls.add('openPath $path');
+
+  @override
+  Future<void> showInFolder(String path) async => calls.add('showInFolder $path');
+
+  @override
+  Future<void> openPage(String url) async => calls.add('openPage $url');
 
   @override
   Future<ProbeInfo> probe(String url, {String? referer, String? cookie, String? userAgent}) async {
@@ -67,6 +86,7 @@ class FakeEngine implements EngineApi {
 
   @override
   Future<int> add(AddArgs a) async {
+    if (addError != null) throw addError!;
     added.add(a);
     calls.add('add ${a.url} ${a.connections} start=${a.start}');
     final id = _next++;
@@ -95,12 +115,33 @@ class FakeEngine implements EngineApi {
   }
 
   @override
+  Future<void> pauseMany(List<int> ids) async {
+    for (final id in ids) {
+      await pause(id);
+    }
+  }
+
+  @override
+  Future<void> resumeMany(List<int> ids) async {
+    for (final id in ids) {
+      await resume(id);
+    }
+  }
+
+  @override
+  Future<void> pauseAll() async => calls.add('pauseAll');
+
+  @override
+  Future<bool> hasUrl(String url) async => items.values.any((d) => d.url == url);
+
+  @override
   Future<void> enqueue(int id) async => calls.add('enqueue $id');
 
   @override
   Future<void> remove(int id, {bool deleteFile = false}) async {
     calls.add('remove $id $deleteFile');
     items.remove(id);
+    if (deleteFile && locked.contains(id)) throw Exception('the file could not be deleted');
   }
 
   @override
@@ -231,6 +272,23 @@ class FakeEngine implements EngineApi {
 
   @override
   Stream<BrowserRequest> browserRequests() => browserCtl.stream;
+
+  /// What the bridge answered: (token, accepted, stored).
+  final answers = <(int, bool, bool)>[];
+
+  /// False: every answer comes too late, as when the browser has already kept the download.
+  bool answersInTime = true;
+
+  @override
+  Future<bool> answerBrowser(int token, {required bool accepted, bool stored = false, String? message}) async {
+    answers.add((token, accepted, stored));
+    return answersInTime;
+  }
+
+  String? problem;
+
+  @override
+  Future<String?> browserProblem() async => problem;
 
   @override
   Future<void> setBrowserConfig(String json) async => browserConfig = json;

@@ -53,7 +53,25 @@ class RustEngine implements EngineApi {
   );
 
   @override
-  Future<void> start({required String dbPath, required int connections}) => rust.startEngine(dbPath: dbPath, connections: connections);
+  Future<StartInfo> start({required String dbPath, required int connections}) async {
+    final r = await rust.startEngine(dbPath: dbPath, connections: connections);
+    return StartInfo(safe: r.safe, repaired: r.repaired);
+  }
+
+  @override
+  Future<void> settingsApplied() => rust.settingsApplied();
+
+  @override
+  Future<void> startWentWell() => rust.startWentWell();
+
+  @override
+  Future<void> openPath(String path) => rust.openPath(path: path);
+
+  @override
+  Future<void> showInFolder(String path) => rust.showInFolder(path: path);
+
+  @override
+  Future<void> openPage(String url) => rust.openPage(url: url);
 
   @override
   Future<ProbeInfo> probe(String url, {String? referer, String? cookie, String? userAgent}) async {
@@ -82,6 +100,18 @@ class RustEngine implements EngineApi {
 
   @override
   Future<void> resume(int id) => rust.resumeDownload(id: id);
+
+  @override
+  Future<void> pauseMany(List<int> ids) => rust.pauseDownloads(ids: _i64(ids));
+
+  @override
+  Future<void> resumeMany(List<int> ids) => rust.resumeDownloads(ids: _i64(ids));
+
+  @override
+  Future<void> pauseAll() => rust.pauseAll();
+
+  @override
+  Future<bool> hasUrl(String url) => rust.hasUrl(url: url);
 
   @override
   Future<void> enqueue(int id) => rust.enqueueDownload(id: id);
@@ -186,7 +216,14 @@ class RustEngine implements EngineApi {
   }
 
   @override
-  Stream<BrowserRequest> browserRequests() => rust.startBrowserBridge().map((r) => BrowserRequest(r.kind, r.json));
+  Stream<BrowserRequest> browserRequests() => rust.startBrowserBridge().map((r) => BrowserRequest(r.kind, r.json, token: r.token.toInt()));
+
+  @override
+  Future<bool> answerBrowser(int token, {required bool accepted, bool stored = false, String? message}) =>
+      rust.answerBrowser(token: token, accepted: accepted, stored: stored, message: message);
+
+  @override
+  Future<String?> browserProblem() => rust.browserBridgeProblem();
 
   @override
   Future<void> setBrowserConfig(String json) => rust.setBrowserConfig(json: json);

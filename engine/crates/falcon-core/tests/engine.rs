@@ -260,3 +260,171 @@ async fn disk_full_pauses_and_resumes() {
     assert_eq!(sha256_file(Path::new(&engine.progress(id).unwrap().file_path)), expected_sha256(size, 14));
     let _ = std::fs::remove_dir_all(&small);
 }
+
+/// A connection that goes silent leaves received bytes that weren't written yet. They must be kept
+/// once, not written again by the retry (that gave a wrong file marked Completed).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn stalled_connections_never_corrupt_the_file() {
+    let srv = TestServer::start().await.unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let engine = Engine::open(EngineConfig { read_timeout: Duration::from_millis(300), ..cfg(None) }).await.unwrap();
+    let size = 3 << 20;
+    // 100,000 bytes is less than the write buffer, so they are still in memory at the time-out
+    let (id, st) = download(&engine, srv.url(&format!("/file?size={size}&seed=51&stall_after=100000&stall_first=6&token=stall")), dir.path()).await;
+    let p = engine.progress(id).unwrap();
+    assert_eq!(st, State::Completed, "{:?}", p.error);
+    assert_eq!(std::fs::metadata(&p.file_path).unwrap().len(), size);
+    assert_eq!(sha256_file(Path::new(&p.file_path)), expected_sha256(size, 51));
+}
+
+/// The same without byte ranges: the retry can only start over, and must not append.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn stall_or_drop_without_ranges_starts_over() {
+    let srv = TestServer::start().await.unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let engine = Engine::open(EngineConfig { read_timeout: Duration::from_millis(300), ..cfg(None) }).await.unwrap();
+    let size = 2 << 20;
+    for (i, q) in ["ranges=0&stall_after=700000&stall_first=2", "ranges=0&nolength=1&stall_after=700000&stall_first=2", "ranges=0&drop_after=700000&drop_first=2"].iter().enumerate() {
+        let (id, st) = download(&engine, srv.url(&format!("/file/{i}.bin?size={size}&seed=52&{q}&token=norange{i}")), dir.path()).await;
+        let p = engine.progress(id).unwrap();
+        assert_eq!(st, State::Completed, "{q}: {:?}", p.error);
+        assert_eq!(p.downloaded, size, "{q}");
+        assert_eq!(sha256_file(Path::new(&p.file_path)), expected_sha256(size, 52), "{q}");
+    }
+}
+
+/// The partial file was cut short (disk check, copy, sync tool): the missing part must not be
+/// filled with zeros and called complete.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn damaged_partial_file_is_downloaded_again() {
+    let srv = TestServer::start().await.unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let engine = Engine::open(cfg(None)).await.unwrap();
+    let size = 8 << 20;
+    let id = engine.add(AddRequest { url: srv.url(&format!("/file?size={size}&seed=53&rate=2000000")), dir: dir.path().into(), start: true, connections: Some(2), ..Default::default() }).await.unwrap();
+    wait_for_bytes(&engine, id, 3 << 20).await;
+    engine.pause(id).await.unwrap();
+    let part = falcon_core::filename::part_path(Path::new(&engine.progress(id).unwrap().file_path));
+    std::fs::OpenOptions::new().write(true).open(&part).unwrap().set_len(500_000).unwrap();
+    engine.start(id).unwrap();
+    assert_eq!(engine.wait(id).await.unwrap(), State::Completed);
+    assert_eq!(sha256_file(Path::new(&engine.progress(id).unwrap().file_path)), expected_sha256(size, 53));
+}
+
+/// Saving progress must cost little: nothing while no data arrives, and only the parts that moved.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn progress_is_saved_with_few_writes() {
+    let srv = TestServer::start().await.unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let engine = Engine::open(EngineConfig { checkpoint_interval: Duration::from_millis(100), read_timeout: Duration::from_secs(30), adaptive: false, ..cfg(None) }).await.unwrap();
+    // 8 connections that go silent after 100 KB each
+    let id = engine
+        .add(AddRequest { url: srv.url("/file?size=20000000&seed=61&stall_after=300000"), dir: dir.path().into(), start: true, connections: Some(8), ..Default::default() })
+        .await
+        .unwrap();
+    wait_for_bytes(&engine, id, 1_000_000).await;
+    // until all that came is saved: a busy drive gets more time for that
+    let end = std::time::Instant::now() + Duration::from_secs(60);
+    loop {
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        let saved: u64 = engine.store().segments(id).unwrap().iter().map(|s| s.pos - s.start).sum();
+        if saved == engine.progress(id).unwrap().downloaded && saved >= 1_000_000 {
+            break;
+        }
+        assert!(std::time::Instant::now() < end, "the progress is never saved");
+    }
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let before = engine.store().rows_written();
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    assert_eq!(engine.store().rows_written() - before, 0, "wrote to the database while nothing changed");
+    engine.pause(id).await.unwrap();
+
+    // one slow connection out of 8 parts: only its row and the total change
+    let segs: Vec<_> = (0..8).map(|i| falcon_core::store::SegRecord { start: i * 100, end: (i + 1) * 100, pos: i * 100 }).collect();
+    engine.store().save_segments(id, &segs).unwrap();
+    let mut moved = segs.clone();
+    moved[3].pos += 10;
+    let before = engine.store().rows_written();
+    engine.store().update_segments(id, &segs, &moved).unwrap();
+    assert_eq!(engine.store().rows_written() - before, 2);
+    assert_eq!(engine.store().segments(id).unwrap(), moved);
+}
+
+/// `falcon.exe <url> --name N --silent`, or a name the browser found: the server's name doesn't
+/// replace it. A name that only came from the address does get replaced.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_chosen_name_stays() {
+    let srv = TestServer::start().await.unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let engine = Engine::open(EngineConfig::default()).await.unwrap();
+    let mut names = vec![];
+    for name in [Some("mine.bin"), Some("mine.bin"), None, None] {
+        let url = srv.url("/file/get.php?size=1000&name=server.bin");
+        let id = engine.add(AddRequest { url, dir: dir.path().into(), filename: name.map(Into::into), start: true, defer_probe: true, ..Default::default() }).await.unwrap();
+        assert_eq!(engine.wait(id).await.unwrap(), State::Completed);
+        names.push(Path::new(&engine.progress(id).unwrap().file_path).file_name().unwrap().to_string_lossy().into_owned());
+    }
+    assert_eq!(names, ["mine.bin", "mine (1).bin", "server.bin", "server (1).bin"]);
+}
+
+/// Falcon is ended the hard way between two flushes to the drive. The system still has what was written, so
+/// next to nothing is downloaded again. After a power cut it may not: then only what was flushed counts.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_killed_falcon_goes_on_where_it_was() {
+    let srv = TestServer::start().await.unwrap();
+    let size = 16 << 20;
+    for restarted in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        // it never comes to a flush by itself
+        let c = |db: PathBuf| EngineConfig { checkpoint_interval: Duration::from_secs(3600), adaptive: false, default_connections: 4, ..cfg(Some(db)) };
+        let old = Engine::open(c(dir.path().join("state.db"))).await.unwrap();
+        let id = old.add(AddRequest { url: srv.url(&format!("/file?size={size}&seed=54&rate=1000000")), dir: dir.path().into(), start: true, ..Default::default() }).await.unwrap();
+        wait_for_bytes(&old, id, size / 2).await;
+        tokio::time::sleep(Duration::from_millis(1300)).await;
+        // the list as a killed Falcon leaves it
+        let left = dir.path().join("left");
+        std::fs::create_dir(&left).unwrap();
+        for f in ["state.db", "state.db-wal"] {
+            std::fs::copy(dir.path().join(f), left.join(f)).unwrap();
+        }
+        old.shutdown().await;
+        if restarted {
+            let db = rusqlite::Connection::open(left.join("state.db")).unwrap();
+            assert_eq!(db.execute("UPDATE meta SET value=replace(value, '\"boot\":\"', '\"boot\":\"x') WHERE key LIKE 'progress:%'", []).unwrap(), 1);
+        }
+        let before = srv.stats.bytes_sent.load(Ordering::SeqCst);
+        let new = Engine::open(c(left.join("state.db"))).await.unwrap();
+        new.start(id).unwrap();
+        assert_eq!(new.wait(id).await.unwrap(), State::Completed, "{:?}", new.progress(id).unwrap().error);
+        let again = srv.stats.bytes_sent.load(Ordering::SeqCst) - before;
+        if restarted {
+            assert!(again >= size, "trusted what may not be on the drive ({again} bytes)");
+        } else {
+            assert!(again < size * 3 / 4, "downloaded {again} of {size} bytes again");
+        }
+        assert_eq!(sha256_file(Path::new(&new.progress(id).unwrap().file_path)), expected_sha256(size, 54));
+        assert_eq!(new.store().get_meta(&format!("progress:{id}")).unwrap(), None, "the note is gone once it isn't needed");
+    }
+}
+
+/// The old progress must be gone from the list before the partial file is emptied: if Falcon ends between the
+/// two, the next start would take a file of zeros for finished parts. (Here the step in between fails because
+/// a folder has the partial file's name.)
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn starting_over_clears_the_progress_before_the_file() {
+    let srv = TestServer::start().await.unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let engine = Engine::open(EngineConfig { adaptive: false, default_connections: 4, ..cfg(None) }).await.unwrap();
+    let size = 4 << 20;
+    let id = engine.add(AddRequest { url: srv.url(&format!("/file?size={size}&seed=61&rate=400000")), dir: dir.path().into(), start: true, ..Default::default() }).await.unwrap();
+    wait_for_bytes(&engine, id, size / 4).await;
+    engine.pause(id).await.unwrap();
+    engine.wait(id).await.unwrap();
+    assert!(engine.store().segments(id).unwrap().iter().any(|s| s.pos > s.start));
+    let part = falcon_core::filename::part_path(Path::new(&engine.progress(id).unwrap().file_path));
+    std::fs::remove_file(&part).unwrap();
+    std::fs::create_dir(&part).unwrap();
+    engine.start(id).unwrap();
+    assert_eq!(engine.wait(id).await.unwrap(), State::Failed);
+    assert!(engine.store().segments(id).unwrap().iter().all(|s| s.pos == s.start), "progress of a file that is gone");
+}

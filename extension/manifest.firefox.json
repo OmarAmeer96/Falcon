@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Falcon Download Manager",
   "short_name": "Falcon",
-  "version": "0.3.0",
+  "version": "0.4.2",
   "description": "Sends downloads, links and videos from your browser to the Falcon download manager on your computer.",
   "browser_specific_settings": {
     "gecko": {
@@ -28,8 +28,7 @@
     "cookies",
     "storage",
     "scripting",
-    "webRequest",
-    "tabs"
+    "webRequest"
   ],
   "host_permissions": [
     "<all_urls>"

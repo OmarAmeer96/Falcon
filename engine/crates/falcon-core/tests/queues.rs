@@ -189,7 +189,7 @@ async fn upgrades_a_version_one_database() {
     assert_eq!(recs.len(), 1);
     assert_eq!(recs[0].queue_id, 1);
     assert_eq!(recs[0].category, "general");
-    assert_eq!(engine.store().get_meta("schema_version").unwrap().as_deref(), Some("3"));
+    assert_eq!(engine.store().get_meta("schema_version").unwrap().as_deref(), Some("5"));
     engine.store().set_meta("settings", "{\"theme\":\"dark\"}").unwrap();
     assert_eq!(engine.store().get_meta("settings").unwrap().as_deref(), Some("{\"theme\":\"dark\"}"));
 }

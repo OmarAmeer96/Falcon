@@ -37,3 +37,29 @@ test('media kinds', () => {
   assert.equal(r.mediaKind('https://v.test/clip.mp4', 'video/mp4'), 'file');
   assert.equal(r.extOf('https://a.test/f%C3%BCr%20dich.ZIP'), 'zip');
 });
+
+test('downloads from the browser history are not fresh', () => {
+  const now = Date.parse('2026-12-26T12:00:00Z');
+  const start = now - 5000; // extension started 5 s ago (the browser just started)
+  assert.equal(r.isFreshDownload({ startTime: '2026-12-20T09:00:00Z' }, now, start), false);
+  assert.equal(r.isFreshDownload({ startTime: '2026-12-26T11:59:58Z' }, now, start), true);
+  assert.equal(r.isFreshDownload({ startTime: '2026-12-26T11:58:00Z' }, now, start), false);
+  assert.equal(r.isFreshDownload({}, now, start), false);
+});
+
+test('flood gate: duplicates within 10 s are one download, at most 20 per 10 s', () => {
+  const allow = r.makeGate(20, 10000);
+  const t = 1000000;
+  const answers = Array.from({ length: 30 }, (_, i) => allow(`https://a.test/f${i}.zip`, t + i));
+  assert.equal(answers.filter((a) => a === 'ok').length, 20);
+  assert.equal(answers.filter((a) => a === 'too many at once').length, 10);
+  assert.equal(allow('https://a.test/f0.zip', t + 100), 'duplicate');
+  assert.equal(allow('https://a.test/f0.zip', t + 20000), 'ok');
+});
+
+test('flood gate: a page that starts the same download again within a minute keeps it in the browser', () => {
+  const allow = r.makeGate(20, 10000, 60000);
+  assert.equal(allow('https://a.test/same.iso', 0), 'ok');
+  assert.equal(allow('https://a.test/same.iso', 30000), 'duplicate');
+  assert.equal(allow('https://a.test/same.iso', 61000), 'ok');
+});

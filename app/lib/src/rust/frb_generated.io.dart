@@ -3,7 +3,9 @@
 
 // ignore_for_file: unused_import, unused_element, unnecessary_import, duplicate_ignore, invalid_use_of_internal_member, annotate_overrides, non_constant_identifier_names, curly_braces_in_flow_control_structures, prefer_const_literals_to_create_immutables, unused_field
 
+import 'api/advanced.dart';
 import 'api/falcon.dart';
+import 'api/window.dart';
 
 import 'dart:async';
 import 'dart:convert';
@@ -76,6 +78,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   double dco_decode_f_64(dynamic raw);
 
   @protected
+  int dco_decode_i_32(dynamic raw);
+
+  @protected
   PlatformInt64 dco_decode_i_64(dynamic raw);
 
   @protected
@@ -97,7 +102,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<ListItemView> dco_decode_list_list_item_view(dynamic raw);
 
   @protected
+  List<LoginView> dco_decode_list_login_view(dynamic raw);
+
+  @protected
   List<MediaVariantView> dco_decode_list_media_variant_view(dynamic raw);
+
+  @protected
+  Float64List dco_decode_list_prim_f_64_strict(dynamic raw);
+
+  @protected
+  Int32List dco_decode_list_prim_i_32_strict(dynamic raw);
 
   @protected
   Int64List dco_decode_list_prim_i_64_strict(dynamic raw);
@@ -110,6 +124,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<SegmentView> dco_decode_list_segment_view(dynamic raw);
+
+  @protected
+  List<ZipEntryView> dco_decode_list_zip_entry_view(dynamic raw);
+
+  @protected
+  LoginView dco_decode_login_view(dynamic raw);
 
   @protected
   MediaInfoView dco_decode_media_info_view(dynamic raw);
@@ -148,6 +168,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SegmentView dco_decode_segment_view(dynamic raw);
 
   @protected
+  StartView dco_decode_start_view(dynamic raw);
+
+  @protected
   StopEvent dco_decode_stop_event(dynamic raw);
 
   @protected
@@ -161,6 +184,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void dco_decode_unit(dynamic raw);
+
+  @protected
+  ZipEntryView dco_decode_zip_entry_view(dynamic raw);
 
   @protected
   AnyhowException sse_decode_AnyhowException(SseDeserializer deserializer);
@@ -221,6 +247,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   double sse_decode_f_64(SseDeserializer deserializer);
 
   @protected
+  int sse_decode_i_32(SseDeserializer deserializer);
+
+  @protected
   PlatformInt64 sse_decode_i_64(SseDeserializer deserializer);
 
   @protected
@@ -248,9 +277,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<LoginView> sse_decode_list_login_view(SseDeserializer deserializer);
+
+  @protected
   List<MediaVariantView> sse_decode_list_media_variant_view(
     SseDeserializer deserializer,
   );
+
+  @protected
+  Float64List sse_decode_list_prim_f_64_strict(SseDeserializer deserializer);
+
+  @protected
+  Int32List sse_decode_list_prim_i_32_strict(SseDeserializer deserializer);
 
   @protected
   Int64List sse_decode_list_prim_i_64_strict(SseDeserializer deserializer);
@@ -263,6 +301,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<SegmentView> sse_decode_list_segment_view(SseDeserializer deserializer);
+
+  @protected
+  List<ZipEntryView> sse_decode_list_zip_entry_view(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  LoginView sse_decode_login_view(SseDeserializer deserializer);
 
   @protected
   MediaInfoView sse_decode_media_info_view(SseDeserializer deserializer);
@@ -303,6 +349,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SegmentView sse_decode_segment_view(SseDeserializer deserializer);
 
   @protected
+  StartView sse_decode_start_view(SseDeserializer deserializer);
+
+  @protected
   StopEvent sse_decode_stop_event(SseDeserializer deserializer);
 
   @protected
@@ -318,7 +367,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_decode_unit(SseDeserializer deserializer);
 
   @protected
-  int sse_decode_i_32(SseDeserializer deserializer);
+  ZipEntryView sse_decode_zip_entry_view(SseDeserializer deserializer);
 
   @protected
   void sse_encode_AnyhowException(
@@ -393,6 +442,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_f_64(double self, SseSerializer serializer);
 
   @protected
+  void sse_encode_i_32(int self, SseSerializer serializer);
+
+  @protected
   void sse_encode_i_64(PlatformInt64 self, SseSerializer serializer);
 
   @protected
@@ -423,8 +475,26 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_login_view(
+    List<LoginView> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_media_variant_view(
     List<MediaVariantView> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_prim_f_64_strict(
+    Float64List self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_prim_i_32_strict(
+    Int32List self,
     SseSerializer serializer,
   );
 
@@ -451,6 +521,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     List<SegmentView> self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_list_zip_entry_view(
+    List<ZipEntryView> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_login_view(LoginView self, SseSerializer serializer);
 
   @protected
   void sse_encode_media_info_view(MediaInfoView self, SseSerializer serializer);
@@ -498,6 +577,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_segment_view(SegmentView self, SseSerializer serializer);
 
   @protected
+  void sse_encode_start_view(StartView self, SseSerializer serializer);
+
+  @protected
   void sse_encode_stop_event(StopEvent self, SseSerializer serializer);
 
   @protected
@@ -513,7 +595,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_unit(void self, SseSerializer serializer);
 
   @protected
-  void sse_encode_i_32(int self, SseSerializer serializer);
+  void sse_encode_zip_entry_view(ZipEntryView self, SseSerializer serializer);
 }
 
 // Section: wire_class

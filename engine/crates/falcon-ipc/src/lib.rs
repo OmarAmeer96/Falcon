@@ -1,13 +1,40 @@
 //! The local connection between the browser's native messaging host (`falcon-host`) and the
 //! running Falcon app. One JSON request per line, one JSON reply per line.
 //!
-//! Windows: a named pipe `\\.\pipe\falcon-ipc-<user>` that only the current user can open
-//! (pipes are per session; the name includes the user name).
-//! Other systems (tests): a Unix socket in the temp folder.
+//! Windows: a named pipe that only the current user can open. Its name is random and different each
+//! time Falcon starts, and is left in a file in the user's profile, so another program can't take the
+//! name first. The host also checks who is at the other end before it sends anything (cookies).
+//! Other systems (tests): a Unix socket.
+
+mod pending;
+mod transport;
+#[cfg(windows)]
+mod win;
+
+pub use pending::Pending;
+pub use transport::{send, serve, serve_when_ready, SendError, MAX_REQUEST};
 
 use serde::{Deserialize, Serialize};
-use std::time::Duration;
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use std::path::PathBuf;
+
+/// Settings that only exist for tests: environment variables that send Falcon's parts elsewhere.
+/// Release builds ignore them, otherwise any program that can set a variable could redirect the
+/// browser's cookies or start another program in Falcon's place.
+pub fn test_override(name: &str) -> Option<String> {
+    if cfg!(any(debug_assertions, feature = "test-overrides")) {
+        std::env::var(name).ok().filter(|v| !v.is_empty())
+    } else {
+        None
+    }
+}
+
+/// Where Falcon and its browser helper keep their small shared files.
+pub fn run_dir() -> PathBuf {
+    if let Some(d) = test_override("FALCON_RUN_DIR") {
+        return d.into();
+    }
+    std::env::var_os(if cfg!(windows) { "LOCALAPPDATA" } else { "HOME" }).map(PathBuf::from).unwrap_or_else(std::env::temp_dir).join("Falcon").join("run")
+}
 
 /// A file the browser asked Falcon to download.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -44,12 +71,29 @@ pub enum Request {
     Ping,
     /// The rules for taking over downloads (file types, minimum size, sites).
     GetConfig,
-    /// A download the browser was about to start. `silent` = don't ask, just start it.
-    Download { item: BrowserItem, #[serde(default)] silent: bool },
+    /// A download the browser was about to start. Whether Falcon asks first is the user's setting in
+    /// Falcon; the sender has no say in it.
+    Download { item: BrowserItem },
     /// "Download all links": Falcon shows a list to choose from.
     Links { page: Option<String>, items: Vec<BrowserItem> },
     /// A video or audio stream found on a page (direct file, HLS or DASH).
     Media { page: Option<String>, items: Vec<BrowserItem> },
+}
+
+impl Request {
+    /// Whether it asks Falcon to do something (and so must never be done twice).
+    pub fn is_action(&self) -> bool {
+        !matches!(self, Request::Ping | Request::GetConfig)
+    }
+}
+
+/// A request as it travels: with an id, so that the same one arriving twice is done once.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Envelope {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    #[serde(flatten)]
+    pub request: Request,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -83,117 +127,56 @@ pub fn test_endpoint(tag: &str) -> String {
     }
 }
 
-/// The connection name for this user.
-pub fn endpoint() -> String {
-    let user = std::env::var("USERNAME").or_else(|_| std::env::var("USER")).unwrap_or_else(|_| "user".into());
-    let safe: String = user.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect();
-    if let Ok(over) = std::env::var("FALCON_IPC") {
-        return over; // tests and side-by-side builds
+fn endpoint_file() -> PathBuf {
+    run_dir().join("connection")
+}
+
+/// Where the running Falcon listens, or `None` when it never started for this user.
+pub fn endpoint() -> Option<String> {
+    if let Some(e) = test_override("FALCON_IPC") {
+        return Some(e);
+    }
+    let name = std::fs::read_to_string(endpoint_file()).ok()?;
+    let name = name.trim();
+    // only ever one of our own local names, whatever is in the file
+    let ok = if cfg!(windows) { name.strip_prefix(r"\\.\pipe\falcon-").is_some_and(|r| r.len() == 32 && r.bytes().all(|b| b.is_ascii_hexdigit())) } else { name.starts_with('/') };
+    ok.then(|| name.to_string())
+}
+
+/// A new connection name for a Falcon that is starting. [`publish_endpoint`] tells the host about it.
+pub fn new_endpoint() -> std::io::Result<String> {
+    if let Some(e) = test_override("FALCON_IPC") {
+        return Ok(e);
     }
     #[cfg(windows)]
     {
-        format!(r"\\.\pipe\falcon-ipc-{safe}")
+        Ok(format!(r"\\.\pipe\falcon-{}", win::random_hex()?))
     }
     #[cfg(not(windows))]
     {
-        std::env::temp_dir().join(format!("falcon-ipc-{safe}.sock")).to_string_lossy().into_owned()
+        std::fs::create_dir_all(run_dir())?;
+        Ok(run_dir().join("connection.sock").to_string_lossy().into_owned())
     }
 }
 
-/// Sends one request to the running app and waits for its reply.
-pub async fn send(endpoint: &str, req: &Request, timeout: Duration) -> std::io::Result<Reply> {
-    let line = serde_json::to_string(req).map_err(std::io::Error::other)? + "\n";
-    let fut = async {
-        #[cfg(windows)]
-        let stream = {
-            use tokio::net::windows::named_pipe::ClientOptions;
-            let mut tries = 0;
-            loop {
-                match ClientOptions::new().open(endpoint) {
-                    Ok(c) => break c,
-                    // all pipe instances busy: wait a little
-                    Err(e) if e.raw_os_error() == Some(231) && tries < 20 => {
-                        tries += 1;
-                        tokio::time::sleep(Duration::from_millis(50)).await;
-                    }
-                    Err(e) => return Err(e),
-                }
-            }
-        };
-        #[cfg(not(windows))]
-        let stream = tokio::net::UnixStream::connect(endpoint).await?;
-        let (r, mut w) = tokio::io::split(stream);
-        w.write_all(line.as_bytes()).await?;
-        w.flush().await?;
-        let mut reader = BufReader::new(r);
-        let mut resp = String::new();
-        reader.read_line(&mut resp).await?;
-        serde_json::from_str::<Reply>(resp.trim()).map_err(std::io::Error::other)
-    };
-    tokio::time::timeout(timeout, fut).await.map_err(|_| std::io::Error::new(std::io::ErrorKind::TimedOut, "Falcon didn't answer"))?
-}
-
-/// Serves requests until the process ends. `handle` gets each request and returns the reply.
-pub async fn serve<F, Fut>(endpoint: String, handle: F) -> std::io::Result<()>
-where
-    F: Fn(Request) -> Fut + Send + Sync + Clone + 'static,
-    Fut: std::future::Future<Output = Reply> + Send,
-{
-    #[cfg(windows)]
-    {
-        use tokio::net::windows::named_pipe::ServerOptions;
-        let mut server = ServerOptions::new().first_pipe_instance(true).reject_remote_clients(true).create(&endpoint)?;
-        loop {
-            server.connect().await?;
-            let conn = server;
-            server = ServerOptions::new().reject_remote_clients(true).create(&endpoint)?;
-            let h = handle.clone();
-            tokio::spawn(async move {
-                let _ = serve_one(conn, h).await;
-            });
-        }
+/// Leaves the connection name where the host looks for it (written whole, then moved into place).
+pub fn publish_endpoint(name: &str) -> std::io::Result<()> {
+    if test_override("FALCON_IPC").is_some() {
+        return Ok(());
     }
-    #[cfg(not(windows))]
-    {
-        let _ = std::fs::remove_file(&endpoint);
-        let listener = tokio::net::UnixListener::bind(&endpoint)?;
-        loop {
-            let (conn, _) = listener.accept().await?;
-            let h = handle.clone();
-            tokio::spawn(async move {
-                let _ = serve_one(conn, h).await;
-            });
-        }
-    }
-}
-
-async fn serve_one<S, F, Fut>(stream: S, handle: F) -> std::io::Result<()>
-where
-    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
-    F: Fn(Request) -> Fut,
-    Fut: std::future::Future<Output = Reply>,
-{
-    let (r, mut w) = tokio::io::split(stream);
-    let mut reader = BufReader::new(r);
-    let mut line = String::new();
-    // one request per connection; a request may be large ("download all links")
-    reader.read_line(&mut line).await?;
-    let reply = match serde_json::from_str::<Request>(line.trim()) {
-        Ok(req) => handle(req).await,
-        Err(e) => Reply::err(format!("bad request: {e}")),
-    };
-    let out = serde_json::to_string(&reply).map_err(std::io::Error::other)? + "\n";
-    w.write_all(out.as_bytes()).await?;
-    w.flush().await?;
-    Ok(())
+    let f = endpoint_file();
+    std::fs::create_dir_all(run_dir())?;
+    let tmp = f.with_extension(format!("{}.tmp", std::process::id()));
+    std::fs::write(&tmp, name)?;
+    std::fs::rename(&tmp, &f)
 }
 
 /// Native messaging framing (Chrome, Edge, Firefox): a 32-bit little-endian length, then UTF-8 JSON.
 pub mod native {
     use std::io::{Read, Write};
 
-    /// Messages from the browser are limited to 64 MiB by the browsers; replies to 1 MiB.
-    pub const MAX_IN: usize = 64 << 20;
+    /// Largest message taken from the browser (5,000 links with their cookies stay well below it).
+    pub const MAX_IN: usize = crate::MAX_REQUEST;
 
     pub fn read_message(r: &mut impl Read) -> std::io::Result<Option<Vec<u8>>> {
         let mut len = [0u8; 4];
@@ -206,8 +189,12 @@ pub mod native {
         if n > MAX_IN {
             return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "message too large"));
         }
-        let mut buf = vec![0u8; n];
-        r.read_exact(&mut buf)?;
+        // grows as the bytes arrive: a wrong length costs nothing
+        let mut buf = Vec::new();
+        r.take(n as u64).read_to_end(&mut buf)?;
+        if buf.len() < n {
+            return Err(std::io::ErrorKind::UnexpectedEof.into());
+        }
         Ok(Some(buf))
     }
 
@@ -236,31 +223,79 @@ mod tests {
     #[test]
     fn request_json() {
         let r: Request = serde_json::from_str(r#"{"type":"download","item":{"url":"https://a.test/x.zip","cookies":"a=1"}}"#).unwrap();
-        assert_eq!(r, Request::Download { item: BrowserItem { url: "https://a.test/x.zip".into(), cookies: Some("a=1".into()), ..Default::default() }, silent: false });
+        assert_eq!(r, Request::Download { item: BrowserItem { url: "https://a.test/x.zip".into(), cookies: Some("a=1".into()), ..Default::default() } });
         let p: Request = serde_json::from_str(r#"{"type":"ping"}"#).unwrap();
         assert_eq!(p, Request::Ping);
     }
 
-    #[tokio::test]
-    async fn serve_and_send() {
-        let ep = test_endpoint("ipc");
-        let ep2 = ep.clone();
-        tokio::spawn(async move {
-            serve(ep2, |req| async move {
-                match req {
-                    Request::Ping => Reply::ok(serde_json::json!({"version": "test"})),
-                    Request::Links { items, .. } => Reply::ok(serde_json::json!({"count": items.len()})),
-                    _ => Reply::err("no"),
+    #[test]
+    fn envelopes_and_old_messages() {
+        let e: Envelope = serde_json::from_str(r#"{"id":"x1","type":"download","item":{"url":"https://a.test/x.zip"},"silent":true}"#).unwrap();
+        assert_eq!(e.id.as_deref(), Some("x1"));
+        assert!(e.request.is_action());
+        let old: Envelope = serde_json::from_str(r#"{"type":"ping"}"#).unwrap();
+        assert_eq!(old, Envelope { id: None, request: Request::Ping });
+    }
+
+    #[test]
+    fn wrong_lengths_dont_allocate_or_panic() {
+        for len in [0u32, 1, 5, MAX_REQUEST as u32, MAX_REQUEST as u32 + 1, u32::MAX] {
+            let mut m = len.to_le_bytes().to_vec();
+            m.extend_from_slice(b"abc");
+            let r = native::read_message(&mut std::io::Cursor::new(m));
+            assert_eq!(r.is_ok(), len <= 3, "length {len}");
+        }
+    }
+
+    /// Whatever a browser, a broken extension or another program writes: an answer or an error, never
+    /// a panic, and a message that is understood survives being passed on.
+    #[test]
+    fn random_messages() {
+        let seeds = [
+            r#"{"id":"x1","type":"download","item":{"url":"https://a.test/x.zip","final_url":"https://b.test/","filename":"\u0645.zip","size":18446744073709551615,"cookies":"a=1"}}"#,
+            r#"{"type":"links","page":null,"items":[{"url":"ftp://a.test/"},{"url":"","title":"\ud83d\ude00"}]}"#,
+            r#"{"type":"media","page":"https://a.test/","items":[{"url":"https://a.test/m.m3u8","kind":"hls"}],"silent":true}"#,
+            r#"{"type":"get_config","id":null}"#,
+        ];
+        let mut rnd = 0x9e37_79b9_7f4a_7c15u64;
+        let mut next = move || {
+            rnd ^= rnd << 13;
+            rnd ^= rnd >> 7;
+            rnd ^= rnd << 17;
+            rnd as usize
+        };
+        let mut understood = 0;
+        for i in 0..60_000 {
+            let mut m = seeds[i % seeds.len()].as_bytes().to_vec();
+            for _ in 0..next() % 4 {
+                let at = next() % m.len().max(1);
+                if m.is_empty() {
+                    break;
                 }
-            })
-            .await
-            .unwrap();
-        });
-        tokio::time::sleep(Duration::from_millis(100)).await;
-        let r = send(&ep, &Request::Ping, Duration::from_secs(2)).await.unwrap();
-        assert!(r.ok);
-        let items = (0..2000).map(|i| BrowserItem { url: format!("https://a.test/{i}.zip"), ..Default::default() }).collect();
-        let r = send(&ep, &Request::Links { page: None, items }, Duration::from_secs(2)).await.unwrap();
-        assert_eq!(r.data["count"], 2000);
+                match next() % 5 {
+                    0 => m[at] = next() as u8,
+                    1 => m.insert(at, b"{}[]\",:\\0e-"[next() % 11]),
+                    2 => drop(m.remove(at)),
+                    3 => m.truncate(at + 1),
+                    _ => {
+                        let part = m[at..].to_vec();
+                        m.extend(part);
+                    }
+                }
+            }
+            let mut framed = Vec::new();
+            native::write_message(&mut framed, &m).unwrap();
+            if next() % 8 == 0 {
+                let at = next() % 4;
+                framed[at] = next() as u8;
+            }
+            let Ok(Some(got)) = native::read_message(&mut std::io::Cursor::new(framed)) else { continue };
+            if let Ok(e) = serde_json::from_slice::<Envelope>(&got) {
+                understood += 1;
+                let again: Envelope = serde_json::from_slice(&serde_json::to_vec(&e).unwrap()).unwrap();
+                assert_eq!(again, e);
+            }
+        }
+        assert!(understood > 10_000, "{understood}");
     }
 }

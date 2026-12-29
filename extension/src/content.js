@@ -87,7 +87,7 @@
   document.addEventListener(
     'mouseover',
     async (e) => {
-      if (!e.isTrusted) return;
+      if (!e.isTrusted || enabled === false) return;
       const t = e.target;
       const video = t instanceof HTMLVideoElement ? t : t instanceof Element ? t.closest('video') : null;
       if (!video) {

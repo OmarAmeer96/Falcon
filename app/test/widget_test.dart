@@ -1,21 +1,25 @@
 import 'package:falcon/main.dart';
+import 'package:falcon/src/engine/advanced_api.dart';
 import 'package:falcon/src/engine/engine_api.dart';
 import 'package:falcon/src/engine/providers.dart';
 import 'package:falcon/src/settings/app_settings.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'fake_engine.dart';
 
-Future<FakeEngine> pumpApp(WidgetTester tester, {FakeEngine? engine, AppSettings settings = const AppSettings(downloadDir: '/dl')}) async {
+Future<FakeEngine> pumpApp(WidgetTester tester, {FakeEngine? engine, AppSettings settings = const AppSettings(downloadDir: '/dl'), AdvancedApi? advanced}) async {
   tester.view.physicalSize = const Size(1400, 900);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   final fake = engine ?? FakeEngine();
   await tester.pumpWidget(
-    ProviderScope(overrides: [engineProvider.overrideWithValue(fake), initialSettingsProvider.overrideWithValue(settings)], child: const FalconApp()),
+    ProviderScope(
+      overrides: [engineProvider.overrideWithValue(fake), initialSettingsProvider.overrideWithValue(settings), if (advanced != null) advancedProvider.overrideWithValue(advanced)],
+      child: const FalconApp(),
+    ),
   );
   await tester.pumpAndSettle();
   return fake;

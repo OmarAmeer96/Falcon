@@ -1,13 +1,15 @@
 import 'package:file_selector/file_selector.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../engine/engine_api.dart';
 import '../../engine/providers.dart';
 import '../../settings/app_settings.dart';
+import '../format.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'dialog_frame.dart';
+import '../popup.dart';
 
 /// A link from the browser's "Download all links".
 class PageLink {
@@ -19,23 +21,20 @@ class PageLink {
   final String? userAgent;
 
   String get fileName {
-    final segs = Uri.tryParse(url)?.pathSegments.where((p) => p.isNotEmpty);
-    final last = (segs == null || segs.isEmpty) ? url : segs.last;
-    try {
-      return Uri.decodeComponent(last);
-    } catch (_) {
-      return last;
-    }
+    final n = nameInUrl(url);
+    return n.isEmpty ? url : n;
   }
 }
 
-Future<void> showLinksDialog(BuildContext context, {required List<PageLink> links, String? page}) =>
-    showDialog<void>(context: context, builder: (_) => LinksDialog(links: links, page: page));
+/// [fromBrowser]: downloads that came from the browser while another download window was open.
+Future<void> showLinksDialog(BuildContext context, {required List<PageLink> links, String? page, bool fromBrowser = false}) =>
+    showFalconDialog<void>(context: context, builder: (_) => LinksDialog(links: links, page: page, fromBrowser: fromBrowser));
 
 class LinksDialog extends ConsumerStatefulWidget {
-  const LinksDialog({super.key, required this.links, this.page});
+  const LinksDialog({super.key, required this.links, this.page, this.fromBrowser = false});
   final List<PageLink> links;
   final String? page;
+  final bool fromBrowser;
 
   @override
   ConsumerState<LinksDialog> createState() => _LinksDialogState();
@@ -55,7 +54,7 @@ class _LinksDialogState extends ConsumerState<LinksDialog> {
     final seen = <String>{};
     return [
       for (final x in l)
-        if (x.url.startsWith('http') && seen.add(x.url)) x,
+        if (seen.add(x.url)) x,
     ];
   }
 
@@ -66,16 +65,19 @@ class _LinksDialogState extends ConsumerState<LinksDialog> {
     _classify();
   }
 
+  /// What the file will be called. (The title of a page's link is its text.)
+  String _name(int i) => (widget.fromBrowser ? _links[i].title : null) ?? _links[i].fileName;
+
   Future<void> _classify() async {
     final engine = ref.read(engineProvider);
     for (var i = 0; i < _links.length; i++) {
-      _cats[i] = await engine.classify(_links[i].fileName);
+      _cats[i] = await engine.classify(_name(i));
     }
     if (!mounted) return;
     setState(() {
       // files are picked; ordinary pages ("general" without an extension) are not
       for (var i = 0; i < _links.length; i++) {
-        if (_cats[i] != 'general' || _links[i].fileName.contains('.')) _picked.add(i);
+        if (_cats[i] != 'general' || _name(i).contains('.')) _picked.add(i);
       }
     });
   }
@@ -108,6 +110,7 @@ class _LinksDialogState extends ConsumerState<LinksDialog> {
         for (final i in ids)
           AddArgs(
             url: _links[i].url,
+            fileName: widget.fromBrowser ? _links[i].title : null,
             dir: base == s.effectiveDownloadDir ? s.folderFor(_cats[i] ?? 'general', categoryFolderNames[_cats[i]] ?? '') : base,
             connections: s.connections,
             start: false,
@@ -143,7 +146,7 @@ class _LinksDialogState extends ConsumerState<LinksDialog> {
     final picked = vis.where(_picked.contains).length;
     final cats = {for (final v in _cats.values) v}.toList()..sort((a, b) => categoryOrder.indexOf(a).compareTo(categoryOrder.indexOf(b)));
     return DialogFrame(
-      title: l.linksOnPage(_links.length),
+      title: widget.fromBrowser ? l.browserWaiting(_links.length) : l.linksOnPage(_links.length),
       maxWidth: 720,
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -204,7 +207,7 @@ class _LinksDialogState extends ConsumerState<LinksDialog> {
                             mainAxisAlignment: MainAxisAlignment.center,
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text(x.fileName, maxLines: 1, overflow: TextOverflow.ellipsis, style: ui(13, c.text)),
+                              Text(_name(i), maxLines: 1, overflow: TextOverflow.ellipsis, style: ui(13, c.text)),
                               Text(x.url, maxLines: 1, overflow: TextOverflow.ellipsis, style: mono(11, c.muted)),
                             ],
                           ),

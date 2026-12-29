@@ -7,14 +7,37 @@ import '../frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `add_request`, `engine`, `file_name_of`, `headers`, `item_view`, `queue_view`, `rt`, `view`
+// These functions are ignored because they are not marked as `pub`: `add_request`, `engine_ref`, `engine`, `file_name_of`, `headers_for`, `headers`, `item_view`, `queue_view`, `rt`, `runtime`, `view`
 
 /// Opens the engine with its SQLite file. Safe to call more than once.
-Future<void> startEngine({required String dbPath, required int connections}) =>
-    RustLib.instance.api.crateApiFalconStartEngine(
-      dbPath: dbPath,
-      connections: connections,
-    );
+Future<StartView> startEngine({
+  required String dbPath,
+  required int connections,
+}) => RustLib.instance.api.crateApiFalconStartEngine(
+  dbPath: dbPath,
+  connections: connections,
+);
+
+/// The limits and the proxy are set: downloads that wait may start. Until then none does, so that
+/// none runs faster than it should or past the proxy.
+Future<void> settingsApplied() =>
+    RustLib.instance.api.crateApiFalconSettingsApplied();
+
+/// Falcon has run well for a while: the next start is an ordinary one.
+Future<void> startWentWell() =>
+    RustLib.instance.api.crateApiFalconStartWentWell();
+
+/// Opens a file with its program, or a folder.
+Future<void> openPath({required String path}) =>
+    RustLib.instance.api.crateApiFalconOpenPath(path: path);
+
+/// Shows a file in its folder.
+Future<void> showInFolder({required String path}) =>
+    RustLib.instance.api.crateApiFalconShowInFolder(path: path);
+
+/// Opens an https page in the browser.
+Future<void> openPage({required String url}) =>
+    RustLib.instance.api.crateApiFalconOpenPage(url: url);
 
 Future<String> engineVersion() =>
     RustLib.instance.api.crateApiFalconEngineVersion();
@@ -62,6 +85,20 @@ Future<(int, String?)> addMany({required List<AddArgs> items}) =>
 
 Future<void> pauseDownload({required PlatformInt64 id}) =>
     RustLib.instance.api.crateApiFalconPauseDownload(id: id);
+
+/// Whether this address is in the list already.
+Future<bool> hasUrl({required String url}) =>
+    RustLib.instance.api.crateApiFalconHasUrl(url: url);
+
+Future<void> pauseDownloads({required Int64List ids}) =>
+    RustLib.instance.api.crateApiFalconPauseDownloads(ids: ids);
+
+/// Pauses everything that runs or waits.
+Future<void> pauseAll() => RustLib.instance.api.crateApiFalconPauseAll();
+
+/// Starts these downloads; those over the limits wait for their turn.
+Future<void> resumeDownloads({required Int64List ids}) =>
+    RustLib.instance.api.crateApiFalconResumeDownloads(ids: ids);
 
 Future<void> resumeDownload({required PlatformInt64 id}) =>
     RustLib.instance.api.crateApiFalconResumeDownload(id: id);
@@ -227,6 +264,25 @@ Future<void> stopClipboardWatch() =>
 Future<PlatformInt64> browserLastSeen() =>
     RustLib.instance.api.crateApiFalconBrowserLastSeen();
 
+/// The app's answer to a [`BrowserRequest`]. `stored`: the download is saved in Falcon's list, so the
+/// browser can forget its copy. Returns false when the answer came too late; the browser keeps the
+/// download then, and the app must drop it.
+Future<bool> answerBrowser({
+  required PlatformInt64 token,
+  required bool accepted,
+  required bool stored,
+  String? message,
+}) => RustLib.instance.api.crateApiFalconAnswerBrowser(
+  token: token,
+  accepted: accepted,
+  stored: stored,
+  message: message,
+);
+
+/// Why the browser can't reach Falcon right now, if something is wrong.
+Future<String?> browserBridgeProblem() =>
+    RustLib.instance.api.crateApiFalconBrowserBridgeProblem();
+
 /// The rules the extension uses (file types, minimum size, sites), as JSON. The app sets it at start
 /// and whenever the settings change; the extension asks for it through the host.
 Future<void> setBrowserConfig({required String json}) =>
@@ -332,21 +388,29 @@ class AddArgs {
 }
 
 /// A request from the browser extension (via falcon-host). `json` is the request as sent.
+/// It waits for [`answer_browser`]: the browser gives up its copy only when Falcon really took it.
 class BrowserRequest {
+  final PlatformInt64 token;
+
   /// "download", "links" or "media"
   final String kind;
   final String json;
 
-  const BrowserRequest({required this.kind, required this.json});
+  const BrowserRequest({
+    required this.token,
+    required this.kind,
+    required this.json,
+  });
 
   @override
-  int get hashCode => kind.hashCode ^ json.hashCode;
+  int get hashCode => token.hashCode ^ kind.hashCode ^ json.hashCode;
 
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
       other is BrowserRequest &&
           runtimeType == other.runtimeType &&
+          token == other.token &&
           kind == other.kind &&
           json == other.json;
 }
@@ -724,6 +788,28 @@ class SegmentView {
           end == other.end &&
           pos == other.pos &&
           speed == other.speed;
+}
+
+/// What was unusual about this start.
+class StartView {
+  /// The last starts crashed or hung, so nothing starts by itself this time.
+  final bool safe;
+
+  /// The saved list was damaged: "backup" (yesterday's copy is used) or "empty" (there was none).
+  final String? repaired;
+
+  const StartView({required this.safe, this.repaired});
+
+  @override
+  int get hashCode => safe.hashCode ^ repaired.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is StartView &&
+          runtimeType == other.runtimeType &&
+          safe == other.safe &&
+          repaired == other.repaired;
 }
 
 class StopEvent {

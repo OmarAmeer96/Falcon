@@ -65,21 +65,24 @@ M2 built: everything below; the rows marked Partial say what differs. Tested by 
 | Chrome, Edge, Firefox | Partial | Not on the browser stores without your OK (publishing). Chrome/Edge: Load unpacked in developer mode (folder installed with Falcon). Firefox keeps an unsigned add-on only until it closes, so permanent use needs Mozilla signing (free, but an upload to Mozilla) |
 | Opera, Brave, Vivaldi | Partial | Brave's host key is registered; the Chromium build should work in all three; not tested |
 
-## M4 — Advanced
+## M4 — Advanced (built in v0.4.0-m4)
 
-| Feature | Plan | Limits |
+| Feature | Status | Limits |
 |---|---|---|
-| Scheduler: start/stop times, repeats | Full | |
-| Periodic synchronization (re-check files for changes) | Full | |
-| When done: quit, sleep, hibernate, shut down | Full | Dial-up "hang up" is obsolete, not planned |
-| Site grabber: filters, depth, offline copy, scheduled projects, robots.txt | Partial | Pages that build their links with JavaScript aren't crawled (no browser engine in the grabber) |
-| HTTP / HTTPS / SOCKS5 proxies, Windows system proxy, PAC | Full | SOCKS4 not planned |
-| Basic, NTLM, Negotiate / Kerberos auth | Full | Kerberos can only be tested for real on a domain-joined PC, so CI tests it against a mock |
-| Site logins saved in Windows Credential Manager | Full | |
-| ZIP preview, download chosen files only | Full | Needs range support on the server; ZIP64 included; other archive types not planned |
-| Scan on completion (Defender or custom antivirus) | Full | |
-| Auto-update | Partial | Private-repo method needs a read-only token you paste once (see ARCHITECTURE.md) |
-| Clean uninstall | Full | |
+| Scheduler: start/stop times, days of the week or once, per queue | Full | Checked every 15 seconds; a start or stop more than 10 minutes late (computer was off) is skipped rather than run hours late |
+| Periodic synchronization (re-check finished files for changes) | Full | Every 30 min to daily; compares size, ETag and Last-Modified, downloads changed files again and replaces the old file when the new one is complete |
+| When done: close Falcon, sleep, hibernate, shut down | Full | 30-second countdown you can cancel. Hibernate needs hibernation turned on in Windows. CI checks the action with a dry run (it can't shut the runner down). Dial-up "hang up" not planned |
+| Site grabber: filters, depth, same-site, offline copy, repeating projects, robots.txt | Partial | Follows links in HTML (href, src, srcset, poster), keeps file types you list, skips patterns, stops at a page limit, waits between pages and obeys robots.txt (Allow/Disallow, wildcards, Crawl-delay). Offline copy saves pages laid out like the site with links pointing at the local copies. Pages that build their links with JavaScript aren't followed (no browser engine), and CSS-referenced files are only kept if their type is listed |
+| HTTP / HTTPS / SOCKS5 proxies | Full | Per-scheme proxies, user:password in the address, bypass list, local addresses always direct. SOCKS4 not planned |
+| Windows system proxy and setup scripts (PAC / automatic detection) | Partial | Read through WinHTTP, the same way Windows apps do. Tested on CI only on a runner without a proxy; corporate PAC files need your hand test |
+| Basic login | Full | Answers the server's challenge with the saved login for that site (0.4.2: subdomains only when it is saved as `*.example.com`) |
+| NTLM, Negotiate / Kerberos | Partial | Only to servers on your own network or domain (0.4.2). Through WinHTTP with your Windows account, or the saved login for that site. CI tests Negotiate against a real Windows (SSPI) server on the runner, which uses NTLM there; Kerberos needs a domain-joined PC |
+| Site logins in Windows Credential Manager | Full | Settings → Network. CI saves, lists and removes a real entry |
+| ZIP preview, download chosen files only | Full | Reads only the ZIP's directory (needs range support), ZIP64 included, stored and deflate entries, checks each file's CRC. Protected entries are shown but can't be picked; other archive types not planned |
+| Scan when a download finishes | Full | Microsoft Defender (`MpCmdRun -ScanType 3`) or any program you choose (`{file}` in its arguments). A file the scanner flags is marked as failed; what happens to the file is up to the scanner |
+| Auto-update | Partial | Daily check (can be turned off) and "Check now" in Settings → Updates. While the repo is private it needs a read-only GitHub token you paste once, kept in Credential Manager. 0.4.2: Falcon installs only what is signed with the maker's key (see RELEASING.md); without a key it opens the download page |
+| Clean uninstall | Full | Removes the program, shortcuts, the Run entry and the browser host registrations. If you choose to remove your data it also deletes the download list, settings, saved logins and the update token (CI checks the logins part) |
+| FTPS (FTP over TLS) | Gap | Planned for M4 but not built; plain FTP works |
 
 ## Things I won't be able to prove myself
 

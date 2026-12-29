@@ -1,0 +1,3 @@
+# The public key that Falcon's updates must be signed with: one line, "ssh-ed25519 AAAA...".
+# While there is no key here, Falcon only tells about new versions and doesn't install them by itself.
+# How to make the key, and what to do with its private half: docs/RELEASING.md
